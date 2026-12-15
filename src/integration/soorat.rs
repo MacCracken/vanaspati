@@ -7,6 +7,12 @@ use serde::{Deserialize, Serialize};
 
 // ── Growth stage visualization ─────────────────────────────────────────────
 
+/// Default diameter allometry coefficient (m^-0.5): a 25 m tree is 0.60 m thick.
+const DEFAULT_DIAMETER_COEFF: f32 = 0.0048;
+
+/// Default leaf area allometry coefficient (m^-1): a 25 m tree carries 625 m².
+const DEFAULT_LEAF_AREA_COEFF: f32 = 0.04;
+
 /// Plant growth parameters for procedural mesh/billboard rendering.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GrowthVisualization {
@@ -16,9 +22,12 @@ pub struct GrowthVisualization {
     pub max_height: f32,
     /// Growth stage name (e.g. "Seedling", "Vegetative", "Flowering").
     pub stage: String,
-    /// Trunk/stem diameter estimate in metres (allometric from height).
+    /// Trunk/stem diameter estimate in metres (allometric from height,
+    /// broadleaf-tree coefficient; see `biomass::height_to_diameter`).
     pub diameter: f32,
-    /// Leaf area index (m² leaf / m² ground).
+    /// Total leaf area of the plant in m² (allometric from height,
+    /// broadleaf-tree coefficient; see `biomass::height_to_leaf_area`).
+    /// Not a leaf area index.
     pub leaf_area: f32,
     /// Growth fraction (0.0–1.0): current height / max height.
     pub maturity: f32,
@@ -30,9 +39,9 @@ impl GrowthVisualization {
     pub fn from_model(model: &crate::growth::GrowthModel, day: f32) -> Self {
         let height = model.height_at_day(day);
         let stage = crate::growth::growth_stage(height, model.max_height);
-        // Default species coefficient for allometry
-        let diameter = crate::biomass::height_to_diameter(height, 0.05);
-        let leaf_area = crate::biomass::height_to_leaf_area(height, 0.3);
+        // Default broadleaf-tree coefficients for allometry
+        let diameter = crate::biomass::height_to_diameter(height, DEFAULT_DIAMETER_COEFF);
+        let leaf_area = crate::biomass::height_to_leaf_area(height, DEFAULT_LEAF_AREA_COEFF);
         let maturity = if model.max_height > 0.0 {
             (height / model.max_height).clamp(0.0, 1.0)
         } else {
@@ -60,7 +69,8 @@ pub struct RootVisualization {
     pub max_depth: f32,
     /// Spread radius in metres.
     pub spread_radius: f32,
-    /// Water uptake rate (m³/s).
+    /// Water uptake rate (liters/day), copied from
+    /// `RootSystem::water_uptake_rate`.
     pub water_uptake_rate: f32,
     /// Stabilization factor (0.0–1.0).
     pub stabilization: f32,
@@ -99,6 +109,9 @@ pub struct EcosystemMap {
 
 impl EcosystemMap {
     /// Create a uniform density map.
+    ///
+    /// If `nx × ny` overflows `usize`, the map is empty with dimensions
+    /// `[0, 0]` (logged at `warn`) instead of panicking.
     #[must_use]
     pub fn uniform(
         nx: usize,
@@ -107,9 +120,16 @@ impl EcosystemMap {
         species: &str,
         density_value: f64,
     ) -> Self {
+        let (cells, dimensions) = match nx.checked_mul(ny) {
+            Some(n) => (n, [nx, ny]),
+            None => {
+                tracing::warn!(nx, ny, "EcosystemMap::uniform: nx × ny overflows usize");
+                (0, [0, 0])
+            }
+        };
         Self {
-            density: vec![density_value; nx * ny],
-            dimensions: [nx, ny],
+            density: vec![density_value; cells],
+            dimensions,
             cell_size,
             species: species.to_string(),
             max_density: density_value,
@@ -136,7 +156,7 @@ impl SeasonalColor {
     /// Compute seasonal color for a given day of year and latitude.
     #[must_use]
     pub fn at_day(day_of_year: u16, latitude_deg: f32) -> Self {
-        let season = crate::season::Season::from_day(day_of_year);
+        let season = crate::season::Season::from_day_latitude(day_of_year, latitude_deg);
         let growth = crate::season::growth_modifier_at(day_of_year, latitude_deg);
         let daylight = crate::season::daylight_hours_at(day_of_year, latitude_deg);
 
@@ -199,6 +219,41 @@ mod tests {
         let map = EcosystemMap::uniform(5, 5, 10.0, "Oak", 100.0);
         assert_eq!(map.density.len(), 25);
         assert!((map.max_density - 100.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn ecosystem_map_overflow_does_not_panic() {
+        let map = EcosystemMap::uniform(usize::MAX, 2, 10.0, "Oak", 1.0);
+        assert!(map.density.is_empty());
+        assert_eq!(map.dimensions, [0, 0]);
+    }
+
+    #[test]
+    fn growth_viz_mature_tree_allometry() {
+        let model = crate::growth::GrowthModel::oak();
+        let viz = GrowthVisualization::from_model(&model, 365.0 * 200.0);
+        assert!((viz.height - 25.0).abs() < 0.1);
+        // 25 m broadleaf tree: ~0.6 m trunk, ~625 m² of leaves
+        assert!((viz.diameter - 0.60).abs() < 0.01, "got {}", viz.diameter);
+        assert!((viz.leaf_area - 625.0).abs() < 5.0, "got {}", viz.leaf_area);
+    }
+
+    #[test]
+    fn seasonal_color_southern_hemisphere() {
+        // Day 180 at 45°S is midwinter: bare/grey-brown foliage, not summer green.
+        // (1.0.0 ignored the latitude for the season.)
+        let sc = SeasonalColor::at_day(180, -45.0);
+        assert!(matches!(sc.season, crate::season::Season::Winter));
+        assert!(sc.daylight_hours < 10.0);
+        let north = SeasonalColor::at_day(15, 45.0);
+        assert_eq!(sc.foliage_rgb, north.foliage_rgb);
+    }
+
+    #[test]
+    fn root_viz_uptake_is_liters_per_day() {
+        let root = crate::root::RootSystem::oak();
+        let viz = RootVisualization::from_root_system(&root);
+        assert_eq!(viz.water_uptake_rate, root.water_uptake_rate);
     }
 
     #[test]

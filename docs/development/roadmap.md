@@ -45,6 +45,41 @@ Vanaspati does NOT own:
 - [ ] Management operations (tillage, irrigation, harvest, thinning)
 - [ ] Spatial grid / landscape processes
 
+### Audit follow-ups (from the 1.0.1 P(-1) review)
+
+Found in review, not fixed in 1.0.1 because they need an API change, a
+recalibration decision, or a source check:
+
+- [ ] **SOM rate constants** — `som_turnover_rate` applies field residence
+  times (2 / 50 / 1000 yr) as the 25 °C optimum rate, so temperate turnover
+  is ~3× slower than Parton et al. (1987) report (slow 50 yr is also above
+  their 20–40 yr). Recalibrate against CENTURY's maximum rates and its
+  abiotic multipliers.
+- [ ] **`SomFluxes` recycled flows** — report slow → active and passive →
+  active (needs new fields: a struct change, so 1.1).
+- [ ] **`SeedProfile::terminal_velocity` unused** — `dispersal_distance`
+  estimates v_t from mass (maple 2.0 m/s vs the preset's 0.9). Add a
+  profile-based wind distance (new API, 1.1).
+- [ ] **Soil hydraulic table** — `SoilWater::new` cites Saxton & Rawls
+  (2006) but differs from their texture-class table for several classes
+  (e.g. loam wilting point 0.12 vs ~0.14). Check against the paper and
+  align, with K_sat (Rawls et al. 1982).
+- [ ] **C3 CO₂ response** — `co2_factor` (K = 300 ppm) gives +13% at
+  550 ppm; FACE light-saturated photosynthesis is ~+30% (Ainsworth & Long
+  2005). Revisit K or move to Farquhar.
+- [ ] **Tall-canopy ET** — `penman_monteith_et` uses the grass-reference
+  aerodynamic resistance (208/u₂); forests need r_a from canopy height and
+  roughness.
+- [ ] **`windthrow_mortality` step** — risk jumps from 0 to 0.125 at half
+  the critical speed; consider a continuous threshold.
+- [ ] **`event_to_growth_stage`** — maps `LeafOut` to `Seedling` and
+  `BudBreak` to `Germination`, which reads oddly for mature perennials.
+- [ ] **Soil evaporation layer** — evaporation now stops at wilting point;
+  a surface layer (FAO-56 total/readily evaporable water) would let the top
+  10 cm air-dry.
+- [ ] **hisab feature gating (upstream)** — hisab 1.4.0's `transforms`
+  feature fails to compile without `num`; report upstream, then drop `num`.
+
 ---
 
 ## Completed
@@ -80,7 +115,13 @@ Vanaspati does NOT own:
 - **bridge** — 15 cross-crate functions: badal (solar→PAR, weather→growth, frost→dormancy, wind→dispersal), ushma (soil temp→root activity, ET cooling, wet bulb stress), pravash (wind→boundary conductance, humidity→VPD), jantu (canopy→habitat, seeds→food)
 - **integration/soorat** — feature-gated visualization: GrowthVisualization, RootVisualization, EcosystemMap, SeasonalColor
 
-### [Unreleased] — Ecosystem Completion & Competitive Parity
+### V1.0.1 — P(-1) Hardening
+
+- Toolchain/deps: MSRV 1.100, hisab 1.4.0, criterion 0.8.2, CI actions refreshed
+- Fixed against cited sources: Penman-Monteith aerodynamic term (FAO-56), maintenance respiration rate (Ryan 1991), CENTURY slow/passive recycling (Parton 1987), allometric exponents (WBE 1999, pipe model), RWC→WFPS for N mineralization, wilting-point floor for evaporation, hump-shaped compensatory growth, soorat southern-hemisphere colors
+- Tests: 701 → 728; benchmarks: +5 (year-long daily loops)
+
+### V1.0.0 — Ecosystem Completion & Competitive Parity
 
 - **water** — SoilType/SoilWater, infiltration, drainage, transpiration, evaporation, daily_water_balance
 - **root** — root_zone_fraction, water_uptake_mm (root-limited water extraction)

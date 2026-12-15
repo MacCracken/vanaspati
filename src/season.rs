@@ -12,8 +12,9 @@ pub enum Season {
 impl Season {
     /// From day of year (1–365, northern hemisphere).
     ///
-    /// Days outside 1–365 are clamped. Boundaries follow meteorological convention:
-    /// Spring 80–171, Summer 172–264, Autumn 265–355, Winter 356–365 & 1–79.
+    /// Days outside 1–365 are clamped. Boundaries follow the astronomical
+    /// convention (equinoxes and solstices): Spring 80–171, Summer 172–264,
+    /// Autumn 265–355, Winter 356–365 & 1–79.
     #[must_use]
     pub fn from_day(day: u16) -> Self {
         let day = day.clamp(1, 365);

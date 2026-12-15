@@ -84,8 +84,8 @@ fn all_re_exports_accessible() {
     let _ = BiomassPool::oak();
     let _ = AllocationStrategy::Balanced;
     let _ = allocate(1000.0, AllocationStrategy::Balanced);
-    let _ = height_to_diameter(25.0, 0.04);
-    let _ = height_to_leaf_area(25.0, 8.0);
+    let _ = height_to_diameter(25.0, 0.0048);
+    let _ = height_to_leaf_area(25.0, 0.04);
     let _ = MortalityCause::Age;
     let _ = age_mortality_rate(100.0, 36500.0);
     let _ = self_thinning_mortality(5.0, 1.0);
@@ -124,8 +124,8 @@ fn growth_to_biomass_pipeline() {
     let height = oak.height_at_day(365.0);
     assert!(height > 0.0);
 
-    let diameter = height_to_diameter(height, 0.04);
-    let leaf_area = height_to_leaf_area(height, 8.0);
+    let diameter = height_to_diameter(height, 0.0048);
+    let leaf_area = height_to_leaf_area(height, 0.04);
     assert!(diameter > 0.0);
     assert!(leaf_area > 0.0);
 
@@ -255,7 +255,7 @@ fn bridge_canopy_from_height() {
     // Growth → leaf area → LAI → habitat cover for jantu
     let oak = GrowthModel::oak();
     let height = oak.height_at_day(3000.0); // several years
-    let leaf_area = height_to_leaf_area(height, 8.0);
+    let leaf_area = height_to_leaf_area(height, 0.04);
     // Assume 100 m² ground area for crown projection
     let lai = leaf_area / 100.0;
     let cover = canopy_to_habitat_score(lai as f64);
@@ -935,25 +935,35 @@ fn mortality_types_compound() {
 #[test]
 fn carbon_budget_gpp_to_npp() {
     use vanaspati::{
-        growth_respiration, maintenance_respiration, net_primary_productivity_carbon,
-        photosynthesis_rate, total_autotrophic_respiration,
+        BiomassPool, growth_respiration, net_primary_productivity_carbon,
+        partitioned_maintenance_respiration, photosynthesis_rate, total_autotrophic_respiration,
     };
 
-    // Oak tree: 2000 kg biomass, 0.4% N, 25°C
+    // Oak tree (BiomassPool::oak organs): leaves 2.5% N, wood 0.4% N, 25°C.
+    // Maintenance goes through the partitioned form: most of the 2000 kg
+    // stem is heartwood, which the whole-wood coefficient accounts for.
+    let oak = BiomassPool::oak();
     let gpp_umol = photosynthesis_rate(20.0, 0.05, 800.0); // µmol CO₂/m²/s
     // Convert: µmol/m²/s × 12e-6 g/µmol × 3600 s/hr × 12 hr × 100 m² crown / 1000 g/kg
     let gpp_kg_c = gpp_umol * 12e-6 * 3600.0 * 12.0 * 100.0 / 1000.0;
 
-    let r_m = maintenance_respiration(2000.0, 0.004, 25.0);
+    let r_m = partitioned_maintenance_respiration(
+        oak.leaf_kg,
+        oak.stem_kg,
+        oak.root_kg,
+        0.025,
+        0.004,
+        25.0,
+    );
     let r_g = growth_respiration(gpp_kg_c * 0.5); // assume 50% allocated to growth
     let ra = total_autotrophic_respiration(r_m, r_g);
     let npp = net_primary_productivity_carbon(gpp_kg_c, ra);
 
-    // NPP should be 40-60% of GPP for a healthy tree
+    // NPP is typically 30-60% of GPP; a hot (25 °C) day sits at the low end
     let npp_fraction = npp / gpp_kg_c;
     assert!(
         (0.2..=0.8).contains(&npp_fraction),
-        "NPP/GPP ratio should be 0.4-0.6, got {npp_fraction}"
+        "NPP/GPP ratio should be 0.2-0.8, got {npp_fraction}"
     );
 }
 

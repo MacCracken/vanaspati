@@ -270,8 +270,8 @@ pub fn nitrogen_to_growth_stress(plant_n_concentration: f64, critical_n_concentr
 
 /// Soil temperature to root activity scaling factor (0.0–1.0).
 ///
-/// Gaussian bell curve with optimum at 20°C, σ² = 200.
-/// Below 5°C roots are nearly inactive; above 35°C heat stress reduces activity.
+/// Gaussian bell curve with optimum at 20°C, σ² = 200
+/// (`e^(-(T − 20)² / 200)`): 0.32 at 5 °C and 35 °C, 0.14 at 0 °C and 40 °C.
 ///
 /// Connects to: `RootSystem::water_uptake_rate` (scale by this factor)
 ///
@@ -583,7 +583,7 @@ pub fn canopy_to_habitat_score(leaf_area_index: f64) -> f32 {
 
 /// Reproductive biomass to food availability score (0.0–1.0).
 ///
-/// Logarithmic saturation: `score = 1 - e^(-seed_count / 1000)`.
+/// Exponential saturation: `score = 1 - e^(-seed_count / 1000)`.
 /// Many small seeds or fewer large fruits both provide food.
 ///
 /// Connects to: `BiomassPool::reproductive_kg` and `SeedProfile::mass_g`

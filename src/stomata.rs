@@ -231,7 +231,8 @@ pub fn vpd_stomatal_factor(vpd_kpa: f32, sensitivity_d0_kpa: f32) -> f32 {
 ///
 /// `g_b = 0.147 × sqrt(wind_speed / leaf_width)`
 ///
-/// Empirical formula for forced convection (Jones 2014).
+/// Forced convection, water vapour, one leaf surface (Campbell & Norman
+/// 1998, Eq. 7.33; see also Jones 2014).
 ///
 /// - `wind_speed_m_s` — wind speed at leaf surface (m/s)
 /// - `leaf_width_m` — characteristic leaf dimension (meters)

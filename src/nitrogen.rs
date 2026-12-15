@@ -2,6 +2,8 @@
 //! nitrogen limitation on plant growth. Nitrogen is the most commonly
 //! limiting nutrient in terrestrial ecosystems.
 
+use crate::decomposition::{q10_soil_factor, soil_moisture_bell};
+use crate::water::{SoilType, volumetric_fractions};
 use serde::{Deserialize, Serialize};
 
 /// Soil nitrogen pool state.
@@ -10,10 +12,10 @@ use serde::{Deserialize, Serialize};
 /// - **Available N** (mineral: NH₄⁺ + NO₃⁻) — plant-accessible, mobile
 /// - **Organic N** — bound in soil organic matter, slowly mineralized
 ///
-/// All values in kg N/m² (equivalent to 10 × g N/m²).
+/// All values in kg N/m² (1 kg N/m² = 1000 g N/m² = 10 000 kg N/ha).
 /// Typical surface soil (0–30 cm):
-/// - Available N: 0.001–0.01 kg/m² (10–100 g/m²)
-/// - Organic N: 0.1–1.0 kg/m² (temperate forest ~0.5 kg/m²)
+/// - Available N: 0.001–0.01 kg/m² (1–10 g/m², 10–100 kg N/ha)
+/// - Organic N: 0.1–1.0 kg/m² (1–10 t N/ha; temperate forest ~0.5 kg/m²)
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SoilNitrogen {
     /// Plant-available mineral nitrogen (kg N/m²).
@@ -39,7 +41,7 @@ impl SoilNitrogen {
     #[must_use]
     pub fn fertile() -> Self {
         Self {
-            available_n: 0.008, // kg N/m² (~80 g/m²)
+            available_n: 0.008, // kg N/m² (8 g/m², 80 kg N/ha)
             organic_n: 0.4,     // kg N/m²
         }
     }
@@ -48,7 +50,7 @@ impl SoilNitrogen {
     #[must_use]
     pub fn forest() -> Self {
         Self {
-            available_n: 0.004, // kg N/m² (~40 g/m²)
+            available_n: 0.004, // kg N/m² (4 g/m², 40 kg N/ha)
             organic_n: 0.5,     // kg N/m²
         }
     }
@@ -57,7 +59,7 @@ impl SoilNitrogen {
     #[must_use]
     pub fn poor() -> Self {
         Self {
-            available_n: 0.001, // kg N/m² (~10 g/m²)
+            available_n: 0.001, // kg N/m² (1 g/m², 10 kg N/ha)
             organic_n: 0.1,     // kg N/m²
         }
     }
@@ -127,12 +129,15 @@ impl SoilNitrogen {
 /// Base annual mineralization rate k_min = 0.02/yr (2% of organic N per year,
 /// typical for temperate soils — Schimel & Bennett 2004).
 ///
-/// Temperature factor: Q10 = 2.0, reference 25°C (same as decomposition).
-/// Moisture factor: bell curve, optimum at 0.6 (field capacity).
+/// Temperature factor: Q10 = 2.0, reference 25°C, zero below 0 °C
+/// (same as [`temperature_decomposition_factor`](crate::decomposition::temperature_decomposition_factor)).
+/// Moisture factor: bell curve, optimum at 0.6 (field capacity)
+/// (same as [`moisture_decomposition_factor`](crate::decomposition::moisture_decomposition_factor)).
 ///
 /// - `organic_n` — organic N pool (kg N/m²)
 /// - `temp_celsius` — soil temperature (°C)
-/// - `moisture_fraction` — soil moisture (0.0–1.0)
+/// - `moisture_fraction` — soil moisture as water-filled pore space
+///   (0.0–1.0, where 0.6 ≈ field capacity)
 #[must_use]
 pub fn mineralization_rate(organic_n: f32, temp_celsius: f32, moisture_fraction: f32) -> f32 {
     if organic_n <= 0.0 || temp_celsius < 0.0 {
@@ -141,14 +146,8 @@ pub fn mineralization_rate(organic_n: f32, temp_celsius: f32, moisture_fraction:
     let k_annual = 0.02; // 2% of organic N per year
     let k_daily = k_annual / 365.0;
 
-    // Q10 temperature factor (same as decomposition)
-    let q10 = 2.0_f32;
-    let temp_f = q10.powf((temp_celsius - 25.0) / 10.0);
-
-    // Moisture bell curve (same shape as decomposition)
-    let m = moisture_fraction.clamp(0.0, 1.0);
-    let diff = m - 0.6;
-    let moist_f = (-diff * diff / 0.08).exp();
+    let temp_f = q10_soil_factor(temp_celsius);
+    let moist_f = soil_moisture_bell(moisture_fraction);
 
     let rate = organic_n * k_daily * temp_f * moist_f;
     tracing::trace!(
@@ -336,6 +335,29 @@ impl NitrogenFluxes {
     }
 }
 
+/// Water-filled pore space (0.0–1.0) of the loam reference soil at a given
+/// relative water content.
+///
+/// `θ = θ_wp + RWC × (θ_fc − θ_wp)`, `WFPS = θ / θ_s`, with the
+/// [`SoilWater`](crate::water::SoilWater) loam fractions (θ_wp 0.12,
+/// θ_fc 0.27, θ_s 0.46): RWC 0 → 0.26, RWC 1 → 0.59. Loam is the texture
+/// for which the decomposition moisture optimum (0.6) is field capacity.
+#[inline]
+fn loam_wfps_from_rwc(relative_water_content: f32) -> f32 {
+    let rwc = relative_water_content.clamp(0.0, 1.0);
+    LOAM_WFPS_AT_WILTING + rwc * LOAM_WFPS_SPAN
+}
+
+/// Loam reference `(θ_s, θ_fc, θ_wp)` (m³/m³).
+const LOAM_FRACTIONS: (f32, f32, f32) = volumetric_fractions(SoilType::Loam);
+
+/// Loam water-filled pore space at wilting point: θ_wp / θ_s (≈ 0.26).
+const LOAM_WFPS_AT_WILTING: f32 = LOAM_FRACTIONS.2 / LOAM_FRACTIONS.0;
+
+/// Loam WFPS gained from wilting point to field capacity:
+/// (θ_fc − θ_wp) / θ_s (≈ 0.33).
+const LOAM_WFPS_SPAN: f32 = (LOAM_FRACTIONS.1 - LOAM_FRACTIONS.2) / LOAM_FRACTIONS.0;
+
 /// Run a daily nitrogen balance step on the soil pool.
 ///
 /// Processes in order:
@@ -345,9 +367,20 @@ impl NitrogenFluxes {
 ///
 /// Mutates `soil_n` in place and returns the flux summary.
 ///
+/// `moisture_fraction` is a relative water content (1.0 at field capacity,
+/// 0.0 at wilting point). Uptake uses it directly; mineralization, whose
+/// moisture curve is on the water-filled-pore-space scale, receives the
+/// loam-reference equivalent (0.26 at wilting point, 0.59 at field
+/// capacity). Until 1.0.1 the RWC went into the mineralization curve
+/// unconverted, which put its optimum at RWC 0.6 and cut mineralization at
+/// field capacity to 13.5% of the optimum. For other textures, or to
+/// represent waterlogging (above field capacity), call
+/// [`mineralization_rate`] with the soil's own WFPS.
+///
 /// - `soil_n` — mutable soil nitrogen state
 /// - `temp_celsius` — soil temperature (°C)
-/// - `moisture_fraction` — relative soil water content (0.0–1.0)
+/// - `moisture_fraction` — relative soil water content (0.0–1.0,
+///   e.g. `SoilWater::relative_water_content()`)
 /// - `plant_demand_kg_m2` — plant N demand (kg N/m²/day)
 /// - `root_biomass_kg` — root dry mass (kg)
 /// - `drainage_mm` — daily drainage (mm, from water balance)
@@ -362,8 +395,9 @@ pub fn daily_nitrogen_balance(
     drainage_mm: f32,
     soil_water_mm: f32,
 ) -> NitrogenFluxes {
-    // 1. Mineralization: organic → available
-    let min_rate = mineralization_rate(soil_n.organic_n, temp_celsius, moisture_fraction);
+    // 1. Mineralization: organic → available (moisture on the WFPS scale)
+    let wfps = loam_wfps_from_rwc(moisture_fraction);
+    let min_rate = mineralization_rate(soil_n.organic_n, temp_celsius, wfps);
     let mineralized = min_rate.min(soil_n.organic_n);
     soil_n.organic_n -= mineralized;
     soil_n.available_n += mineralized;
@@ -733,6 +767,37 @@ mod tests {
         let mut sn = SoilNitrogen::fertile();
         let f = daily_nitrogen_balance(&mut sn, 25.0, 0.6, 0.0, 0.0, 50.0, 200.0);
         assert!(f.leaching > 0.0, "drainage should leach N");
+    }
+
+    #[test]
+    fn balance_mineralization_optimal_at_field_capacity() {
+        // RWC 1.0 (field capacity) maps to WFPS 0.59 — essentially the
+        // mineralization optimum. 1.0.0 fed RWC 1.0 into the WFPS curve and
+        // got 13.5% of the optimum.
+        let mut sn = SoilNitrogen::forest();
+        let organic = sn.organic_n;
+        let f = daily_nitrogen_balance(&mut sn, 20.0, 1.0, 0.0, 0.0, 0.0, 270.0);
+        let optimum = mineralization_rate(organic, 20.0, 0.6);
+        assert!(
+            f.mineralization / optimum > 0.99,
+            "{}",
+            f.mineralization / optimum
+        );
+        // Drier soil mineralizes less, but wilting point does not stop it
+        let mut dry = SoilNitrogen::forest();
+        let fd = daily_nitrogen_balance(&mut dry, 20.0, 0.0, 0.0, 0.0, 0.0, 120.0);
+        assert!(fd.mineralization < f.mineralization);
+        assert!(fd.mineralization > 0.1 * f.mineralization);
+    }
+
+    #[test]
+    fn loam_wfps_mapping_endpoints() {
+        assert!((loam_wfps_from_rwc(0.0) - 0.12 / 0.46).abs() < 1e-6);
+        assert!((loam_wfps_from_rwc(1.0) - 0.27 / 0.46).abs() < 1e-6);
+        assert!(
+            (loam_wfps_from_rwc(2.0) - 0.27 / 0.46).abs() < 1e-6,
+            "clamped"
+        );
     }
 
     #[test]

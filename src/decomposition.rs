@@ -46,14 +46,22 @@ pub fn base_decomposition_rate(litter_type: LitterType) -> f32 {
 #[must_use]
 #[inline]
 pub fn temperature_decomposition_factor(temp_celsius: f32) -> f32 {
+    let factor = q10_soil_factor(temp_celsius);
+    tracing::trace!(temp_celsius, factor, "temperature_decomposition_factor");
+    factor
+}
+
+/// Untraced core of [`temperature_decomposition_factor`], for crate callers
+/// that trace the combined result themselves.
+#[must_use]
+#[inline]
+pub(crate) fn q10_soil_factor(temp_celsius: f32) -> f32 {
     if temp_celsius < 0.0 {
         return 0.0;
     }
     let q10 = 2.0_f32;
     let t_ref = 25.0_f32;
-    let factor = q10.powf((temp_celsius - t_ref) / 10.0);
-    tracing::trace!(temp_celsius, factor, "temperature_decomposition_factor");
-    factor
+    q10.powf((temp_celsius - t_ref) / 10.0)
 }
 
 /// Moisture effect on decomposition (0.0–1.0).
@@ -63,17 +71,25 @@ pub fn temperature_decomposition_factor(temp_celsius: f32) -> f32 {
 ///
 /// `factor = e^(-((moisture - 0.6)² / 0.08))`
 ///
-/// σ² = 0.08 gives a curve that drops to ~0.1 at extremes.
+/// σ² = 0.08 gives ≈ 0.14 at 0.2 and at 1.0 (saturated), and ≈ 0.01 at 0.0 (dry).
 ///
 /// - `moisture_fraction` — soil moisture (0.0–1.0, where 0.6 ≈ field capacity)
 #[must_use]
 #[inline]
 pub fn moisture_decomposition_factor(moisture_fraction: f32) -> f32 {
-    let m = moisture_fraction.clamp(0.0, 1.0);
-    let diff = m - 0.6;
-    let factor = (-diff * diff / 0.08).exp();
+    let factor = soil_moisture_bell(moisture_fraction);
     tracing::trace!(moisture_fraction, factor, "moisture_decomposition_factor");
     factor
+}
+
+/// Untraced core of [`moisture_decomposition_factor`], for crate callers
+/// that trace the combined result themselves.
+#[must_use]
+#[inline]
+pub(crate) fn soil_moisture_bell(moisture_fraction: f32) -> f32 {
+    let m = moisture_fraction.clamp(0.0, 1.0);
+    let diff = m - 0.6;
+    (-diff * diff / 0.08).exp()
 }
 
 /// Effective daily decomposition rate constant (per day).
@@ -91,8 +107,8 @@ pub fn daily_decomposition_rate(
     moisture_fraction: f32,
 ) -> f32 {
     let k_annual = base_decomposition_rate(litter_type);
-    let temp_f = temperature_decomposition_factor(temp_celsius);
-    let moist_f = moisture_decomposition_factor(moisture_fraction);
+    let temp_f = q10_soil_factor(temp_celsius);
+    let moist_f = soil_moisture_bell(moisture_fraction);
     let k_daily = (k_annual / 365.0) * temp_f * moist_f;
     tracing::trace!(
         ?litter_type,
@@ -255,10 +271,18 @@ impl SoilCarbon {
 
 /// Turnover rate for a SOM pool (per year at 25°C, optimal moisture).
 ///
-/// CENTURY model turnover times (Parton et al. 1987):
+/// Set from field residence times of the CENTURY pools (Parton et al. 1987
+/// report active 1–5 yr, slow 20–40 yr, passive 200–1500 yr):
 /// - Active: k = 0.5/yr (2 year residence time)
 /// - Slow: k = 0.02/yr (50 year residence time)
 /// - Passive: k = 0.001/yr (1000 year residence time)
+///
+/// These are applied as the 25 °C, optimal-moisture rate and then reduced by
+/// [`temperature_decomposition_factor`] and [`moisture_decomposition_factor`],
+/// so field turnover under temperate conditions is roughly 3× slower than
+/// the listed residence times. CENTURY's own maximum rates (about 7.3 /yr
+/// for the active and 0.2 /yr for the slow pool) are higher for the same
+/// reason.
 ///
 /// - `pool` — SOM pool type
 #[must_use]
@@ -278,21 +302,27 @@ pub fn som_turnover_rate(pool: SomPool) -> f32 {
 /// When a pool decomposes, carbon is partitioned:
 /// - Some is respired as CO₂ (heterotrophic respiration)
 /// - Some transfers to the next slower pool
+/// - The rest is recycled into the active (microbial) pool
 ///
-/// Returns `(fraction_to_next_pool, fraction_respired)`.
+/// Returns `(fraction_to_next_pool, fraction_respired)`; the recycled
+/// fraction is `1 − to_next − respired`.
 ///
-/// CENTURY transfer coefficients (Parton et al. 1987):
-/// - Active → Slow: 0.40 retained, 0.60 respired
-/// - Slow → Passive: 0.03 retained, 0.97 respired
-/// - Passive: 0.0 retained, 1.0 respired (terminal pool)
+/// CENTURY coefficients (Parton et al. 1987):
+/// - Active: 0.40 → slow, 0.60 respired (CENTURY's 0.85 − 0.68 × silt+clay
+///   at silt+clay ≈ 0.37; its 0.4% → passive is folded into slow)
+/// - Slow: 0.03 → passive, 0.55 respired, 0.42 recycled to active
+/// - Passive: 0.55 respired, 0.45 recycled to active
+///
+/// Until 1.0.1 the slow pool respired 0.97 and the passive pool 1.0 of what
+/// decomposed, with no recycling to the active pool.
 ///
 /// - `pool` — source SOM pool
 #[must_use]
 pub fn som_transfer_fractions(pool: SomPool) -> (f32, f32) {
     let fracs = match pool {
         SomPool::Active => (0.40, 0.60),
-        SomPool::Slow => (0.03, 0.97),
-        SomPool::Passive => (0.0, 1.0),
+        SomPool::Slow => (0.03, 0.55),
+        SomPool::Passive => (0.0, 0.55),
     };
     tracing::trace!(
         ?pool,
@@ -304,6 +334,11 @@ pub fn som_transfer_fractions(pool: SomPool) -> (f32, f32) {
 }
 
 /// Daily SOM decomposition flux summary (kg C/m²).
+///
+/// The CENTURY recycling of slow- and passive-pool carbon back into the
+/// active pool happens inside [`daily_som_turnover`] and is not reported as
+/// a separate flux; it moves carbon between pools without changing the
+/// total, so `Δtotal = litter_to_active − heterotrophic_respiration`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SomFluxes {
     /// Carbon respired as CO₂ (heterotrophic respiration, kg C/m²).
@@ -320,16 +355,17 @@ pub struct SomFluxes {
 ///
 /// Processes:
 /// 1. Litter input enters active pool
-/// 2. Active pool decomposes → CO₂ + transfer to slow
-/// 3. Slow pool decomposes → CO₂ + transfer to passive
-/// 4. Passive pool decomposes → CO₂
+/// 2. Each pool decomposes at its rate × temperature × moisture factor
+///    (computed from the pools after the litter input)
+/// 3. Decomposed carbon is respired, passed to the next slower pool, or
+///    recycled into the active pool, per [`som_transfer_fractions`]
 ///
 /// All rates modulated by temperature and moisture (same factors as litter decomposition).
 ///
 /// - `soil_c` — mutable soil carbon pools
 /// - `litter_input_kg_c_m2` — daily litter carbon input (kg C/m²)
 /// - `temp_celsius` — soil temperature (°C)
-/// - `moisture_fraction` — soil moisture (0.0–1.0)
+/// - `moisture_fraction` — soil moisture (0.0–1.0, where 0.6 ≈ field capacity)
 #[must_use]
 pub fn daily_som_turnover(
     soil_c: &mut SoilCarbon,
@@ -337,37 +373,40 @@ pub fn daily_som_turnover(
     temp_celsius: f32,
     moisture_fraction: f32,
 ) -> SomFluxes {
-    let temp_f = temperature_decomposition_factor(temp_celsius);
-    let moist_f = moisture_decomposition_factor(moisture_fraction);
+    let temp_f = q10_soil_factor(temp_celsius);
+    let moist_f = soil_moisture_bell(moisture_fraction);
     let env_modifier = temp_f * moist_f;
 
     // 1. Litter → active pool
     let litter_in = litter_input_kg_c_m2.max(0.0);
     soil_c.active += litter_in;
 
-    // 2. Active pool turnover
-    let k_active = som_turnover_rate(SomPool::Active) / 365.0 * env_modifier;
-    let active_decomposed = (soil_c.active * k_active).min(soil_c.active);
+    // 2. Decomposition of each pool (explicit daily step, from current pools)
+    let decomposed = |pool_c: f32, pool: SomPool| {
+        let k_daily = som_turnover_rate(pool) / 365.0 * env_modifier;
+        (pool_c * k_daily).clamp(0.0, pool_c.max(0.0))
+    };
+    let active_decomposed = decomposed(soil_c.active, SomPool::Active);
+    let slow_decomposed = decomposed(soil_c.slow, SomPool::Slow);
+    let passive_decomposed = decomposed(soil_c.passive, SomPool::Passive);
+
+    // 3. Partition into transfer, respiration and recycling
     let (active_transfer, active_resp_frac) = som_transfer_fractions(SomPool::Active);
-    let active_to_slow = active_decomposed * active_transfer;
-    let active_resp = active_decomposed * active_resp_frac;
-    soil_c.active -= active_decomposed;
-    soil_c.slow += active_to_slow;
-
-    // 3. Slow pool turnover
-    let k_slow = som_turnover_rate(SomPool::Slow) / 365.0 * env_modifier;
-    let slow_decomposed = (soil_c.slow * k_slow).min(soil_c.slow);
     let (slow_transfer, slow_resp_frac) = som_transfer_fractions(SomPool::Slow);
-    let slow_to_passive = slow_decomposed * slow_transfer;
-    let slow_resp = slow_decomposed * slow_resp_frac;
-    soil_c.slow -= slow_decomposed;
-    soil_c.passive += slow_to_passive;
+    let (_, passive_resp_frac) = som_transfer_fractions(SomPool::Passive);
 
-    // 4. Passive pool turnover
-    let k_passive = som_turnover_rate(SomPool::Passive) / 365.0 * env_modifier;
-    let passive_decomposed = (soil_c.passive * k_passive).min(soil_c.passive);
-    let passive_resp = passive_decomposed; // all respired (terminal pool)
-    soil_c.passive -= passive_decomposed;
+    let active_to_slow = active_decomposed * active_transfer;
+    let slow_to_passive = slow_decomposed * slow_transfer;
+    let active_resp = active_decomposed * active_resp_frac;
+    let slow_resp = slow_decomposed * slow_resp_frac;
+    let passive_resp = passive_decomposed * passive_resp_frac;
+    // Recycled to the active pool: whatever is neither transferred nor respired
+    let slow_to_active = slow_decomposed - slow_to_passive - slow_resp;
+    let passive_to_active = passive_decomposed - passive_resp;
+
+    soil_c.active += slow_to_active + passive_to_active - active_decomposed;
+    soil_c.slow += active_to_slow - slow_decomposed;
+    soil_c.passive += slow_to_passive - passive_decomposed;
 
     let fluxes = SomFluxes {
         heterotrophic_respiration: active_resp + slow_resp + passive_resp,
@@ -381,6 +420,8 @@ pub fn daily_som_turnover(
         temp_celsius,
         moisture_fraction,
         rh = fluxes.heterotrophic_respiration,
+        slow_to_active,
+        passive_to_active,
         active = soil_c.active,
         slow = soil_c.slow,
         passive = soil_c.passive,
@@ -656,20 +697,52 @@ mod tests {
     }
 
     #[test]
-    fn som_transfer_fractions_sum_to_one() {
-        for pool in [SomPool::Active, SomPool::Slow, SomPool::Passive] {
-            let (transfer, respired) = som_transfer_fractions(pool);
-            assert!(
-                (transfer + respired - 1.0).abs() < 0.01,
-                "{pool:?}: {transfer} + {respired} != 1.0"
-            );
+    fn som_transfer_fractions_match_century() {
+        // Parton et al. (1987): slow → 0.55 CO₂, 0.03 passive, 0.42 active;
+        // passive → 0.55 CO₂, 0.45 active.
+        let expected = [
+            (SomPool::Active, 0.40, 0.60, 0.0),
+            (SomPool::Slow, 0.03, 0.55, 0.42),
+            (SomPool::Passive, 0.0, 0.55, 0.45),
+        ];
+        for (pool, to_next, respired, recycled) in expected {
+            let (t, r) = som_transfer_fractions(pool);
+            assert!((t - to_next).abs() < 1e-6, "{pool:?} transfer {t}");
+            assert!((r - respired).abs() < 1e-6, "{pool:?} respired {r}");
+            assert!((1.0 - t - r - recycled).abs() < 1e-6, "{pool:?} recycled");
         }
     }
 
     #[test]
-    fn som_passive_terminal() {
+    fn som_passive_has_no_slower_pool() {
         let (transfer, _) = som_transfer_fractions(SomPool::Passive);
-        assert_eq!(transfer, 0.0, "passive is terminal — no transfer");
+        assert_eq!(
+            transfer, 0.0,
+            "passive is the slowest pool — no onward transfer"
+        );
+    }
+
+    #[test]
+    fn som_slow_respires_55_percent_and_recycles_to_active() {
+        let mut sc = SoilCarbon::new(0.0, 10.0, 0.0);
+        let f = daily_som_turnover(&mut sc, 0.0, 25.0, 0.6);
+        // 25 °C and moisture 0.6 are the reference: env modifier = 1
+        let decomposed = 10.0 * som_turnover_rate(SomPool::Slow) / 365.0;
+        assert!((f.heterotrophic_respiration / decomposed - 0.55).abs() < 1e-4);
+        assert!((f.slow_to_passive / decomposed - 0.03).abs() < 1e-4);
+        assert!(
+            (sc.active / decomposed - 0.42).abs() < 1e-4,
+            "recycled to active"
+        );
+    }
+
+    #[test]
+    fn som_passive_recycles_to_active() {
+        let mut sc = SoilCarbon::new(0.0, 0.0, 100.0);
+        let f = daily_som_turnover(&mut sc, 0.0, 25.0, 0.6);
+        let decomposed = 100.0 * som_turnover_rate(SomPool::Passive) / 365.0;
+        assert!((f.heterotrophic_respiration / decomposed - 0.55).abs() < 1e-4);
+        assert!((sc.active / decomposed - 0.45).abs() < 1e-4);
     }
 
     #[test]
@@ -720,6 +793,26 @@ mod tests {
             (after - expected).abs() < 0.0001,
             "carbon conservation: after={after}, expected={expected}"
         );
+    }
+
+    #[test]
+    fn som_conservation_over_decades() {
+        let mut sc = SoilCarbon::grassland();
+        let start = sc.total();
+        let (mut litter, mut rh) = (0.0_f64, 0.0_f64);
+        for day in 0..(365 * 30) {
+            let temp = 10.0 + 12.0 * (day as f32 / 365.0 * std::f32::consts::TAU).sin();
+            let f = daily_som_turnover(&mut sc, 0.0008, temp, 0.55);
+            litter += f64::from(f.litter_to_active);
+            rh += f64::from(f.heterotrophic_respiration);
+        }
+        let expected = f64::from(start) + litter - rh;
+        assert!(
+            (f64::from(sc.total()) - expected).abs() < 1e-3,
+            "total {} vs {expected}",
+            sc.total()
+        );
+        assert!(sc.active >= 0.0 && sc.slow >= 0.0 && sc.passive >= 0.0);
     }
 
     #[test]

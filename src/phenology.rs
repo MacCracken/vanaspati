@@ -101,9 +101,10 @@ pub fn event_reached(accumulated_gdd: f32, event: PhenologicalEvent) -> bool {
 
 /// Chilling hour contribution for a single hour (0.0 or 1.0).
 ///
-/// The chilling model counts hours where temperature is in the effective
-/// range of 0–7.2°C (Utah model simplified). Temperatures outside this
-/// range do not contribute to breaking dormancy.
+/// Chilling Hours model (Weinberger 1950): an hour counts when the
+/// temperature is in 0–7.2 °C (32–45 °F). Temperatures outside this range
+/// do not contribute to breaking dormancy. (This is not the Utah model,
+/// which weights temperature bands and subtracts chill above 16 °C.)
 ///
 /// - `temp_celsius` — hourly temperature (°C)
 #[must_use]
@@ -118,7 +119,7 @@ pub fn chilling_contribution(temp_celsius: f32) -> f32 {
 
 /// Accumulated chilling hours from a sequence of hourly temperatures.
 ///
-/// Counts hours in the 0–7.2°C range (Utah model simplified).
+/// Counts hours in the 0–7.2°C range (Chilling Hours model, Weinberger 1950).
 /// Deciduous trees typically require 400–1500 chilling hours to break dormancy.
 ///
 /// - `hourly_temps_c` — slice of hourly temperatures (°C)

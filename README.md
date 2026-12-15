@@ -25,13 +25,17 @@ garjan    → foliage rustling, branch creaking
 - **Nitrogen** — soil N pools (available + organic), mineralization, plant uptake, leaching, nitrogen stress on growth
 - **Stomata** — Ball-Berry conductance, VPD, transpiration, drought/VPD factors, boundary layer conductance
 - **Seasons** — latitude-parameterized daylight hours (sunrise equation), hemisphere-aware season mapping, growth modifiers
-- **Phenology** — growing degree days, chilling hours (Utah model), phenological events (bud break through dormancy)
+- **Phenology** — growing degree days, chilling hours (Weinberger Chilling Hours model), phenological events (bud break through dormancy)
 - **Root Systems** — taproot, fibrous, adventitious — depth, spread, water uptake, root zone fraction, stabilization
-- **Biomass** — organ pools (leaf/stem/root/reproductive), allocation strategies, allometric scaling
+- **Biomass** — organ pools (leaf/stem/root/reproductive), allocation strategies, allometric scaling (elastic similarity, pipe model)
+- **Respiration** — maintenance (Ryan 1991, N-based, Q10) and growth respiration, NPP = GPP − Ra
+- **Leaf Area** — LAI from leaf mass, seasonal (hemisphere-aware), drought and frost leaf loss
+- **Evapotranspiration** — FAO-56 Penman-Monteith, reference ET₀, canopy surface resistance
+- **Plant Functional Types** — 7 PFT parameter sets (tropical/temperate/boreal trees, C3/C4 grass, shrub)
 - **Mortality** — age (Weibull), drought, frost, competition (self-thinning), fire, disease, windthrow
 - **Dispersal** — wind, animal, gravity, water, explosive — exponential decay kernel, seed profiles
 - **Pollination** — wind, insect, bird, water, self — distance-based probability
-- **Decomposition** — litter types, Q10 temperature/moisture factors, exponential decay, nitrogen release
+- **Decomposition** — litter types, Q10 temperature/moisture factors, exponential decay, nitrogen release, CENTURY three-pool soil carbon
 - **Herbivory** — grazing/browsing/frugivory/root feeding, compensatory growth, herbivory mortality
 - **Succession** — pioneer/climax dynamics, shade tolerance, establishment probability, competitive displacement
 - **Reproduction** — vegetative methods (runners, rhizomes, root sprouts, layering), clonal spread, resource-limited ramet production
@@ -85,7 +89,7 @@ vanaspati = { version = "1.0", features = ["logging"] }
 
 | Crate       | Purpose                              |
 |-------------|--------------------------------------|
-| `hisab`     | Math primitives (interpolation, transforms, numerics) |
+| `hisab`     | Math primitives (interpolation)      |
 | `serde`     | Serialization / deserialization      |
 | `thiserror` | Error handling                       |
 | `tracing`   | Structured logging                   |

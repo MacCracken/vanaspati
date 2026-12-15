@@ -77,7 +77,10 @@ impl RootSystem {
     ///
     /// Actual uptake is the minimum of:
     /// 1. Transpiration demand (what the canopy needs)
-    /// 2. Root capacity (`water_uptake_rate` scaled to soil area, liters/day → mm/day)
+    /// 2. Root capacity: `water_uptake_rate` (liters/day) taken as mm/day,
+    ///    i.e. as the capacity for one m² of the soil column (1 L/m² = 1 mm).
+    ///    It is not divided by the root spread area; for a per-plant
+    ///    capacity over a larger area, divide the rate by that area first.
     /// 3. Available water in the root zone
     ///
     /// Root zone depth limits access: shallow roots in deep soil only see a
@@ -93,7 +96,7 @@ impl RootSystem {
         let zone_frac = self.root_zone_fraction(soil.depth_m);
         // Available water in the root zone (mm)
         let zone_available = soil.available_water_mm() * zone_frac;
-        // Root capacity: water_uptake_rate is liters/day; 1 liter/m² = 1 mm
+        // Root capacity: water_uptake_rate (L/day) per m² of column; 1 L/m² = 1 mm
         let root_capacity = self.water_uptake_rate;
         let uptake = transpiration_demand_mm
             .min(root_capacity)

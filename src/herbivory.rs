@@ -122,18 +122,26 @@ pub fn total_biomass_removed(
     l + s + r + rp
 }
 
-/// Compensatory growth factor (0.0–2.0+).
+/// Compensatory growth factor (0.0–1.5).
 ///
 /// Plants can partially or fully compensate for herbivory by reallocating
 /// resources to regrowth. Light defoliation often stimulates growth
-/// (overcompensation), while severe defoliation suppresses it.
+/// (overcompensation), while severe defoliation suppresses it — the
+/// hump-shaped "grazing optimization" curve (McNaughton 1979; Hilbert et
+/// al. 1981). An undamaged plant is the baseline.
 ///
-/// `factor = 1.0 + compensation × (1.0 - 2.0 × defoliation_fraction)`
+/// ```text
+/// d ≤ 0.5:  factor = 1 + 8c × d × (0.5 − d)     (hump, peak at d = 0.25)
+/// d > 0.5:  factor = 1 + c × (1 − 2d)           (linear decline)
+/// ```
 ///
-/// At 0% defoliation: factor = 1.0 + compensation (slight stimulation)
-/// At 25% defoliation: factor = 1.0 + 0.5 × compensation (moderate stimulation)
+/// At 0% defoliation: factor = 1.0 (no herbivory, no response)
+/// At 25% defoliation: factor = 1.0 + 0.5 × compensation (peak stimulation)
 /// At 50% defoliation: factor = 1.0 (neutral)
 /// At 100% defoliation: factor = 1.0 - compensation (suppressed)
+///
+/// Until 1.0.1 the curve was the linear branch everywhere, so an undamaged
+/// plant got the largest bonus (1 + c).
 ///
 /// Compensation capacity varies: grasses 0.3–0.5, trees 0.1–0.2.
 ///
@@ -144,7 +152,11 @@ pub fn total_biomass_removed(
 pub fn compensatory_growth_factor(defoliation_fraction: f32, compensation_capacity: f32) -> f32 {
     let defol = defoliation_fraction.clamp(0.0, 1.0);
     let comp = compensation_capacity.clamp(0.0, 0.5);
-    let factor = 1.0 + comp * (1.0 - 2.0 * defol);
+    let factor = if defol <= 0.5 {
+        1.0 + 8.0 * comp * defol * (0.5 - defol)
+    } else {
+        1.0 + comp * (1.0 - 2.0 * defol)
+    };
     tracing::trace!(
         defoliation_fraction,
         compensation_capacity,
@@ -282,8 +294,39 @@ mod tests {
 
     #[test]
     fn compensatory_no_defoliation() {
+        // No herbivory → no response (1.0.0 returned 1 + c here)
         let f = compensatory_growth_factor(0.0, 0.3);
-        assert!(f > 1.0, "no defoliation → slight stimulation, got {f}");
+        assert_eq!(f, 1.0, "no defoliation → baseline, got {f}");
+    }
+
+    #[test]
+    fn compensatory_peaks_at_light_defoliation() {
+        let c = 0.4;
+        let peak = compensatory_growth_factor(0.25, c);
+        assert!((peak - (1.0 + 0.5 * c)).abs() < 1e-6, "got {peak}");
+        for d in [0.0, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.7, 1.0] {
+            assert!(compensatory_growth_factor(d, c) <= peak + 1e-6, "d = {d}");
+        }
+        // Rises from the undamaged baseline before it falls
+        assert!(compensatory_growth_factor(0.1, c) > 1.0);
+        assert!(compensatory_growth_factor(0.1, c) < peak);
+    }
+
+    #[test]
+    fn compensatory_continuous_at_half() {
+        let c = 0.3;
+        let below = compensatory_growth_factor(0.5 - 1e-4, c);
+        let above = compensatory_growth_factor(0.5 + 1e-4, c);
+        assert!((below - above).abs() < 1e-3, "{below} vs {above}");
+    }
+
+    #[test]
+    fn compensatory_full_defoliation() {
+        let f = compensatory_growth_factor(1.0, 0.3);
+        assert!(
+            (f - 0.7).abs() < 1e-6,
+            "1 − c at total defoliation, got {f}"
+        );
     }
 
     #[test]

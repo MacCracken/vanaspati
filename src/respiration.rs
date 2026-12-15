@@ -20,22 +20,67 @@ pub enum RespirationComponent {
     Growth,
 }
 
+/// Maintenance respiration per unit tissue N of live tissue at 20 °C
+/// (kg C / kg N / day).
+///
+/// Ryan (1991): 0.0106 mol C / mol N / h = 0.0106 × (12/14) × 24
+/// = 0.218 kg C / kg N / day. The same base rate is used by Biome-BGC and
+/// CLM (2.525 × 10⁻⁶ g C / g N / s).
+const LIVE_TISSUE_MR_PER_N: f32 = 0.218;
+
+/// Effective maintenance respiration per unit N of whole woody tissue at
+/// 20 °C (kg C / kg N / day).
+///
+/// Only sapwood parenchyma respires; heartwood and dead xylem carry N but
+/// no metabolism. Applied to total stem/coarse-root mass and N, the Ryan
+/// rate scaled to a ~5% live share gives ≈ 0.010.
+const WHOLE_WOOD_MR_PER_N: f32 = 0.010;
+
+/// Q10 of maintenance respiration (Ryan 1991).
+const MR_Q10: f32 = 2.0;
+
+/// Reference temperature of the maintenance coefficients (°C).
+const MR_REFERENCE_C: f32 = 20.0;
+
+/// Maintenance respiration below 0 °C as a fraction of the 20 °C rate
+/// (dormant metabolism).
+const MR_FROZEN_FACTOR: f32 = 0.1;
+
+/// Temperature multiplier for maintenance respiration (dimensionless).
+///
+/// `Q10^((T − 20)/10)` above 0 °C; a flat 0.1 (dormant) below 0 °C.
+#[inline]
+fn maintenance_temperature_factor(temp_celsius: f32) -> f32 {
+    if temp_celsius < 0.0 {
+        MR_FROZEN_FACTOR
+    } else {
+        MR_Q10.powf((temp_celsius - MR_REFERENCE_C) / 10.0)
+    }
+}
+
 /// Maintenance respiration rate (kg C/day).
 ///
 /// Proportional to tissue nitrogen content and temperature (Ryan 1991).
 ///
-/// `R_m = biomass × N_concentration × r_m_coeff × Q10^((T - 20) / 10)`
+/// `R_m = biomass × N_concentration × r_m × Q10^((T - 20) / 10)`
 ///
-/// where r_m_coeff = 0.025 kg C / kg N / day at 20°C (Ryan 1991).
+/// where r_m = 0.218 kg C / kg N / day at 20 °C (Ryan 1991; also Biome-BGC
+/// and CLM) and Q10 = 2. Until 1.0.1 this used 0.025, about 9× too low.
+///
+/// The rate applies to **live** tissue: leaves, fine roots, sapwood. For a
+/// tree whose stem is mostly heartwood, use
+/// [`partitioned_maintenance_respiration`], whose woody coefficient accounts
+/// for the small live fraction.
 ///
 /// Maintenance respiration increases with:
 /// - More biomass (more tissue to maintain)
 /// - Higher tissue N (metabolically active tissue costs more)
 /// - Higher temperature (enzyme kinetics)
 ///
-/// Below 0°C, maintenance respiration is reduced to 10% (dormant metabolism).
+/// Below 0°C, maintenance respiration is a flat 10% of the 20 °C rate
+/// (dormant metabolism).
 ///
-/// - `biomass_kg` — total live biomass (kg dry matter)
+/// - `biomass_kg` — live biomass (kg dry matter)
 /// - `nitrogen_concentration` — tissue N (kg N / kg biomass, typically 0.005–0.020)
 /// - `temp_celsius` — air/tissue temperature (°C)
 #[must_use]
@@ -47,16 +92,8 @@ pub fn maintenance_respiration(
     if biomass_kg <= 0.0 || nitrogen_concentration <= 0.0 {
         return 0.0;
     }
-    let r_m_coeff = 0.025_f32; // kg C / kg N / day at 20°C (Ryan 1991)
-    let q10 = 2.0_f32;
-
-    let temp_factor = if temp_celsius < 0.0 {
-        0.1 // dormant — minimal respiration
-    } else {
-        q10.powf((temp_celsius - 20.0) / 10.0)
-    };
-
-    let r_m = biomass_kg * nitrogen_concentration * r_m_coeff * temp_factor;
+    let temp_factor = maintenance_temperature_factor(temp_celsius);
+    let r_m = biomass_kg * nitrogen_concentration * LIVE_TISSUE_MR_PER_N * temp_factor;
     tracing::trace!(
         biomass_kg,
         nitrogen_concentration,
@@ -68,11 +105,12 @@ pub fn maintenance_respiration(
     r_m
 }
 
-/// Growth respiration (kg C consumed per kg C of new tissue).
+/// Growth respiration (kg C respired from the carbon allocated to growth).
 ///
 /// Construction cost of converting photosynthate into structural biomass.
 /// Approximately 25% of carbon allocated to growth is respired (Penning de
-/// Vries 1975), meaning growth efficiency is ~75%.
+/// Vries 1975), meaning growth efficiency is ~75%: 1 kg C allocated builds
+/// 0.75 kg C of tissue and respires 0.25 kg C.
 ///
 /// `R_g = new_biomass_c × growth_respiration_fraction`
 ///
@@ -158,25 +196,34 @@ pub fn net_primary_productivity_carbon(
 /// Organ-specific maintenance respiration coefficients.
 ///
 /// Different tissues have different metabolic costs. Leaves and fine roots
-/// are metabolically expensive; wood is cheap (mostly dead cells).
+/// are fully alive; wood is mostly dead cells (only sapwood parenchyma
+/// respires).
 ///
-/// Returns respiration coefficient (kg C / kg N / day at 20°C).
+/// Returns respiration coefficient (kg C / kg N / day at 20°C):
+/// - non-woody: 0.218 (Ryan 1991)
+/// - woody: 0.010, an effective rate per unit N of *whole* wood (≈ 5% live)
 ///
 /// - `is_woody` — true for stem/coarse root tissue
 #[must_use]
 #[inline]
 pub fn organ_respiration_coefficient(is_woody: bool) -> f32 {
     if is_woody {
-        0.010 // wood: low metabolic activity (sapwood only)
+        WHOLE_WOOD_MR_PER_N
     } else {
-        0.025 // leaves/fine roots: high metabolic activity (Ryan 1991)
+        LIVE_TISSUE_MR_PER_N
     }
 }
 
 /// Partitioned maintenance respiration for a plant with known organ biomass (kg C/day).
 ///
 /// Computes maintenance respiration separately for each organ pool,
-/// using organ-specific coefficients and a shared temperature factor.
+/// using organ-specific coefficients ([`organ_respiration_coefficient`])
+/// and a shared temperature factor.
+///
+/// Leaves use the live-tissue rate with `leaf_n`; stem and root use the
+/// whole-wood rate with `wood_n` (the root pool is treated as coarse-root
+/// dominated — pass fine-root mass with `leaf_kg` if it should respire at
+/// the live-tissue rate).
 ///
 /// - `leaf_kg` — leaf biomass (kg)
 /// - `stem_kg` — stem biomass (kg)
@@ -193,15 +240,9 @@ pub fn partitioned_maintenance_respiration(
     wood_n: f32,
     temp_celsius: f32,
 ) -> f32 {
-    let q10 = 2.0_f32;
-    let temp_factor = if temp_celsius < 0.0 {
-        0.1
-    } else {
-        q10.powf((temp_celsius - 20.0) / 10.0)
-    };
-
-    let leaf_coeff = 0.025; // high metabolic activity
-    let wood_coeff = 0.010; // low metabolic activity
+    let temp_factor = maintenance_temperature_factor(temp_celsius);
+    let leaf_coeff = organ_respiration_coefficient(false);
+    let wood_coeff = organ_respiration_coefficient(true);
 
     let r_leaf = leaf_kg.max(0.0) * leaf_n.max(0.0) * leaf_coeff * temp_factor;
     let r_stem = stem_kg.max(0.0) * wood_n.max(0.0) * wood_coeff * temp_factor;
@@ -230,9 +271,27 @@ mod tests {
 
     #[test]
     fn maintenance_at_reference_temp() {
-        // 100 kg biomass, 1.2% N, 20°C → 100 × 0.012 × 0.025 × 1.0 = 0.03 kg C/day
+        // 100 kg biomass, 1.2% N, 20°C → 100 × 0.012 × 0.218 × 1.0 = 0.2616 kg C/day
         let r = maintenance_respiration(100.0, 0.012, 20.0);
-        assert!((r - 0.03).abs() < 0.001, "got {r}");
+        assert!((r - 0.2616).abs() < 1e-4, "got {r}");
+    }
+
+    #[test]
+    fn maintenance_matches_ryan_1991_rate() {
+        // Ryan (1991): 0.0106 mol C / mol N / h at 20 °C. 1 kg N of live
+        // tissue → 0.0106 × (12/14) × 24 = 0.218 kg C/day.
+        let ryan = 0.0106 * (12.0 / 14.0) * 24.0;
+        let r = maintenance_respiration(1.0, 1.0, 20.0);
+        assert!((r - ryan).abs() < 1e-3, "got {r}, Ryan {ryan}");
+    }
+
+    #[test]
+    fn maintenance_leaf_share_of_gpp_is_plausible() {
+        // Leaf maintenance for a temperate canopy: 0.4 kg leaf/m², 2% N, 15 °C
+        // → ≈ 1.2 g C/m²/day, ~10% of a 12 g C/m²/day summer GPP (Ryan 1991
+        // range). With the old 0.025 coefficient it was ~1%.
+        let r = maintenance_respiration(0.4, 0.02, 15.0);
+        assert!((0.0010..0.0014).contains(&r), "got {r} kg C/m²/day");
     }
 
     #[test]
@@ -337,11 +396,25 @@ mod tests {
     fn partitioned_leaf_dominant() {
         // Equal biomass but leaves are metabolically expensive
         let r = partitioned_maintenance_respiration(50.0, 50.0, 50.0, 0.020, 0.005, 20.0);
-        // Leaf: 50 × 0.020 × 0.025 = 0.025
+        // Leaf: 50 × 0.020 × 0.218 = 0.218
         // Stem: 50 × 0.005 × 0.010 = 0.0025
         // Root: 50 × 0.005 × 0.010 = 0.0025
-        // Total: 0.030
-        assert!((r - 0.030).abs() < 0.001, "got {r}");
+        // Total: 0.223
+        assert!((r - 0.223).abs() < 1e-4, "got {r}");
+    }
+
+    #[test]
+    fn partitioned_matches_single_pool_for_leaves() {
+        let part = partitioned_maintenance_respiration(10.0, 0.0, 0.0, 0.02, 0.004, 12.0);
+        let single = maintenance_respiration(10.0, 0.02, 12.0);
+        assert!((part - single).abs() < 1e-6, "{part} vs {single}");
+    }
+
+    #[test]
+    fn partitioned_frozen_is_ten_percent() {
+        let r20 = partitioned_maintenance_respiration(5.0, 50.0, 20.0, 0.02, 0.004, 20.0);
+        let frozen = partitioned_maintenance_respiration(5.0, 50.0, 20.0, 0.02, 0.004, -3.0);
+        assert!((frozen / r20 - 0.1).abs() < 1e-5);
     }
 
     #[test]

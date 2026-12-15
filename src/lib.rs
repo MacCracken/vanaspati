@@ -18,7 +18,11 @@
 //! | [`dispersal`] | Seed dispersal methods, distance kernels, seed profiles |
 //! | [`biomass`] | Carbon allocation across plant organs, allometric scaling |
 //! | [`mortality`] | Age, drought, frost, competition mortality models |
-//! | [`decomposition`] | Litter decay, temperature/moisture factors, nutrient release |
+//! | [`decomposition`] | Litter decay, CENTURY three-pool soil carbon, nutrient release |
+//! | [`respiration`] | Maintenance (Ryan 1991) and growth respiration, NPP |
+//! | [`lai`] | Leaf area index — seasonal, drought and frost dynamics |
+//! | [`evapotranspiration`] | FAO-56 Penman-Monteith, reference ET₀, surface resistance |
+//! | [`pft`] | Plant functional type parameter sets |
 //! | [`water`] | Soil water storage, infiltration, drainage, evaporation |
 //! | [`stomata`] | Ball-Berry stomatal conductance, transpiration, VPD, boundary layer |
 //! | [`phenology`] | Growing degree days, chilling hours, lifecycle event triggers |
@@ -30,7 +34,8 @@
 //! | [`succession`] | Pioneer/climax dynamics, shade tolerance, establishment |
 //! | [`reproduction`] | Vegetative reproduction — runners, rhizomes, clonal spread |
 //! | [`ecosystem`] | Lotka-Volterra competition, Shannon diversity, NPP |
-//! | [`bridge`] | Cross-crate conversions for badal, ushma, jantu |
+//! | [`bridge`] | Cross-crate conversions for badal, ushma, pravash, jantu |
+//! | [`integration`] | Visualization types for soorat (feature `soorat-compat`) |
 //! | [`error`] | Error types |
 //!
 //! ## Quick Start

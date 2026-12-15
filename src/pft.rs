@@ -272,7 +272,7 @@ impl PftParams {
         }
     }
 
-    /// Allocation fractions sum (should be ≤1.0, remainder is reproductive).
+    /// Reproductive allocation fraction: `1 − leaf − stem − root`, floored at 0.
     #[must_use]
     #[inline]
     pub fn alloc_reproductive(&self) -> f32 {

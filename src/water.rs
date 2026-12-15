@@ -34,6 +34,19 @@ pub struct SoilWater {
     pub wilting_point_mm: f32,  // water unavailable to plants (mm)
 }
 
+/// Volumetric water content fractions `(saturation, field_capacity, wilting_point)`
+/// of a soil texture (m³/m³). See [`SoilWater::new`] for the table.
+#[must_use]
+pub(crate) const fn volumetric_fractions(soil_type: SoilType) -> (f32, f32, f32) {
+    match soil_type {
+        SoilType::Sand => (0.43, 0.10, 0.05),
+        SoilType::SandyLoam => (0.45, 0.20, 0.08),
+        SoilType::Loam => (0.46, 0.27, 0.12),
+        SoilType::ClayLoam => (0.48, 0.32, 0.18),
+        SoilType::Clay => (0.50, 0.38, 0.25),
+    }
+}
+
 impl SoilWater {
     /// Create a soil water store from type and depth, initialized at field capacity.
     ///
@@ -53,13 +66,7 @@ impl SoilWater {
     #[must_use]
     pub fn new(soil_type: SoilType, depth_m: f32) -> Self {
         let depth_mm = depth_m * 1000.0;
-        let (sat_frac, fc_frac, wp_frac) = match soil_type {
-            SoilType::Sand => (0.43, 0.10, 0.05),
-            SoilType::SandyLoam => (0.45, 0.20, 0.08),
-            SoilType::Loam => (0.46, 0.27, 0.12),
-            SoilType::ClayLoam => (0.48, 0.32, 0.18),
-            SoilType::Clay => (0.50, 0.38, 0.25),
-        };
+        let (sat_frac, fc_frac, wp_frac) = volumetric_fractions(soil_type);
         Self {
             soil_type,
             depth_m,
@@ -277,7 +284,8 @@ pub fn infiltration_rate(
         return 0.0;
     }
     let k_sat_hr = saturated_conductivity(soil_type) / 24.0; // mm/day → mm/hr
-    let rate = k_sat_hr * (1.0 + deficit_mm / depth_mm);
+    // A negative deficit (wetter than saturation) would give a negative rate
+    let rate = k_sat_hr * (1.0 + deficit_mm.max(0.0) / depth_mm);
     let effective = rate.min(rainfall_rate_mm_hr);
     tracing::trace!(
         ?soil_type,
@@ -346,8 +354,14 @@ impl WaterFluxes {
 /// Processes in order:
 /// 1. Rainfall → infiltration (excess = runoff)
 /// 2. Gravity drainage of water above field capacity
-/// 3. Transpiration removal (from stomata)
-/// 4. Soil surface evaporation
+/// 3. Transpiration removal (from stomata), limited to plant-available water
+/// 4. Soil surface evaporation ([`soil_evaporation`]), limited to the water
+///    above wilting point
+///
+/// Neither sink takes the column below wilting point. Air-drying of the top
+/// ~10 cm below wilting point (FAO-56's total evaporable water) is a few mm
+/// and is neglected; until 1.0.1 evaporation continued at ~2/3 of potential
+/// at wilting point and could empty the whole column.
 ///
 /// Mutates `soil` in place and returns the flux summary.
 ///
@@ -378,14 +392,14 @@ pub fn daily_water_balance(
         0.0
     };
 
-    // 4. Soil evaporation (from remaining water)
+    // 4. Soil evaporation (from remaining water, not below wilting point)
     let evaporation = if potential_evaporation_mm > 0.0 {
         let evap = soil_evaporation(
             potential_evaporation_mm,
             soil.water_content_mm,
             soil.field_capacity_mm,
         );
-        soil.remove_water(evap)
+        soil.remove_water(evap.min(soil.available_water_mm()))
     } else {
         0.0
     };
@@ -806,6 +820,48 @@ mod tests {
             "30 dry days should significantly deplete soil, rwc={}",
             s.relative_water_content()
         );
+    }
+
+    #[test]
+    fn balance_drought_stops_at_wilting_point() {
+        // A long drought cannot take the column below wilting point; in
+        // 1.0.0 evaporation kept going at ~2/3 of potential and emptied it.
+        let mut s = SoilWater::loam();
+        for _ in 0..365 {
+            let _ = daily_water_balance(&mut s, 0.0, 4.0, 3.0);
+        }
+        assert!(
+            (s.water_content_mm - s.wilting_point_mm).abs() < 1e-3,
+            "content {} vs wilting point {}",
+            s.water_content_mm,
+            s.wilting_point_mm
+        );
+        let f = daily_water_balance(&mut s, 0.0, 4.0, 3.0);
+        assert_eq!(f.evaporation_mm, 0.0);
+        assert_eq!(f.transpiration_mm, 0.0);
+        // A small rain is immediately plant-available again
+        let _ = daily_water_balance(&mut s, 10.0, 0.0, 0.0);
+        assert!(s.relative_water_content() > 0.05);
+    }
+
+    #[test]
+    fn infiltration_negative_deficit_not_negative() {
+        let rate = infiltration_rate(SoilType::Loam, -500.0, 100.0, 20.0);
+        assert!(rate >= 0.0, "got {rate}");
+    }
+
+    #[test]
+    fn volumetric_fractions_ordered() {
+        for t in [
+            SoilType::Sand,
+            SoilType::SandyLoam,
+            SoilType::Loam,
+            SoilType::ClayLoam,
+            SoilType::Clay,
+        ] {
+            let (sat, fc, wp) = volumetric_fractions(t);
+            assert!(sat > fc && fc > wp && wp > 0.0, "{t:?}");
+        }
     }
 
     #[test]

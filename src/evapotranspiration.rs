@@ -37,35 +37,69 @@ pub fn psychrometric_constant(pressure_kpa: f32) -> f32 {
     gamma
 }
 
+/// Specific heat of moist air at constant pressure (MJ/kg/°C, FAO-56).
+const CP_AIR_MJ_KG_C: f32 = 1.013e-3;
+
+/// Specific gas constant of dry air (kJ/kg/K, FAO-56 Eq. 3 note).
+const R_DRY_AIR_KJ_KG_K: f32 = 0.287;
+
+/// Latent heat of vaporization (MJ/kg, FAO-56 value at ~20 °C).
+const LATENT_HEAT_MJ_KG: f32 = 2.45;
+
+/// Seconds per day (s/day).
+const SECONDS_PER_DAY: f32 = 86_400.0;
+
+/// Grass-reference aerodynamic resistance numerator (s/m × m/s).
+///
+/// FAO-56 Eq. 4 for a 0.12 m crop with wind and humidity measured at 2 m:
+/// `r_a = 208 / u₂`.
+const GRASS_RA_COEFF: f32 = 208.0;
+
+/// Mean air density at constant pressure (kg/m³).
+///
+/// FAO-56 (Eq. 3 note): `ρ_a = P / (T_kv × R)` with the virtual temperature
+/// approximated as `T_kv = 1.01 × (T + 273)`.
+///
+/// - `temp_celsius` — air temperature (°C)
+/// - `pressure_kpa` — atmospheric pressure (kPa)
+#[inline]
+fn air_density(temp_celsius: f32, pressure_kpa: f32) -> f32 {
+    // kPa / (K × kJ/kg/K) = kJ/m³ / (kJ/kg) = kg/m³
+    pressure_kpa / (1.01 * (temp_celsius + 273.0) * R_DRY_AIR_KJ_KG_K)
+}
+
 /// Penman-Monteith evapotranspiration (mm/day).
 ///
-/// The FAO-56 Penman-Monteith equation for actual ET:
+/// FAO-56 Eq. 3, with the aerodynamic resistance of the grass reference
+/// surface (`r_a = 208 / u₂`, FAO-56 Eq. 4):
 ///
 /// ```text
-///            Δ(Rn - G) + ρ_a × c_p × VPD / r_a
-/// ET = ──────────────────────────────────────────
+///          Δ(Rn − G) + ρ_a c_p VPD / r_a
+/// λET = ─────────────────────────────────
 ///            Δ + γ(1 + r_s / r_a)
 /// ```
 ///
-/// Simplified to avoid density/heat capacity constants:
+/// with `ρ_a = P / (1.01 (T + 273) R)` and the energy terms in MJ/m²/day
+/// (the aerodynamic term is multiplied by 86 400 s/day). With
+/// `r_s = 70 s/m` this reduces to the FAO-56 Eq. 6 reference ET₀ within
+/// about 1% (Eq. 6 rounds the combined constant 891 to 900).
 ///
-/// ```text
-///            Δ(Rn - G) + γ × (900/(T+273)) × u₂ × VPD
-/// ET₀ = ─────────────────────────────────────────────────
-///                  Δ + γ(1 + C_d × u₂)
-/// ```
+/// Zero VPD still gives positive ET from the radiation term (saturated air
+/// over a sunlit surface). Negative available energy (`Rn < G`) is treated
+/// as zero, and the result is never negative (dew is not modelled).
+/// Wind below 0.5 m/s is raised to 0.5 m/s, as FAO-56 recommends.
 ///
-/// where C_d = r_s / r_a proxy.
-///
-/// This function uses the full resistance form for flexibility.
+/// The grass-reference `r_a` makes this a short-canopy formulation; tall,
+/// rough canopies (forests) are more tightly coupled to the air than `r_a`
+/// assumes.
 ///
 /// - `net_radiation_mj_m2_day` — net radiation (MJ/m²/day)
-/// - `ground_heat_flux_mj_m2_day` — soil heat flux (MJ/m²/day, typically ~0.1 Rn)
+/// - `ground_heat_flux_mj_m2_day` — soil heat flux (MJ/m²/day, ≈ 0 for daily steps)
 /// - `temp_celsius` — mean daily air temperature (°C)
 /// - `vpd_kpa` — vapor pressure deficit (kPa)
-/// - `wind_speed_m_s` — wind speed at 2m height (m/s)
+/// - `wind_speed_m_s` — wind speed at 2 m height (m/s)
 /// - `surface_resistance_s_m` — canopy surface resistance (s/m, from stomatal conductance)
-/// - `pressure_kpa` — atmospheric pressure (kPa, default ~101.3)
+/// - `pressure_kpa` — atmospheric pressure (kPa, ~101.3 at sea level)
 #[must_use]
 pub fn penman_monteith_et(
     net_radiation_mj_m2_day: f32,
@@ -76,34 +110,31 @@ pub fn penman_monteith_et(
     surface_resistance_s_m: f32,
     pressure_kpa: f32,
 ) -> f32 {
-    if vpd_kpa <= 0.0 {
-        return 0.0;
-    }
-
     let delta = svp_slope(temp_celsius);
     let gamma = psychrometric_constant(pressure_kpa);
 
-    // Aerodynamic resistance (s/m) — FAO simplified for grass reference
-    // r_a = 208 / u₂ for standard conditions
-    let wind = wind_speed_m_s.max(0.5); // minimum 0.5 m/s to avoid division issues
-    let r_a = 208.0 / wind;
+    // Aerodynamic resistance (s/m), grass reference (FAO-56 Eq. 4).
+    // FAO-56 floors u₂ at 0.5 m/s; f32::max also maps NaN wind to 0.5.
+    let wind = wind_speed_m_s.max(0.5);
+    let r_a = GRASS_RA_COEFF / wind;
 
+    // Available energy (MJ/m²/day)
     let rn_g = (net_radiation_mj_m2_day - ground_heat_flux_mj_m2_day).max(0.0);
 
-    // Air density × specific heat / r_a (simplified units)
-    // ρ_a × c_p = 1.013 kJ/m³/°C ≈ 0.001013 MJ/m³/°C
-    // Convert to daily: × 86400 s/day
-    let aero_term = 86400.0 * 0.001013 * vpd_kpa / r_a;
+    // Aerodynamic (drying power) term: ρ_a c_p VPD / r_a, converted from
+    // MJ kPa/(m² s °C) to MJ kPa/(m² day °C).
+    let rho_a = air_density(temp_celsius, pressure_kpa);
+    let aero_term = SECONDS_PER_DAY * rho_a * CP_AIR_MJ_KG_C * vpd_kpa.max(0.0) / r_a;
 
-    let numerator = delta * rn_g + gamma * aero_term;
-    let denominator = delta + gamma * (1.0 + surface_resistance_s_m / r_a);
+    let numerator = delta * rn_g + aero_term;
+    let denominator = delta + gamma * (1.0 + surface_resistance_s_m.max(0.0) / r_a);
 
-    if denominator <= 0.0 {
+    if denominator.is_nan() || denominator <= 0.0 {
         return 0.0;
     }
 
-    // Convert MJ/m²/day → mm/day (latent heat of vaporization ≈ 2.45 MJ/kg)
-    let et = (numerator / denominator) / 2.45;
+    // λET (MJ/m²/day) → ET (mm/day = kg/m²/day)
+    let et = (numerator / denominator) / LATENT_HEAT_MJ_KG;
     let result = et.max(0.0);
 
     tracing::trace!(
@@ -115,6 +146,7 @@ pub fn penman_monteith_et(
         surface_resistance_s_m,
         delta,
         gamma,
+        rho_a,
         et = result,
         "penman_monteith_et"
     );
@@ -126,10 +158,12 @@ pub fn penman_monteith_et(
 /// Converts stomatal conductance (mol/m²/s) to surface resistance (s/m)
 /// for use in Penman-Monteith.
 ///
-/// `r_s = 1 / (g_s × 0.0224)` (at 20°C, 101.3 kPa)
+/// `r_s = 1 / (g_s × LAI × 0.0224)`
 ///
-/// 0.0224 m³/mol = molar volume of air at standard conditions.
-/// Divided by LAI to scale from leaf to canopy.
+/// 0.0224 m³/mol is the molar volume of air at 0 °C and 101.3 kPa
+/// (`R T / P`); at 20 °C it is 0.0241 m³/mol, so this conversion gives a
+/// resistance about 7% high in warm conditions. Leaf conductance is scaled
+/// to the canopy by multiplying by LAI ("big leaf").
 ///
 /// - `stomatal_conductance_mol_m2_s` — stomatal conductance (mol H₂O/m²/s)
 /// - `lai` — leaf area index (m²/m²)
@@ -153,8 +187,9 @@ pub fn surface_resistance(stomatal_conductance_mol_m2_s: f32, lai: f32) -> f32 {
 
 /// Reference evapotranspiration (ET₀) using FAO-56 short crop method (mm/day).
 ///
-/// Simplified Penman-Monteith for a hypothetical grass reference surface
-/// (height 0.12 m, r_s = 70 s/m, albedo 0.23).
+/// Penman-Monteith for the hypothetical grass reference surface
+/// (height 0.12 m, r_s = 70 s/m, albedo 0.23 — the albedo enters through
+/// `net_radiation_mj_m2_day`) at sea-level pressure (101.3 kPa).
 ///
 /// Useful as a baseline — actual ET = ET₀ × crop coefficient.
 ///
@@ -220,9 +255,75 @@ mod tests {
     }
 
     #[test]
-    fn pm_zero_vpd_zero_et() {
+    fn pm_zero_vpd_keeps_radiation_term() {
+        // Saturated air over a sunlit surface still evaporates:
+        // ET = Δ(Rn − G) / (λ (Δ + γ(1 + r_s/r_a)))
         let et = penman_monteith_et(15.0, 0.0, 25.0, 0.0, 2.0, 70.0, 101.3);
-        assert_eq!(et, 0.0);
+        let delta = svp_slope(25.0);
+        let gamma = psychrometric_constant(101.3);
+        let expected = delta * 15.0 / (delta + gamma * (1.0 + 70.0 / 104.0)) / 2.45;
+        assert!(
+            (et - expected).abs() < 1e-4,
+            "got {et}, expected {expected}"
+        );
+        assert!(et > 3.0, "radiation alone drives ~3.8 mm/day, got {et}");
+    }
+
+    #[test]
+    fn pm_zero_radiation_keeps_aerodynamic_term() {
+        // Advection only: hot, dry, windy air with no net radiation.
+        let et = penman_monteith_et(0.0, 0.0, 30.0, 3.0, 5.0, 70.0, 101.3);
+        assert!(et > 5.0, "dry wind alone drives ~7 mm/day, got {et}");
+    }
+
+    /// FAO-56 Eq. 6 (the grass reference closed form), for cross-checking.
+    fn fao56_eq6(rn: f32, temp: f32, vpd: f32, u2: f32, pressure: f32) -> f32 {
+        let delta = svp_slope(temp);
+        let gamma = psychrometric_constant(pressure);
+        (0.408 * delta * rn + gamma * 900.0 / (temp + 273.0) * u2 * vpd)
+            / (delta + gamma * (1.0 + 0.34 * u2))
+    }
+
+    #[test]
+    fn pm_matches_fao56_eq6() {
+        // Full Eq. 3 with ρ_a from the gas law and r_s = 70 s/m must agree with
+        // FAO-56's rounded Eq. 6 (constant 900 vs 891) to about 1%.
+        for &(rn, t, vpd, u2, p) in &[
+            (15.0, 25.0, 1.5, 2.0, 101.3),
+            (3.0, 5.0, 0.3, 1.0, 101.3),
+            (0.0, 30.0, 3.0, 5.0, 101.3),
+            (20.0, 35.0, 4.0, 4.0, 90.0),
+            (13.28, 16.9, 0.589, 2.078, 100.1),
+        ] {
+            let pm = penman_monteith_et(rn, 0.0, t, vpd, u2, 70.0, p);
+            let eq6 = fao56_eq6(rn, t, vpd, u2, p);
+            assert!(
+                (pm / eq6 - 1.0).abs() < 0.01,
+                "Rn={rn} T={t} VPD={vpd} u2={u2} P={p}: PM {pm} vs Eq. 6 {eq6}"
+            );
+        }
+    }
+
+    #[test]
+    fn pm_fao56_example_18() {
+        // FAO-56 Example 18 (Brussels, 6 July): T = 16.9 °C, P = 100.1 kPa,
+        // Rn = 13.28 MJ/m²/day, G = 0, u₂ = 2.078 m/s, es − ea = 0.589 kPa
+        // → ET₀ = 3.9 mm/day. (1.0.0 returned 2.87 mm/day.)
+        let et0 = penman_monteith_et(13.28, 0.0, 16.9, 0.589, 2.078, 70.0, 100.1);
+        assert!((et0 - 3.88).abs() < 0.03, "got {et0}");
+    }
+
+    #[test]
+    fn pm_never_negative_or_nan() {
+        assert_eq!(
+            penman_monteith_et(-5.0, 0.0, 10.0, -1.0, 2.0, 70.0, 101.3),
+            0.0
+        );
+        let et = penman_monteith_et(10.0, 0.0, 20.0, 1.0, f32::NAN, 70.0, 101.3);
+        assert!(
+            et.is_finite() && et > 0.0,
+            "NaN wind floors to 0.5 m/s, got {et}"
+        );
     }
 
     #[test]
@@ -280,7 +381,8 @@ mod tests {
     #[test]
     fn reference_et_summer() {
         let et0 = reference_et(15.0, 25.0, 1.5, 2.0);
-        assert!((2.0..=8.0).contains(&et0), "got {et0}");
+        // FAO-56 Eq. 6 gives 5.85 mm/day for these inputs
+        assert!((et0 - 5.85).abs() < 0.05, "got {et0}");
     }
 
     #[test]

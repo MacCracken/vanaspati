@@ -25,14 +25,24 @@ pub fn photosynthesis_rate(max_rate: f32, quantum_yield: f32, light_intensity: f
 
 /// Light compensation point — PAR level where photosynthesis equals respiration (µmol photons/m²/s).
 ///
+/// `I_c = R_d / α` — the initial-slope approximation, exact in the linear
+/// (light-limited) part of the light response curve where `I_c` lies.
+///
 /// - `respiration_rate` — dark respiration (µmol CO₂/m²/s)
 /// - `quantum_yield` — α (mol CO₂ / mol photons)
 #[must_use]
 pub fn light_compensation_point(respiration_rate: f32, quantum_yield: f32) -> f32 {
-    if quantum_yield <= 0.0 {
+    if quantum_yield <= 0.0 || respiration_rate <= 0.0 {
         return 0.0;
     }
-    respiration_rate / quantum_yield
+    let point = respiration_rate / quantum_yield;
+    tracing::trace!(
+        respiration_rate,
+        quantum_yield,
+        point,
+        "light_compensation_point"
+    );
+    point
 }
 
 /// Water use efficiency: carbon gained per water lost (g CO₂ / g H₂O).

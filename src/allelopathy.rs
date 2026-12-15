@@ -4,6 +4,7 @@
 //! inhibit the germination or growth of neighboring plants. Classic examples:
 //! black walnut (juglone), eucalyptus, garlic mustard.
 
+use crate::decomposition::{q10_soil_factor, soil_moisture_bell};
 use serde::{Deserialize, Serialize};
 
 /// Allelopathic potency class.
@@ -52,6 +53,12 @@ pub fn production_rate(potency: AllelopathicPotency) -> f32 {
 ///
 /// `decay_factor = e^(-k × temp_factor × moisture_factor)`
 ///
+/// The temperature and moisture factors are the decomposition ones
+/// ([`temperature_decomposition_factor`](crate::decomposition::temperature_decomposition_factor):
+/// Q10 = 2, 25 °C reference, zero below 0 °C;
+/// [`moisture_decomposition_factor`](crate::decomposition::moisture_decomposition_factor):
+/// optimum at 0.6).
+///
 /// - `current_concentration` — current soil concentration (arbitrary units/m²)
 /// - `daily_input` — daily allelochemical input (arbitrary units/m²)
 /// - `temp_celsius` — soil temperature (°C)
@@ -66,16 +73,8 @@ pub fn soil_concentration(
     // Decay rate: base k = ln(2)/30 ≈ 0.023/day at 25°C, optimal moisture
     let k_base = 0.023_f32;
 
-    // Temperature factor (Q10=2, ref=25°C, frozen=0)
-    let temp_f = if temp_celsius < 0.0 {
-        0.0
-    } else {
-        2.0_f32.powf((temp_celsius - 25.0) / 10.0)
-    };
-
-    // Moisture factor — decomposition optimal at 0.6
-    let m = moisture_fraction.clamp(0.0, 1.0);
-    let moist_f = (-(m - 0.6) * (m - 0.6) / 0.08).exp();
+    let temp_f = q10_soil_factor(temp_celsius);
+    let moist_f = soil_moisture_bell(moisture_fraction);
 
     let decay_factor = (-k_base * temp_f * moist_f).exp();
     let new_conc = (current_concentration.max(0.0) * decay_factor + daily_input.max(0.0)).max(0.0);

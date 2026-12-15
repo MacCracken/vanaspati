@@ -64,6 +64,8 @@ impl SeedProfile {
 /// Maximum dispersal distance (meters).
 ///
 /// - Wind: `d = (release_height / v_t) × wind_speed`, where `v_t = 4.0 × mass^0.3`
+///   (a mass-only estimate; it does not use `SeedProfile::terminal_velocity`,
+///   which for winged or plumed seeds is lower — e.g. maple 0.9 m/s vs 2.0)
 /// - Gravity: `d = release_height × 0.5` (roll factor)
 /// - Animal: 5000 m (gut passage distance)
 /// - Water: 10000 m (river/ocean transport)

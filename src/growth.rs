@@ -28,7 +28,9 @@ pub enum GrowthStage {
 /// - `max_height` — species maximum height (meters)
 #[must_use]
 pub fn growth_stage(current_height: f32, max_height: f32) -> GrowthStage {
-    if max_height <= 0.0 || current_height <= 0.0 {
+    // NaN would otherwise fall through every comparison to Senescence
+    if max_height.is_nan() || current_height.is_nan() || max_height <= 0.0 || current_height <= 0.0
+    {
         return GrowthStage::Seed;
     }
     let fraction = (current_height / max_height).clamp(0.0, 1.0);
@@ -58,9 +60,16 @@ impl GrowthModel {
     ///
     /// Works best when `initial_height` < `max_height`. If `initial_height` >= `max_height`,
     /// the curve converges toward `max_height` from above.
+    ///
+    /// Returns 0.0 when `initial_height` or `max_height` is not positive
+    /// (a zero `max_height` gave NaN at day 0).
     #[must_use]
     pub fn height_at_day(&self, day: f32) -> f32 {
-        if self.initial_height <= 0.0 {
+        if self.initial_height.is_nan()
+            || self.max_height.is_nan()
+            || self.initial_height <= 0.0
+            || self.max_height <= 0.0
+        {
             return 0.0;
         }
         let k = self.max_height;
@@ -140,6 +149,25 @@ pub fn water_stress_growth_factor(relative_water_content: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn growth_stage_nan_is_seed() {
+        // 1.0.0 returned Senescence for NaN heights
+        assert_eq!(growth_stage(f32::NAN, 10.0), GrowthStage::Seed);
+        assert_eq!(growth_stage(5.0, f32::NAN), GrowthStage::Seed);
+    }
+
+    #[test]
+    fn height_at_day_zero_max_height() {
+        // 1.0.0 gave 0/0 = NaN at day 0
+        let model = GrowthModel {
+            max_height: 0.0,
+            growth_rate: 0.01,
+            initial_height: 0.1,
+        };
+        assert_eq!(model.height_at_day(0.0), 0.0);
+        assert_eq!(model.height_at_day(100.0), 0.0);
+    }
 
     #[test]
     fn logistic_starts_at_initial() {

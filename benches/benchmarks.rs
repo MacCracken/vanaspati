@@ -1,4 +1,5 @@
-use criterion::{Criterion, black_box, criterion_group, criterion_main};
+use criterion::{Criterion, criterion_group, criterion_main};
+use std::hint::black_box;
 use vanaspati::{
     AllocationStrategy, DispersalMethod, FireStrategy, GrowthModel, HerbivoryType, LeafHabit,
     LitterType, MycorrhizalType, PftParams, PftType, PhenologicalEvent, PhotosynthesisPathway,
@@ -13,15 +14,16 @@ use vanaspati::{
     frost_risk_to_mortality, growing_conditions_to_growth_multiplier, growing_degree_days,
     growth_inhibition, growth_modifier_at, growth_respiration, growth_stage, height_to_diameter,
     height_to_leaf_area, herbivory_mortality, infiltration_rate, lai_from_biomass,
-    maintenance_respiration, mineralization_rate, net_primary_productivity,
-    net_primary_productivity_carbon, nitrogen_release, nitrogen_stress_factor, nitrogen_uptake,
-    pathway_params, penman_monteith_et, phenological_progress, photosynthesis_rate,
-    pollination_probability, reference_et, remaining_mass, resource_limited_ramets, resprout_vigor,
-    saturated_conductivity, seasonal_lai_multiplier, self_thinning_mortality, serotinous_release,
-    shannon_diversity, soil_concentration, soil_evaporation, soil_temperature_to_root_activity,
-    solar_to_par, surface_resistance, temperature_factor, temperature_factor_c4,
-    temperature_factor_cam, total_leaf_conductance, transpiration_rate, vapor_pressure_deficit,
-    water_stress_factor, water_stress_growth_factor, wind_to_dispersal_speed, windthrow_mortality,
+    light_compensation_point, maintenance_respiration, mineralization_rate,
+    net_primary_productivity, net_primary_productivity_carbon, nitrogen_release,
+    nitrogen_stress_factor, nitrogen_uptake, partitioned_maintenance_respiration, pathway_params,
+    penman_monteith_et, phenological_progress, photosynthesis_rate, pollination_probability,
+    reference_et, remaining_mass, resource_limited_ramets, resprout_vigor, saturated_conductivity,
+    seasonal_lai_multiplier, self_thinning_mortality, serotinous_release, shannon_diversity,
+    soil_concentration, soil_evaporation, soil_temperature_to_root_activity, solar_to_par,
+    surface_resistance, temperature_factor, temperature_factor_c4, temperature_factor_cam,
+    total_leaf_conductance, transpiration_rate, vapor_pressure_deficit, water_stress_factor,
+    water_stress_growth_factor, wind_to_dispersal_speed, windthrow_mortality,
 };
 
 fn bench_growth(c: &mut Criterion) {
@@ -163,10 +165,10 @@ fn bench_biomass(c: &mut Criterion) {
         })
     });
     c.bench_function("height_to_diameter", |b| {
-        b.iter(|| height_to_diameter(black_box(25.0), black_box(0.04)))
+        b.iter(|| height_to_diameter(black_box(25.0), black_box(0.0048)))
     });
     c.bench_function("height_to_leaf_area", |b| {
-        b.iter(|| height_to_leaf_area(black_box(25.0), black_box(8.0)))
+        b.iter(|| height_to_leaf_area(black_box(25.0), black_box(0.04)))
     });
 }
 
@@ -564,6 +566,62 @@ fn bench_co2_som(c: &mut Criterion) {
     });
 }
 
+/// Year-long daily loops — the cost a consumer pays per simulated year.
+fn bench_simulation_year(c: &mut Criterion) {
+    c.bench_function("som_turnover_365_days", |b| {
+        b.iter(|| {
+            let mut sc = SoilCarbon::temperate_forest();
+            for day in 0..365_u16 {
+                let temp = 10.0 + 12.0 * (f32::from(day) / 365.0 * std::f32::consts::TAU).sin();
+                let _ = daily_som_turnover(&mut sc, black_box(0.001), temp, black_box(0.55));
+            }
+            sc
+        })
+    });
+    c.bench_function("water_balance_365_days", |b| {
+        b.iter(|| {
+            let mut soil = SoilWater::loam();
+            for day in 0..365_u16 {
+                let rain = if day % 7 == 0 { 12.0 } else { 0.0 };
+                let _ = daily_water_balance(&mut soil, rain, black_box(3.0), black_box(1.5));
+            }
+            soil
+        })
+    });
+    c.bench_function("nitrogen_balance_365_days", |b| {
+        b.iter(|| {
+            let mut soil_n = SoilNitrogen::forest();
+            for _ in 0..365 {
+                let _ = daily_nitrogen_balance(
+                    &mut soil_n,
+                    black_box(15.0),
+                    black_box(0.7),
+                    black_box(0.0002),
+                    black_box(50.0),
+                    black_box(1.0),
+                    black_box(250.0),
+                );
+            }
+            soil_n
+        })
+    });
+    c.bench_function("partitioned_maintenance_respiration", |b| {
+        b.iter(|| {
+            partitioned_maintenance_respiration(
+                black_box(50.0),
+                black_box(2000.0),
+                black_box(500.0),
+                black_box(0.02),
+                black_box(0.003),
+                black_box(18.0),
+            )
+        })
+    });
+    c.bench_function("light_compensation_point", |b| {
+        b.iter(|| light_compensation_point(black_box(1.5), black_box(0.05)))
+    });
+}
+
 fn bench_pft(c: &mut Criterion) {
     c.bench_function("pft_from_type", |b| {
         b.iter(|| PftParams::from_type(black_box(PftType::TemperateBroadleafDeciduous)))
@@ -597,6 +655,7 @@ criterion_group!(
     bench_respiration,
     bench_lai,
     bench_et,
+    bench_simulation_year,
     bench_co2_som,
     bench_pft,
 );

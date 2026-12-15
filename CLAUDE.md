@@ -6,7 +6,8 @@
 
 - **Type**: Library crate
 - **License**: GPL-3.0
-- **Version**: 0.1.0
+- **MSRV**: 1.100
+- **Version**: 1.0.1
 
 ## Consumers
 

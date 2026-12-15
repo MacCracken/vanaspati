@@ -139,7 +139,7 @@ pub fn enhanced_n_uptake(base_uptake: f32, myc_type: MycorrhizalType, colonizati
 /// Compares nutrient gain against carbon cost. When soil nutrients are
 /// abundant, the cost may exceed the benefit.
 ///
-/// `benefit = (n_enhancement × colonization) / carbon_cost`
+/// `ratio = ((n_mult − 1) × colonization × nutrient_limitation) / carbon_cost`
 ///
 /// Ratio > 1.0: association is beneficial (more gain than cost).
 /// Ratio < 1.0: association is costly (plant would grow faster without fungi).

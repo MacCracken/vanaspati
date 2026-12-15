@@ -60,14 +60,14 @@ fn main() {
     // --- Biomass allocation ---
     let pool = allocate(1000.0, AllocationStrategy::Balanced);
     let height = oak.height_at_day(365.0);
-    let diam = height_to_diameter(height, 0.04);
-    let la = height_to_leaf_area(height, 8.0);
+    let diam = height_to_diameter(height, 0.0048);
+    let la = height_to_leaf_area(height, 0.04);
     println!("\n=== Biomass (1000g carbon, balanced) ===");
     println!(
         "  Leaf: {:.3} kg, Stem: {:.3} kg, Root: {:.3} kg",
         pool.leaf_kg, pool.stem_kg, pool.root_kg
     );
-    println!("  Oak at {height:.2}m → diameter {diam:.3}m, leaf area {la:.1}m²");
+    println!("  Oak at {height:.2}m → diameter {diam:.3}m, leaf area {la:.3}m²");
 
     // --- Mortality ---
     let age_mort = age_mortality_rate(30000.0, 36500.0);

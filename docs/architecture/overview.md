@@ -10,12 +10,16 @@ vanaspati/
 │   ├── stomata.rs         — Ball-Berry conductance, VPD, transpiration, drought/VPD factors
 │   ├── root.rs            — root types, depth/spread, water uptake, zone fraction, stabilization
 │   ├── biomass.rs         — organ pools, allocation strategies, allometric scaling
+│   ├── respiration.rs     — maintenance (Ryan 1991) and growth respiration, NPP
+│   ├── lai.rs             — leaf area index: seasonal, drought, frost dynamics
+│   ├── evapotranspiration.rs — FAO-56 Penman-Monteith, reference ET₀
+│   ├── pft.rs             — plant functional type parameter sets
 │   └── phenology.rs       — GDD, chilling hours, phenological events, dormancy
 │
 ├── Soil & resources
 │   ├── water.rs           — soil types, water storage, infiltration, drainage, daily balance
 │   ├── nitrogen.rs        — N pools, mineralization, uptake, leaching, stress factor
-│   └── decomposition.rs   — litter types, Q10 decay, nitrogen release
+│   └── decomposition.rs   — litter types, Q10 decay, nitrogen release, CENTURY SOM pools
 │
 ├── Reproduction & dispersal
 │   ├── pollination.rs     — pollination methods, distance-based probability
@@ -56,7 +60,9 @@ Consumer (kiran, joshua, jantu)
     ├─ Growth: GrowthModel::oak().daily_growth(height)
     ├─ Photosynthesis: photosynthesis_rate(pmax, alpha, par) × water_stress_factor(rwc)
     ├─ Water: daily_water_balance(&mut soil, rain, transpiration, evaporation)
-    ├─ Nitrogen: daily_nitrogen_balance(&mut soil_n, temp, moisture, demand, roots, drain, water)
+    ├─ Nitrogen: daily_nitrogen_balance(&mut soil_n, temp, rwc, demand, roots, drain, water)
+    ├─ Carbon: partitioned_maintenance_respiration(...) → daily_som_turnover(&mut soil_c, litter, temp, wfps)
+    ├─ ET: penman_monteith_et(rn, g, temp, vpd, u2, surface_resistance(gs, lai), pressure)
     ├─ Stomata: ball_berry_conductance(photo, co2, humidity) → transpiration_rate(gs, vpd)
     ├─ Phenology: accumulated_gdd(temps, base) → event_reached(gdd, event)
     ├─ Season: daylight_hours_at(day, latitude) → growth_modifier_at(day, latitude)
@@ -74,7 +80,7 @@ Consumer (kiran, joshua, jantu)
 
 ```text
 vanaspati
-├── hisab            — math primitives (interpolation, transforms, numerics)
+├── hisab            — math primitives (inverse_lerp; features transforms + num)
 ├── serde + derive   — serialization for save/load
 ├── thiserror        — error derive macros
 ├── tracing          — structured logging (always available)

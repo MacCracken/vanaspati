@@ -7,6 +7,167 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-15
+
+P(-1) hardening pass: toolchain and dependency refresh, a review of every
+module against its cited sources (FAO-56, Ryan 1991, Parton et al. 1987,
+West–Brown–Enquist 1999 / Shinozaki 1964, Weinberger 1950), and a fix for
+each confirmed finding. No public item was removed and no signature
+changed. Several fixes change numerical results; read **Behavior changes**
+before upgrading.
+
+### Behavior changes (migration)
+- **evapotranspiration**: `penman_monteith_et` multiplied the aerodynamic
+  term by an extra γ and used ρ_a c_p = 1.013 kJ/m³/°C (ρ_a = 1), so the
+  drying-power term was ~18× too small. It now follows FAO-56 Eq. 3 with
+  ρ_a = P / (1.01 (T + 273) R), and with r_s = 70 s/m agrees with FAO-56
+  Eq. 6 within 1%. FAO-56 Example 18 (Brussels): 2.87 → 3.88 mm/day
+  (FAO: 3.9); Rn 15, G 1.5, 25 °C, VPD 1.5 kPa, 2 m/s: 3.56 → 5.45 mm/day.
+  `reference_et` changes with it. Zero VPD no longer returns 0: the
+  radiation term still evaporates (Rn 15, 25 °C: 0 → 3.83 mm/day).
+- **respiration**: the live-tissue maintenance coefficient is Ryan's
+  (1991) 0.218 kg C/kg N/day at 20 °C (0.0106 mol C/mol N/h; the CLM and
+  Biome-BGC base rate). It was 0.025, ~9× too low, so leaf maintenance
+  respiration came to ~1% of GPP instead of ~10%. `maintenance_respiration`
+  and the non-woody `organ_respiration_coefficient` / leaf term of
+  `partitioned_maintenance_respiration` rise by 8.72×. The whole-wood
+  coefficient (0.010) is unchanged and documented as an effective rate for
+  mostly-dead wood; `maintenance_respiration` is documented as being for
+  live tissue (use the partitioned form for whole trees).
+- **decomposition**: CENTURY flows (Parton et al. 1987). The slow pool
+  respired 0.97 and the passive pool 1.0 of what decomposed; CENTURY
+  respires 0.55 of each and recycles 0.42 (slow) and 0.45 (passive) to the
+  active pool. `som_transfer_fractions(Slow)` (0.03, 0.97) → (0.03, 0.55),
+  `(Passive)` (0.0, 1.0) → (0.0, 0.55); the remainder is the recycled
+  fraction. `daily_som_turnover` recycles it and now decomposes all pools
+  from the same post-litter state (it was sequential). Day-one
+  heterotrophic respiration of `SoilCarbon::temperate_forest()` at 20 °C,
+  moisture 0.5: 0.370 → 0.320 g C/m². `Δtotal = litter − Rh` still holds.
+- **herbivory**: `compensatory_growth_factor` is the hump-shaped grazing
+  optimization curve: 1 + 8c·d(0.5 − d) up to 50% defoliation, then the
+  old linear branch. An undamaged plant (d = 0) now gets 1.0; it got the
+  largest bonus, 1 + c. Values at 25% (1 + c/2), 50% (1.0) and above are
+  unchanged; at 10% with c = 0.3: 1.24 → 1.096.
+- **biomass**: `height_to_diameter` uses D ∝ H^1.5 (elastic similarity,
+  H ∝ D^(2/3), as in the cited West–Brown–Enquist 1999). The exponent was
+  0.67 — the inverse relation, under which doubling height added only 59%
+  to diameter. `height_to_leaf_area` uses leaf area ∝ H³ (pipe model, leaf
+  area ∝ D²) instead of H^1.5, which gave a 1 m seedling 8 m² of leaves.
+  Documented coefficients change: diameter oak 0.04 → 0.0048 m^-0.5
+  (25 m → 0.60 m), leaf area 8.0 → 0.04 m^-1 (25 m → 625 m²). Callers
+  passing their own coefficients must refit them.
+- **nitrogen**: `daily_nitrogen_balance` takes relative water content (as
+  documented) and passed it unconverted into the mineralization moisture
+  curve, which is on the water-filled-pore-space scale (optimum 0.6 ≈ field
+  capacity). Mineralization peaked at RWC 0.6 and fell to 13.5% of optimum
+  at field capacity. RWC is now mapped to loam-reference WFPS
+  (0.26 at wilting point, 0.59 at field capacity) for mineralization; uptake
+  still uses RWC. Mineralization relative to optimum: RWC 1.0 0.135 → 0.998,
+  RWC 0.6 1.0 → 0.77, RWC 0.0 0.011 → 0.24.
+- **water**: `daily_water_balance` no longer evaporates below wilting point.
+  Evaporation continued at ~2/3 of potential at wilting point and could
+  empty a 1 m column, after which rain first had to refill that dead water.
+  Results are unchanged while the soil is above wilting point.
+- **water**: `infiltration_rate` treats a negative deficit as 0 (a soil
+  wetter than saturation returned a negative rate).
+- **integration/soorat**: `SeasonalColor::at_day` uses the hemisphere of
+  its latitude (it used the northern-hemisphere season everywhere: day 180
+  at 45°S was summer green). `GrowthVisualization::from_model` uses the
+  corrected allometry with broadleaf defaults: a 25 m tree is 0.60 m thick
+  with 625 m² of leaves (was 0.43 m and 37.5 m²). `EcosystemMap::uniform`
+  returns an empty `[0, 0]` map when `nx × ny` overflows (it panicked in
+  debug builds and wrapped in release).
+- **growth**: `growth_stage` returns `Seed` for NaN heights (was
+  `Senescence`); `GrowthModel::height_at_day` returns 0 for a non-positive
+  `max_height` (was NaN at day 0).
+- **photosynthesis**: `light_compensation_point` returns 0 for a
+  non-positive respiration rate (was negative).
+
+### Changed
+- **MSRV raised to 1.100** (edition 2024 remains the latest edition). The
+  toolchain is stable 1.100.1; CI's MSRV job runs on 1.100.
+- Dependencies set to their latest releases: hisab 1.4.0, serde 1.0.230,
+  thiserror 2.0.21, tracing 0.1.45, tracing-subscriber 0.3.24.
+  Dev-dependencies: criterion 0.8.2 (benches use `std::hint::black_box`),
+  serde_json 1.0.157.
+- `hisab` is built with `features = ["transforms", "num"]` (was also
+  `calc`): vanaspati only uses `inverse_lerp`. hisab 1.4.0's `transforms`
+  does not compile without `num`, so `num` stays.
+- The Q10 soil temperature factor and the soil moisture bell curve exist
+  once: `temperature_decomposition_factor` / `moisture_decomposition_factor`
+  wrap untraced crate-private cores that `daily_decomposition_rate`,
+  `daily_som_turnover`, `nitrogen::mineralization_rate` and
+  `allelopathy::soil_concentration` call directly (the last two had private
+  copies; results are identical). The respiration
+  temperature factor and coefficients live in one place, and
+  `partitioned_maintenance_respiration` uses `organ_respiration_coefficient`.
+  `SoilWater::new` reads its texture table from a shared
+  `volumetric_fractions` (also used by the nitrogen WFPS mapping).
+- Docs corrected: `SoilNitrogen` units (0.001 kg N/m² is 1 g/m² = 10 kg N/ha,
+  not 10 g/m²); the chill model is Weinberger's (1950) Chilling Hours model,
+  not the Utah model; `Season::from_day` uses astronomical, not
+  meteorological, season boundaries; `windthrow_mortality`'s
+  `critical_speed_ms` is where mortality reaches 1.0 (the 50% point is
+  0.79×); `RootSystem::water_uptake_mm` takes the rate as mm/day for 1 m²
+  (it is not scaled by area); `RootVisualization::water_uptake_rate` is
+  liters/day (was documented as m³/s); `GrowthVisualization::leaf_area` is
+  total leaf area in m² (was documented as LAI); `surface_resistance`'s
+  0.0224 m³/mol is the molar volume at 0 °C, not 20 °C;
+  `net_benefit_ratio`'s formula; `boundary_layer_conductance` cites
+  Campbell & Norman (1998); `soil_temperature_to_root_activity` is 0.32 at
+  5 °C (not "nearly inactive"); `moisture_decomposition_factor`'s tails;
+  `dispersal_distance` notes that it does not use
+  `SeedProfile::terminal_velocity`; `lib.rs` lists every module.
+- Removed the redundant `package.homepage` (cargo 1.100 warns when it
+  equals `repository`); docs.rs builds with all features.
+- CI: `actions/checkout` v7, `codecov-action` v7, `action-gh-release` v3;
+  `cargo install --locked`.
+- cargo-deny checks all features, allows unused licenses in the allow-list
+  (policy, not inventory) and denies wildcard dependencies.
+- `scripts/bench-history.sh` writes a `# <date> <rev> <label>` header before
+  each run and keeps only result lines.
+- SECURITY.md lists 1.0.x as supported (it still listed 0.1.x).
+
+### Added
+- Regression tests for every fix above (701 → 728 tests): FAO-56 Example 18
+  and Eq. 6 agreement for Penman-Monteith, Ryan's rate, CENTURY fractions
+  and 30-year carbon conservation, the compensation hump, elastic
+  similarity and pipe-model consistency, field-capacity mineralization,
+  the wilting-point floor, southern-hemisphere colors, map overflow, and
+  NaN guards.
+- Benchmarks: `som_turnover_365_days`, `water_balance_365_days`,
+  `nitrogen_balance_365_days` (cost per simulated year),
+  `partitioned_maintenance_respiration`, `light_compensation_point`.
+
+### Performance
+Measured as an A/B on one machine: the 1.0.0 source and this release,
+both built with rustc 1.100.1 and criterion 0.8.2, pinned to one core
+(`taskset -c 15`), two interleaved rounds of 3 s measurements, means. The
+full-suite runs are in `bench-history.csv` under the baseline (criterion
+0.5), post-review and final headers.
+
+| Benchmark | 1.0.0 | 1.0.1 | Change |
+|---|---:|---:|---|
+| `daily_som_turnover` | 30.3 ns | 23.8 ns | −21%: pools decomposed from one state, untraced shared soil factors |
+| `som_turnover_365_days` | 10.27 µs | 9.16 µs | −11% |
+| `daily_decomposition_rate` | 10.8 ns | 9.3 ns | −14%: untraced shared soil factors |
+| `soil_concentration` | 14.9 ns | 14.4 ns | −3% |
+| `partitioned_maintenance_respiration` | 8.54 ns | 8.28 ns | −3% |
+| `mineralization_rate` | 9.46 ns | 9.22 ns | −3% |
+| `daily_water_balance` | 23.3 ns | 22.8 ns | −2% |
+| `maintenance_respiration` | 5.78 ns | 5.69 ns | −2% |
+| `compensatory_growth_factor` | 1.55 ns | 1.53 ns | −1% |
+| `water_balance_365_days` | 5.28 µs | 5.35 µs | +1% |
+| `penman_monteith_et` | 14.1 ns | 14.5 ns | +3%: air density from P and T |
+| `reference_et` | 13.7 ns | 14.1 ns | +3% |
+| `daily_nitrogen_balance` | 24.8 ns | 26.5 ns | +7%: RWC → WFPS mapping for mineralization |
+| `nitrogen_balance_365_days` | 8.15 µs | 8.96 µs | +10% |
+| `light_compensation_point` | 0.79 ns | 1.96 ns | +146%: now traced, like every other operation |
+
+The nitrogen mapping was +13% / +19% as first written; precomputing the
+loam constants (no division on the hot path) brought it to +7% / +10%.
+
+
 ## [1.0.0] - 2026-03-29
 
 ### Added

@@ -104,21 +104,37 @@ pub fn allocate(total_carbon_g: f32, strategy: AllocationStrategy) -> BiomassPoo
     pool
 }
 
+/// Exponent of stem diameter on height under elastic similarity:
+/// `H ∝ D^(2/3)` ⇒ `D ∝ H^(3/2)` (McMahon 1973; West, Brown & Enquist 1999).
+const DIAMETER_HEIGHT_EXPONENT: f32 = 1.5;
+
+/// Exponent of leaf area on height: pipe model (leaf area ∝ stem
+/// cross-section ∝ D², Shinozaki et al. 1964) with `D ∝ H^(3/2)` gives
+/// `leaf_area ∝ H³`.
+const LEAF_AREA_HEIGHT_EXPONENT: f32 = 3.0;
+
 /// Stem diameter from height using allometric scaling (meters).
 ///
-/// `diameter = coefficient × height^0.67`
+/// `diameter = coefficient × height^1.5`
 ///
-/// Based on metabolic scaling theory (West, Brown, Enquist 1999).
-/// Typical coefficients: oak 0.04, bamboo 0.008, grass 0.002.
+/// Elastic similarity (McMahon 1973), the tree-scale prediction of
+/// metabolic scaling theory (West, Brown, Enquist 1999): `H ∝ D^(2/3)`, so
+/// diameter grows faster than height and tall trees are disproportionately
+/// thick. Until 1.0.1 the exponent was 0.67 — the inverse relation.
+///
+/// Applies to self-supporting woody stems. Typical coefficients (m^-0.5):
+/// oak 0.0048 (25 m → 0.60 m, 10 m → 0.15 m, 2 m → 1.4 cm), conifer 0.004.
+/// Culms (bamboo) and herbaceous stems do not follow elastic similarity;
+/// fit the coefficient at the height of interest.
 ///
 /// - `height_m` — plant height (meters)
-/// - `species_coefficient` — dimensionless scaling coefficient
+/// - `species_coefficient` — scaling coefficient (m^-0.5)
 #[must_use]
 pub fn height_to_diameter(height_m: f32, species_coefficient: f32) -> f32 {
     if height_m <= 0.0 || species_coefficient <= 0.0 {
         return 0.0;
     }
-    let diameter = species_coefficient * height_m.powf(0.67);
+    let diameter = species_coefficient * height_m.powf(DIAMETER_HEIGHT_EXPONENT);
     tracing::trace!(
         height_m,
         species_coefficient,
@@ -130,19 +146,26 @@ pub fn height_to_diameter(height_m: f32, species_coefficient: f32) -> f32 {
 
 /// Leaf area from height using allometric scaling (m²).
 ///
-/// `leaf_area = coefficient × height^1.5`
+/// `leaf_area = coefficient × height^3`
 ///
-/// Based on pipe model theory (Shinozaki 1964).
-/// Typical coefficients: oak 8.0, bamboo 2.0, grass 0.5.
+/// Pipe model theory (Shinozaki et al. 1964): leaf area is proportional to
+/// the conducting stem cross-section, ∝ D². With elastic similarity
+/// (`D ∝ H^1.5`, see [`height_to_diameter`]) that is ∝ H³. Until 1.0.1 the
+/// exponent was 1.5, which gave a 1 m seedling 8 m² of leaves with the
+/// documented oak coefficient.
+///
+/// Typical coefficient for broadleaf trees (m^-1): 0.04 (25 m → 625 m²,
+/// 10 m → 40 m², 1 m → 0.04 m²). Conifers carry more leaf area per sapwood
+/// area: 0.05–0.08.
 ///
 /// - `height_m` — plant height (meters)
-/// - `species_coefficient` — dimensionless scaling coefficient
+/// - `species_coefficient` — scaling coefficient (m^-1)
 #[must_use]
 pub fn height_to_leaf_area(height_m: f32, species_coefficient: f32) -> f32 {
     if height_m <= 0.0 || species_coefficient <= 0.0 {
         return 0.0;
     }
-    let area = species_coefficient * height_m.powf(1.5);
+    let area = species_coefficient * height_m.powf(LEAF_AREA_HEIGHT_EXPONENT);
     tracing::trace!(height_m, species_coefficient, area, "height_to_leaf_area");
     area
 }
@@ -191,9 +214,24 @@ mod tests {
 
     #[test]
     fn height_to_diameter_increases() {
-        let short = height_to_diameter(5.0, 0.04);
-        let tall = height_to_diameter(25.0, 0.04);
+        let short = height_to_diameter(5.0, 0.0048);
+        let tall = height_to_diameter(25.0, 0.0048);
         assert!(tall > short);
+    }
+
+    #[test]
+    fn height_to_diameter_elastic_similarity() {
+        // H ∝ D^(2/3): doubling D multiplies H by 2^(2/3), i.e. doubling H
+        // multiplies D by 2^(3/2) ≈ 2.83 (1.0.0 gave 2^0.67 ≈ 1.59).
+        let d10 = height_to_diameter(10.0, 0.0048);
+        let d20 = height_to_diameter(20.0, 0.0048);
+        assert!(
+            (d20 / d10 - 2.0_f32.powf(1.5)).abs() < 1e-4,
+            "{}",
+            d20 / d10
+        );
+        // Documented oak reference: 25 m → 0.60 m
+        assert!((height_to_diameter(25.0, 0.0048) - 0.60).abs() < 1e-3);
     }
 
     #[test]
@@ -208,15 +246,26 @@ mod tests {
 
     #[test]
     fn height_to_leaf_area_increases() {
-        let short = height_to_leaf_area(5.0, 8.0);
-        let tall = height_to_leaf_area(25.0, 8.0);
+        let short = height_to_leaf_area(5.0, 0.04);
+        let tall = height_to_leaf_area(25.0, 0.04);
         assert!(tall > short);
     }
 
     #[test]
+    fn leaf_area_follows_pipe_model() {
+        // Leaf area ∝ D²: the ratio leaf_area / diameter² is constant with height.
+        let ratio = |h: f32| height_to_leaf_area(h, 0.04) / height_to_diameter(h, 0.0048).powi(2);
+        let (r2, r25) = (ratio(2.0), ratio(25.0));
+        assert!((r2 / r25 - 1.0).abs() < 1e-4, "{r2} vs {r25}");
+        // Documented broadleaf reference: 25 m → 625 m², 1 m → 0.04 m²
+        assert!((height_to_leaf_area(25.0, 0.04) - 625.0).abs() < 0.1);
+        assert!((height_to_leaf_area(1.0, 0.04) - 0.04).abs() < 1e-6);
+    }
+
+    #[test]
     fn oak_larger_diameter_than_bamboo() {
-        let oak = height_to_diameter(20.0, 0.04);
-        let bamboo = height_to_diameter(20.0, 0.008);
+        let oak = height_to_diameter(20.0, 0.0048);
+        let bamboo = height_to_diameter(20.0, 0.0013);
         assert!(oak > bamboo);
     }
 

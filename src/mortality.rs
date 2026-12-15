@@ -176,14 +176,18 @@ pub fn disease_mortality(stress_level: f32) -> f32 {
 
 /// Probability of windthrow based on wind speed and tree properties.
 ///
-/// `p = (speed / critical_speed)^3` for speed > threshold
+/// `p = (speed / critical_speed)^3` for speed > 0.5 × critical speed, else 0
 ///
 /// Cubic response: gentle winds do nothing, strong winds are devastating.
+/// The risk starts at 0.125 when the wind reaches half the (effective)
+/// critical speed, is 0.5 at 0.79 × critical and reaches 1.0 at the
+/// critical speed.
 /// Critical speed depends on species (deep-rooted vs shallow-rooted)
-/// and soil conditions (waterlogged soil reduces anchorage).
+/// and soil conditions (waterlogged soil reduces anchorage by up to 30%).
 ///
 /// - `wind_speed_ms` — wind speed at canopy height (m/s)
-/// - `critical_speed_ms` — wind speed that causes 50% mortality (m/s)
+/// - `critical_speed_ms` — wind speed at which windthrow is certain on dry
+///   soil (m/s); the 50% point is 0.79 × this value
 /// - `soil_saturation` — soil moisture fraction (0.0–1.0, high = poor anchorage)
 #[must_use]
 pub fn windthrow_mortality(
