@@ -1,0 +1,133 @@
+# season.cyr — seasons by the day of the year, and the length of the day at a latitude.
+#
+# spec: season.rs
+
+# The four seasons.
+enum VanaspatiSeason {
+    VANASPATI_SEASON_SPRING = 0;
+    VANASPATI_SEASON_SUMMER = 1;
+    VANASPATI_SEASON_AUTUMN = 2;
+    VANASPATI_SEASON_WINTER = 3;
+}
+
+# The variant's name, as Rust's `{:?}` and serde write it; "" for a value that is none.
+#must_use
+#pure
+fn vanaspati_season_name(k): cstring {
+    match k {
+        VANASPATI_SEASON_SPRING => { return "Spring"; }
+        VANASPATI_SEASON_SUMMER => { return "Summer"; }
+        VANASPATI_SEASON_AUTUMN => { return "Autumn"; }
+        VANASPATI_SEASON_WINTER => { return "Winter"; }
+        _ => { return ""; }
+    }
+    return "";
+}
+
+# Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+fn vanaspati_season_to_json(k, out: *VanaspatiBuf): i64 {
+    return _vanaspati_json_write_variant(k, &vanaspati_season_name, 4, out);
+}
+
+# Reads the `n` bytes at `p` as a variant into the word at `out`.
+fn vanaspati_season_from_json(out, p, n, err: *VanaspatiError): i64 {
+    return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_season_name, 4);
+}
+
+# `day` held to 1 to 365.
+#must_use
+#pure
+fn _vanaspati_day(day): i64 {
+    if (day < 1) { return 1; }
+    if (day > 365) { return 365; }
+    return day;
+}
+
+# The northern hemisphere's season on day `day` of the year, held to 1 to 365. The seasons are the astronomical ones,
+# from equinox to solstice: spring from day 80, summer from 172, autumn from 265 and winter from 356 to 79.
+#must_use
+#pure
+fn vanaspati_season_from_day(day): i64 {
+    var d = _vanaspati_day(day);
+    if (d < 80 || d > 355) { return VANASPATI_SEASON_WINTER; }
+    if (d < 172) { return VANASPATI_SEASON_SPRING; }
+    if (d < 265) { return VANASPATI_SEASON_SUMMER; }
+    return VANASPATI_SEASON_AUTUMN;
+}
+
+# The season on day `day` at a latitude (degrees, negative in the south, where the seasons are 182 days on).
+#must_use
+fn vanaspati_season_from_day_latitude(day, latitude_deg: f64): i64 {
+    if (latitude_deg >= 0.0) { return vanaspati_season_from_day(day); }
+    return vanaspati_season_from_day((_vanaspati_day(day) + 181) % 365 + 1);
+}
+
+# A season's hours of daylight, about what 45 degrees north has.
+#must_use
+fn vanaspati_season_daylight_hours(season): f64 {
+    match season {
+        VANASPATI_SEASON_SPRING => { return 12.5; }
+        VANASPATI_SEASON_SUMMER => { return 15.0; }
+        VANASPATI_SEASON_AUTUMN => { return 11.5; }
+        VANASPATI_SEASON_WINTER => { return 9.0; }
+        _ => { return F64_NAN; }
+    }
+    return F64_NAN;
+}
+
+# What a season leaves of growth, 0 to 1.
+#must_use
+fn vanaspati_season_growth_modifier(season): f64 {
+    match season {
+        VANASPATI_SEASON_SPRING => { return 0.8; }
+        VANASPATI_SEASON_SUMMER => { return 1.0; }
+        VANASPATI_SEASON_AUTUMN => { return 0.4; }
+        VANASPATI_SEASON_WINTER => { return 0.0; }
+        _ => { return F64_NAN; }
+    }
+    return F64_NAN;
+}
+
+# The hours of daylight on day `day_of_year` (held to 1 to 365) at a latitude (degrees, negative in the south, held to
+# 89.99 either way), by the sunrise equation: the sun's declination d = 23.44 sin(2 pi (284 + day) / 365) degrees, the
+# hour angle w = arccos(-tan(latitude) tan(d)), and 2 w / 15 hours. 0 in the polar night, 24 under the midnight sun. The
+# form is Cooper 1969's, who has 23.45; the ecliptic's tilt is 23.439.
+#must_use
+fn vanaspati_daylight_hours_at(day_of_year, latitude_deg: f64): f64 {
+    var hours: f64 = _vanaspati_f(_vanaspati_daylight(day_of_year, _vanaspati_n(latitude_deg)));
+    _vanaspati_trace("season: daylight_hours_at", "day_of_year latitude_deg hours", f64_from(day_of_year), latitude_deg,
+      hours);
+    return hours;
+}
+
+#must_use
+fn _vanaspati_daylight(day_of_year, latitude_deg: VanaspatiNum): VanaspatiNum {
+    if (_vanaspati_is_nan(latitude_deg)) { return latitude_deg; }
+    var most = _vanaspati_q(8999, 100);
+    var latitude = _vanaspati_clamp(latitude_deg, _vanaspati_neg(most), most);
+    var turn = _vanaspati_sin_turn(284 + _vanaspati_day(day_of_year), 365);
+    var declination = _vanaspati_q(2344, 100) * turn;
+    var up = _vanaspati_sin_deg(latitude) * _vanaspati_sin_deg(declination);
+    var across = _vanaspati_cos_deg(latitude) * _vanaspati_cos_deg(declination);
+    var cosine = _vanaspati_neg(up / across);
+    var one = _vanaspati_i(1);
+    if (_vanaspati_cmp(cosine, one) >= 0) { return _vanaspati_zero(); }
+    if (_vanaspati_cmp(cosine, _vanaspati_neg(one)) <= 0) { return _vanaspati_i(24); }
+    return _vanaspati_i(24) * _vanaspati_acos(cosine) / _vanaspati_pi();
+}
+
+# What the day's length leaves of growth, 0 to 1: nothing at 8 hours of daylight, all of it at 16, and a straight line
+# between. The arguments are vanaspati_daylight_hours_at's.
+#must_use
+fn vanaspati_growth_modifier_at(day_of_year, latitude_deg: f64): f64 {
+    var modifier: f64 = _vanaspati_f(_vanaspati_day_growth(day_of_year, _vanaspati_n(latitude_deg)));
+    _vanaspati_trace("season: growth_modifier_at", "day_of_year latitude_deg modifier", f64_from(day_of_year),
+      latitude_deg, modifier);
+    return modifier;
+}
+
+#must_use
+fn _vanaspati_day_growth(day_of_year, latitude_deg: VanaspatiNum): VanaspatiNum {
+    var hours = _vanaspati_daylight(day_of_year, latitude_deg);
+    return _vanaspati_unit((hours - _vanaspati_i(8)) / _vanaspati_i(8));
+}

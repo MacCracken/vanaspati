@@ -1,0 +1,191 @@
+# respiration.tcyr — the scenarios of 1.0.1's respiration tests.
+
+include "src/vanaspati.cyr"
+include "tests/checks.cyr"
+
+fn test_maintenance_at_reference_temp(): i64 {
+    # 100 kg biomass, 1.2% N, 20°C → 100 × 0.012 × 0.218 × 1.0 = 0.2616 kg C/day
+    var r: f64 = vanaspati_maintenance_respiration(100.0, 0.012, 20.0);
+    near(r, 0.2616, 0.0001, "maintenance at reference temp");
+    return 0;
+}
+
+fn test_maintenance_matches_ryan_1991_rate(): i64 {
+    # Ryan (1991): 0.0106 mol C / mol N / h at 20 °C. 1 kg N of live
+    # tissue → 0.0106 × (12/14) × 24 = 0.218 kg C/day.
+    var ryan: f64 = 0.0106 * (12.0 / 14.0) * 24.0;
+    var r: f64 = vanaspati_maintenance_respiration(1.0, 1.0, 20.0);
+    near(r, ryan, 0.001, "maintenance matches ryan 1991 rate");
+    return 0;
+}
+
+fn test_maintenance_leaf_share_of_gpp_is_plausible(): i64 {
+    # Leaf maintenance for a temperate canopy: 0.4 kg leaf/m², 2% N, 15 °C
+    # → ≈ 1.2 g C/m²/day, ~10% of a 12 g C/m²/day summer GPP (Ryan 1991
+    # range). With the old 0.025 coefficient it was ~1%.
+    var r: f64 = vanaspati_maintenance_respiration(0.4, 0.02, 15.0);
+    at_most(0.0010, r, "maintenance leaf share of gpp is plausible");
+    less(r, 0.0014, "maintenance leaf share of gpp is plausible");
+    return 0;
+}
+
+fn test_maintenance_doubles_at_30c(): i64 {
+    var r20: f64 = vanaspati_maintenance_respiration(100.0, 0.012, 20.0);
+    var r30: f64 = vanaspati_maintenance_respiration(100.0, 0.012, 30.0);
+    near(r30 / r20, 2.0, 0.01, "maintenance doubles at 30c: Q10=2 should double");
+    return 0;
+}
+
+fn test_maintenance_frozen_reduced(): i64 {
+    var warm: f64 = vanaspati_maintenance_respiration(100.0, 0.012, 20.0);
+    var frozen: f64 = vanaspati_maintenance_respiration(100.0, 0.012, -5.0);
+    less(frozen, warm * 0.15, "maintenance frozen reduced: frozen should be ~10% of reference");
+    return 0;
+}
+
+fn test_maintenance_zero_biomass(): i64 {
+    same(vanaspati_maintenance_respiration(0.0, 0.012, 20.0), 0.0, "maintenance zero biomass");
+    return 0;
+}
+
+fn test_maintenance_zero_nitrogen(): i64 {
+    same(vanaspati_maintenance_respiration(100.0, 0.0, 20.0), 0.0, "maintenance zero nitrogen");
+    return 0;
+}
+
+fn test_maintenance_proportional_to_biomass(): i64 {
+    var small: f64 = vanaspati_maintenance_respiration(50.0, 0.012, 20.0);
+    var large: f64 = vanaspati_maintenance_respiration(100.0, 0.012, 20.0);
+    near(large / small, 2.0, 0.01, "maintenance proportional to biomass");
+    return 0;
+}
+
+fn test_maintenance_proportional_to_nitrogen(): i64 {
+    var low_n: f64 = vanaspati_maintenance_respiration(100.0, 0.006, 20.0);
+    var high_n: f64 = vanaspati_maintenance_respiration(100.0, 0.012, 20.0);
+    near(high_n / low_n, 2.0, 0.01, "maintenance proportional to nitrogen");
+    return 0;
+}
+
+fn test_growth_respiration_basic(): i64 {
+    var r: f64 = vanaspati_growth_respiration(1.0);
+    near(r, 0.25, 0.01, "growth respiration basic: 25% of new C");
+    return 0;
+}
+
+fn test_growth_respiration_zero(): i64 {
+    same(vanaspati_growth_respiration(0.0), 0.0, "growth respiration zero");
+    return 0;
+}
+
+fn test_growth_respiration_negative(): i64 {
+    same(vanaspati_growth_respiration(-1.0), 0.0, "growth respiration negative");
+    return 0;
+}
+
+fn test_growth_fraction_reproductive_higher(): i64 {
+    less(vanaspati_growth_respiration_fraction(false), vanaspati_growth_respiration_fraction(true),
+      "growth fraction reproductive higher");
+    return 0;
+}
+
+fn test_total_respiration_sums(): i64 {
+    var ra: f64 = vanaspati_total_autotrophic_respiration(0.03, 0.01);
+    near(ra, 0.04, 0.001, "total respiration sums");
+    return 0;
+}
+
+fn test_npp_positive_when_gpp_exceeds_ra(): i64 {
+    var npp: f64 = vanaspati_net_primary_productivity_carbon(0.10, 0.04);
+    near(npp, 0.06, 0.001, "npp positive when gpp exceeds ra");
+    return 0;
+}
+
+fn test_npp_negative_carbon_starvation(): i64 {
+    var npp: f64 = vanaspati_net_primary_productivity_carbon(0.02, 0.04);
+    less(npp, 0.0, "npp negative carbon starvation: Ra > GPP should cause negative NPP");
+    return 0;
+}
+
+fn test_npp_zero_when_balanced(): i64 {
+    var npp: f64 = vanaspati_net_primary_productivity_carbon(0.04, 0.04);
+    less(f64_abs(npp), 0.001, "npp zero when balanced");
+    return 0;
+}
+
+fn test_wood_cheaper_than_leaves(): i64 {
+    less(vanaspati_organ_respiration_coefficient(true), vanaspati_organ_respiration_coefficient(false),
+      "wood cheaper than leaves");
+    return 0;
+}
+
+fn test_partitioned_leaf_dominant(): i64 {
+    # Equal biomass but leaves are metabolically expensive
+    var r: f64 = vanaspati_partitioned_maintenance_respiration(50.0, 50.0, 50.0, 0.020, 0.005, 20.0);
+    # Leaf: 50 × 0.020 × 0.218 = 0.218
+    # Stem: 50 × 0.005 × 0.010 = 0.0025
+    # Root: 50 × 0.005 × 0.010 = 0.0025
+    # Total: 0.223
+    near(r, 0.223, 0.0001, "partitioned leaf dominant");
+    return 0;
+}
+
+fn test_partitioned_matches_single_pool_for_leaves(): i64 {
+    var part: f64 = vanaspati_partitioned_maintenance_respiration(10.0, 0.0, 0.0, 0.02, 0.004, 12.0);
+    var single: f64 = vanaspati_maintenance_respiration(10.0, 0.02, 12.0);
+    near(part, single, 0.000001, "partitioned matches single pool for leaves");
+    return 0;
+}
+
+fn test_partitioned_frozen_is_ten_percent(): i64 {
+    var r20: f64 = vanaspati_partitioned_maintenance_respiration(5.0, 50.0, 20.0, 0.02, 0.004, 20.0);
+    var frozen: f64 = vanaspati_partitioned_maintenance_respiration(5.0, 50.0, 20.0, 0.02, 0.004, -3.0);
+    near(frozen / r20, 0.1, 0.00001, "partitioned frozen is ten percent");
+    return 0;
+}
+
+fn test_partitioned_zero_biomass(): i64 {
+    var r: f64 = vanaspati_partitioned_maintenance_respiration(0.0, 0.0, 0.0, 0.020, 0.005, 20.0);
+    same(r, 0.0, "partitioned zero biomass");
+    return 0;
+}
+
+fn test_partitioned_temperature_response(): i64 {
+    var cool: f64 = vanaspati_partitioned_maintenance_respiration(50.0, 100.0, 50.0, 0.015, 0.005, 10.0);
+    var warm: f64 = vanaspati_partitioned_maintenance_respiration(50.0, 100.0, 50.0, 0.015, 0.005, 25.0);
+    less(cool, warm, "partitioned temperature response");
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    test_group("respiration");
+    test_maintenance_at_reference_temp();
+    test_maintenance_matches_ryan_1991_rate();
+    test_maintenance_leaf_share_of_gpp_is_plausible();
+    test_maintenance_doubles_at_30c();
+    test_maintenance_frozen_reduced();
+    test_maintenance_zero_biomass();
+    test_maintenance_zero_nitrogen();
+    test_maintenance_proportional_to_biomass();
+    test_maintenance_proportional_to_nitrogen();
+    test_growth_respiration_basic();
+    test_growth_respiration_zero();
+    test_growth_respiration_negative();
+    test_growth_fraction_reproductive_higher();
+    test_total_respiration_sums();
+    test_npp_positive_when_gpp_exceeds_ra();
+    test_npp_negative_carbon_starvation();
+    test_npp_zero_when_balanced();
+    test_wood_cheaper_than_leaves();
+    test_partitioned_leaf_dominant();
+    test_partitioned_matches_single_pool_for_leaves();
+    test_partitioned_frozen_is_ten_percent();
+    test_partitioned_zero_biomass();
+    test_partitioned_temperature_response();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

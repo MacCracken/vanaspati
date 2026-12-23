@@ -1,0 +1,185 @@
+# mycorrhiza.tcyr — the scenarios of 1.0.1's mycorrhiza tests.
+
+include "src/vanaspati.cyr"
+include "tests/checks.cyr"
+
+fn test_all_enhancements_above_one(): i64 {
+    var list1: i64[3];
+    list1[0] = VANASPATI_MYCORRHIZAL_TYPE_ECTOMYCORRHIZAL;
+    list1[1] = VANASPATI_MYCORRHIZAL_TYPE_ARBUSCULAR;
+    list1[2] = VANASPATI_MYCORRHIZAL_TYPE_ERICOID;
+    var k2_2 = 0;
+    while (k2_2 < 3) {
+        var myc = list1[k2_2];
+        var part3, part4 = vanaspati_nutrient_enhancement(myc);
+        var n: f64 = part3;
+        var p: f64 = part4;
+        less(1.0, n, "all enhancements above one");
+        less(1.0, p, "all enhancements above one");
+        k2_2 = k2_2 + 1;
+    }
+    return 0;
+}
+
+fn test_am_strongest_phosphorus(): i64 {
+    var part1, part2 = vanaspati_nutrient_enhancement(VANASPATI_MYCORRHIZAL_TYPE_ARBUSCULAR);
+    var am_p: f64 = part2;
+    var part3, part4 = vanaspati_nutrient_enhancement(VANASPATI_MYCORRHIZAL_TYPE_ECTOMYCORRHIZAL);
+    var ecm_p: f64 = part4;
+    less(ecm_p, am_p, "am strongest phosphorus: AM should be strongest for P");
+    return 0;
+}
+
+fn test_ericoid_strongest_nitrogen(): i64 {
+    var part1, part2 = vanaspati_nutrient_enhancement(VANASPATI_MYCORRHIZAL_TYPE_ERICOID);
+    var er_n: f64 = part1;
+    var part3, part4 = vanaspati_nutrient_enhancement(VANASPATI_MYCORRHIZAL_TYPE_ARBUSCULAR);
+    var am_n: f64 = part3;
+    less(am_n, er_n, "ericoid strongest nitrogen: ericoid should be strongest for N");
+    return 0;
+}
+
+fn test_costs_in_valid_range(): i64 {
+    var list1: i64[3];
+    list1[0] = VANASPATI_MYCORRHIZAL_TYPE_ECTOMYCORRHIZAL;
+    list1[1] = VANASPATI_MYCORRHIZAL_TYPE_ARBUSCULAR;
+    list1[2] = VANASPATI_MYCORRHIZAL_TYPE_ERICOID;
+    var k2_2 = 0;
+    while (k2_2 < 3) {
+        var myc = list1[k2_2];
+        var c: f64 = vanaspati_carbon_cost_fraction(myc);
+        at_most(0.05, c, "costs in valid range");
+        at_most(c, 0.35, "costs in valid range");
+        k2_2 = k2_2 + 1;
+    }
+    return 0;
+}
+
+fn test_ecm_most_expensive(): i64 {
+    less(vanaspati_carbon_cost_fraction(VANASPATI_MYCORRHIZAL_TYPE_ERICOID),
+      vanaspati_carbon_cost_fraction(VANASPATI_MYCORRHIZAL_TYPE_ECTOMYCORRHIZAL), "ecm most expensive");
+    return 0;
+}
+
+fn test_colonization_high_when_p_low(): i64 {
+    var col: f64 = vanaspati_colonization_rate(VANASPATI_MYCORRHIZAL_TYPE_ARBUSCULAR, 0.0);
+    near(col, 0.8, 0.01, "colonization high when p low: max colonization at zero P");
+    return 0;
+}
+
+fn test_colonization_zero_when_p_saturated(): i64 {
+    var col: f64 = vanaspati_colonization_rate(VANASPATI_MYCORRHIZAL_TYPE_ARBUSCULAR, 1.0);
+    same(col, 0.0, "colonization zero when p saturated: no colonization when P is abundant");
+    return 0;
+}
+
+fn test_colonization_decreases_with_p(): i64 {
+    var low_p: f64 = vanaspati_colonization_rate(VANASPATI_MYCORRHIZAL_TYPE_ECTOMYCORRHIZAL, 0.2);
+    var high_p: f64 = vanaspati_colonization_rate(VANASPATI_MYCORRHIZAL_TYPE_ECTOMYCORRHIZAL, 0.8);
+    less(high_p, low_p, "colonization decreases with p");
+    return 0;
+}
+
+fn test_enhanced_uptake_at_zero_colonization(): i64 {
+    var base: f64 = 0.001;
+    var enhanced: f64 = vanaspati_enhanced_n_uptake(base, VANASPATI_MYCORRHIZAL_TYPE_ARBUSCULAR, 0.0);
+    near(enhanced, base, 0.0001, "enhanced uptake at zero colonization: no colonization gives base uptake");
+    return 0;
+}
+
+fn test_enhanced_uptake_at_full_colonization(): i64 {
+    var base: f64 = 0.001;
+    var enhanced: f64 = vanaspati_enhanced_n_uptake(base, VANASPATI_MYCORRHIZAL_TYPE_ECTOMYCORRHIZAL, 1.0);
+    var part1, part2 = vanaspati_nutrient_enhancement(VANASPATI_MYCORRHIZAL_TYPE_ECTOMYCORRHIZAL);
+    var n_mult: f64 = part1;
+    var expected: f64 = base * n_mult;
+    near(enhanced, expected, 0.0001, "enhanced uptake at full colonization");
+    return 0;
+}
+
+fn test_enhanced_uptake_zero_base(): i64 {
+    same(vanaspati_enhanced_n_uptake(0.0, VANASPATI_MYCORRHIZAL_TYPE_ARBUSCULAR, 1.0), 0.0,
+      "enhanced uptake zero base");
+    return 0;
+}
+
+fn test_enhanced_always_gte_base(): i64 {
+    var base: f64 = 0.001;
+    var list1: i64[3];
+    list1[0] = VANASPATI_MYCORRHIZAL_TYPE_ECTOMYCORRHIZAL;
+    list1[1] = VANASPATI_MYCORRHIZAL_TYPE_ARBUSCULAR;
+    list1[2] = VANASPATI_MYCORRHIZAL_TYPE_ERICOID;
+    var k2_2 = 0;
+    while (k2_2 < 3) {
+        var myc = list1[k2_2];
+        var enhanced: f64 = vanaspati_enhanced_n_uptake(base, myc, 0.5);
+        at_most(base, enhanced, "enhanced always gte base");
+        k2_2 = k2_2 + 1;
+    }
+    return 0;
+}
+
+fn test_net_benefit_high_when_nutrient_limited(): i64 {
+    var ratio: f64 = vanaspati_net_benefit_ratio(VANASPATI_MYCORRHIZAL_TYPE_ECTOMYCORRHIZAL, 0.7, 0.9);
+    less(1.0, ratio, "net benefit high when nutrient limited: should be beneficial when N-limited");
+    return 0;
+}
+
+fn test_net_benefit_low_when_nutrients_abundant(): i64 {
+    var ratio: f64 = vanaspati_net_benefit_ratio(VANASPATI_MYCORRHIZAL_TYPE_ECTOMYCORRHIZAL, 0.7, 0.1);
+    less(ratio, 1.0, "net benefit low when nutrients abundant: should be costly when N-abundant");
+    return 0;
+}
+
+fn test_net_benefit_zero_colonization(): i64 {
+    var ratio: f64 = vanaspati_net_benefit_ratio(VANASPATI_MYCORRHIZAL_TYPE_ARBUSCULAR, 0.0, 1.0);
+    same(ratio, 0.0, "net benefit zero colonization: no colonization gives no benefit");
+    return 0;
+}
+
+fn test_ecm_longest_reach(): i64 {
+    less(vanaspati_hyphal_reach_m(VANASPATI_MYCORRHIZAL_TYPE_ERICOID),
+      vanaspati_hyphal_reach_m(VANASPATI_MYCORRHIZAL_TYPE_ECTOMYCORRHIZAL), "ecm longest reach");
+    return 0;
+}
+
+fn test_all_reaches_positive(): i64 {
+    var list1: i64[3];
+    list1[0] = VANASPATI_MYCORRHIZAL_TYPE_ECTOMYCORRHIZAL;
+    list1[1] = VANASPATI_MYCORRHIZAL_TYPE_ARBUSCULAR;
+    list1[2] = VANASPATI_MYCORRHIZAL_TYPE_ERICOID;
+    var k2_2 = 0;
+    while (k2_2 < 3) {
+        var myc = list1[k2_2];
+        less(0.0, vanaspati_hyphal_reach_m(myc), "all reaches positive");
+        k2_2 = k2_2 + 1;
+    }
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    test_group("mycorrhiza");
+    test_all_enhancements_above_one();
+    test_am_strongest_phosphorus();
+    test_ericoid_strongest_nitrogen();
+    test_costs_in_valid_range();
+    test_ecm_most_expensive();
+    test_colonization_high_when_p_low();
+    test_colonization_zero_when_p_saturated();
+    test_colonization_decreases_with_p();
+    test_enhanced_uptake_at_zero_colonization();
+    test_enhanced_uptake_at_full_colonization();
+    test_enhanced_uptake_zero_base();
+    test_enhanced_always_gte_base();
+    test_net_benefit_high_when_nutrient_limited();
+    test_net_benefit_low_when_nutrients_abundant();
+    test_net_benefit_zero_colonization();
+    test_ecm_longest_reach();
+    test_all_reaches_positive();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

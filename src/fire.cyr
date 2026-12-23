@@ -1,0 +1,112 @@
+# fire.cyr — how plants live with fire: bark, sprouting, and cones that wait for it.
+#
+# spec: fire.rs
+
+# How a species meets a fire.
+enum VanaspatiFireStrategy {
+    # It does not: most rainforest trees, beech.
+    VANASPATI_FIRE_STRATEGY_SENSITIVE = 0;
+    # Sprouts again from below the ground: many eucalypts, oaks, grasses.
+    VANASPATI_FIRE_STRATEGY_RESPROUTER = 1;
+    # Its bark keeps the heat out: ponderosa and longleaf pine, cork oak.
+    VANASPATI_FIRE_STRATEGY_THICK_BARKED = 2;
+    # Its cones hold their seed until a fire: jack pine, lodgepole pine, banksia.
+    VANASPATI_FIRE_STRATEGY_SEROTINOUS = 3;
+}
+
+# The variant's name, as Rust's `{:?}` and serde write it; "" for a value that is none.
+#must_use
+#pure
+fn vanaspati_fire_strategy_name(k): cstring {
+    match k {
+        VANASPATI_FIRE_STRATEGY_SENSITIVE => { return "Sensitive"; }
+        VANASPATI_FIRE_STRATEGY_RESPROUTER => { return "Resprouter"; }
+        VANASPATI_FIRE_STRATEGY_THICK_BARKED => { return "ThickBarked"; }
+        VANASPATI_FIRE_STRATEGY_SEROTINOUS => { return "Serotinous"; }
+        _ => { return ""; }
+    }
+    return "";
+}
+
+# Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+fn vanaspati_fire_strategy_to_json(k, out: *VanaspatiBuf): i64 {
+    return _vanaspati_json_write_variant(k, &vanaspati_fire_strategy_name, 4, out);
+}
+
+# Reads the `n` bytes at `p` as a variant into the word at `out`.
+fn vanaspati_fire_strategy_from_json(out, p, n, err: *VanaspatiError): i64 {
+    return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_fire_strategy_name, 4);
+}
+
+# How well a strategy's bark keeps the heat out, 0 to 1: 0.1, 0.3, 0.8 and 0.2. It is vanaspati_fire_mortality's
+# `bark_protection`.
+#must_use
+fn vanaspati_bark_protection(strategy): f64 {
+    match strategy {
+        VANASPATI_FIRE_STRATEGY_SENSITIVE => { return 0.1; }
+        VANASPATI_FIRE_STRATEGY_RESPROUTER => { return 0.3; }
+        VANASPATI_FIRE_STRATEGY_THICK_BARKED => { return 0.8; }
+        VANASPATI_FIRE_STRATEGY_SEROTINOUS => { return 0.2; }
+        _ => { return F64_NAN; }
+    }
+    return F64_NAN;
+}
+
+# How strongly a plant sprouts after a fire, 0 to 1, a multiple of its growth in the first year: 0, 0.9, 0.4 and 0.1 by
+# strategy, times (1 - 0.3 intensity), since a fierce fire reaches the reserves below the ground. `fire_intensity` is
+# held to 0 to 1.
+#must_use
+fn vanaspati_resprout_vigor(strategy, fire_intensity: f64): f64 {
+    var tenths = 0;
+    match strategy {
+        VANASPATI_FIRE_STRATEGY_SENSITIVE => { tenths = 0; }
+        VANASPATI_FIRE_STRATEGY_RESPROUTER => { tenths = 9; }
+        VANASPATI_FIRE_STRATEGY_THICK_BARKED => { tenths = 4; }
+        VANASPATI_FIRE_STRATEGY_SEROTINOUS => { tenths = 1; }
+        _ => { return F64_NAN; }
+    }
+    var left = _vanaspati_i(10) - _vanaspati_times(_vanaspati_unit(_vanaspati_n(fire_intensity)), 3, 1);
+    var vigor: f64 = _vanaspati_f(_vanaspati_max(_vanaspati_times(left, tenths, 100), _vanaspati_zero()));
+    _vanaspati_trace_of("fire: resprout_vigor", "strategy", vanaspati_fire_strategy_name(strategy),
+      "fire_intensity vigor", fire_intensity, vigor);
+    return vigor;
+}
+
+# The seeds a serotinous plant lets go in a fire: its `seed_bank` (seeds) times (0.5 + 0.5 intensity), the intensity
+# held to 0 to 1. 0 for any other strategy, and when the bank is 0 or below.
+#must_use
+fn vanaspati_serotinous_release(strategy, seed_bank: f64, fire_intensity: f64): f64 {
+    if (strategy < 0 || strategy > VANASPATI_FIRE_STRATEGY_SEROTINOUS) { return F64_NAN; }
+    if (strategy != VANASPATI_FIRE_STRATEGY_SEROTINOUS || seed_bank <= 0.0) { return 0.0; }
+    var twice = _vanaspati_i(1) + _vanaspati_unit(_vanaspati_n(fire_intensity));
+    var released: f64 = _vanaspati_f(_vanaspati_scale(_vanaspati_n(seed_bank) * twice, -1));
+    _vanaspati_trace("fire: serotinous_release", "seed_bank fire_intensity released", seed_bank, fire_intensity,
+      released);
+    return released;
+}
+
+# What the open ground after a fire does for new plants, as a multiple of their chance: 0.5, 1.5, 1.2 and 2 by strategy,
+# times (1 + 0.5 intensity), the intensity held to 0 to 1.
+#must_use
+fn vanaspati_post_fire_establishment(strategy, fire_intensity: f64): f64 {
+    var tenths = 0;
+    match strategy {
+        VANASPATI_FIRE_STRATEGY_SENSITIVE => { tenths = 5; }
+        VANASPATI_FIRE_STRATEGY_RESPROUTER => { tenths = 15; }
+        VANASPATI_FIRE_STRATEGY_THICK_BARKED => { tenths = 12; }
+        VANASPATI_FIRE_STRATEGY_SEROTINOUS => { tenths = 20; }
+        _ => { return F64_NAN; }
+    }
+    var twice = _vanaspati_i(2) + _vanaspati_unit(_vanaspati_n(fire_intensity));
+    var advantage: f64 = _vanaspati_f(_vanaspati_times(twice, tenths, 20));
+    _vanaspati_trace_of("fire: post_fire_establishment", "strategy", vanaspati_fire_strategy_name(strategy),
+      "fire_intensity advantage", fire_intensity, advantage);
+    return advantage;
+}
+
+# The usual years between fires: 15 where fire is common, as in savanna and chaparral, and 200 elsewhere.
+#must_use
+fn vanaspati_fire_return_interval_years(is_fire_prone: bool): f64 {
+    if (is_fire_prone) { return 15.0; }
+    return 200.0;
+}

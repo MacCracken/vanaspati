@@ -1,0 +1,134 @@
+# succession.cyr — which plants follow which: growing fast in the light, or bearing the shade.
+#
+# spec: succession.rs
+
+# A species' place in a succession.
+enum VanaspatiSuccessionalStage {
+    # The first on bare ground: fast, short-lived, wants the light. Birch, fireweed, grasses.
+    VANASPATI_SUCCESSIONAL_STAGE_PIONEER = 0;
+    # Between the two: pine, Douglas fir, maple.
+    VANASPATI_SUCCESSIONAL_STAGE_MID_SUCCESSIONAL = 1;
+    # The last: slow, long-lived, bears shade. Beech, hemlock, sugar maple.
+    VANASPATI_SUCCESSIONAL_STAGE_CLIMAX = 2;
+}
+
+# The variant's name, as Rust's `{:?}` and serde write it; "" for a value that is none.
+#must_use
+#pure
+fn vanaspati_successional_stage_name(k): cstring {
+    match k {
+        VANASPATI_SUCCESSIONAL_STAGE_PIONEER => { return "Pioneer"; }
+        VANASPATI_SUCCESSIONAL_STAGE_MID_SUCCESSIONAL => { return "MidSuccessional"; }
+        VANASPATI_SUCCESSIONAL_STAGE_CLIMAX => { return "Climax"; }
+        _ => { return ""; }
+    }
+    return "";
+}
+
+# Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+fn vanaspati_successional_stage_to_json(k, out: *VanaspatiBuf): i64 {
+    return _vanaspati_json_write_variant(k, &vanaspati_successional_stage_name, 3, out);
+}
+
+# Reads the `n` bytes at `p` as a variant into the word at `out`.
+fn vanaspati_successional_stage_from_json(out, p, n, err: *VanaspatiError): i64 {
+    return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_successional_stage_name, 3);
+}
+
+# A stage's tolerance of shade, in hundredths.
+#must_use
+#pure
+fn _vanaspati_shade(k): i64 {
+    match k {
+        VANASPATI_SUCCESSIONAL_STAGE_PIONEER => { return 15; }
+        VANASPATI_SUCCESSIONAL_STAGE_MID_SUCCESSIONAL => { return 50; }
+        VANASPATI_SUCCESSIONAL_STAGE_CLIMAX => { return 80; }
+        _ => { return -1; }
+    }
+    return -1;
+}
+
+# How well a stage bears shade, 0 to 1: 0.15 for a pioneer, 0.5 between and 0.8 for a climax species. It lives with one
+# less this of full sunlight.
+#must_use
+fn vanaspati_shade_tolerance(stage): f64 {
+    return _vanaspati_entry(_vanaspati_shade(stage), 100);
+}
+
+# A stage's growth in full light, as a multiple of the usual: 2, 1 and 0.5.
+#must_use
+fn vanaspati_max_growth_rate_multiplier(stage): f64 {
+    match stage {
+        VANASPATI_SUCCESSIONAL_STAGE_PIONEER => { return 2.0; }
+        VANASPATI_SUCCESSIONAL_STAGE_MID_SUCCESSIONAL => { return 1.0; }
+        VANASPATI_SUCCESSIONAL_STAGE_CLIMAX => { return 0.5; }
+        _ => { return F64_NAN; }
+    }
+    return F64_NAN;
+}
+
+# A stage's usual life (years): 30, 150 and 500.
+#must_use
+fn vanaspati_typical_lifespan_years(stage): f64 {
+    match stage {
+        VANASPATI_SUCCESSIONAL_STAGE_PIONEER => { return 30.0; }
+        VANASPATI_SUCCESSIONAL_STAGE_MID_SUCCESSIONAL => { return 150.0; }
+        VANASPATI_SUCCESSIONAL_STAGE_CLIMAX => { return 500.0; }
+        _ => { return F64_NAN; }
+    }
+    return F64_NAN;
+}
+
+# The probability that a seedling takes hold: ((light - least) / (1 - least))^p, where the least light is one less the
+# stage's shade tolerance and p is 0.5 for a pioneer, 1 between and 2 for a climax species. 0 with less than that.
+# `light_fraction`, of full sunlight, is held to 0 to 1.
+#must_use
+fn vanaspati_establishment_probability(light_fraction: f64, stage): f64 {
+    var tolerance = _vanaspati_shade(stage);
+    if (tolerance < 0) { return F64_NAN; }
+    var light = _vanaspati_unit(_vanaspati_n(light_fraction)) * _vanaspati_i(100);
+    var relative = _vanaspati_unit((light - _vanaspati_i(100 - tolerance)) / _vanaspati_i(tolerance));
+    if (stage == VANASPATI_SUCCESSIONAL_STAGE_PIONEER) { relative = _vanaspati_sqrt(relative); }
+    if (stage == VANASPATI_SUCCESSIONAL_STAGE_CLIMAX) { relative = relative * relative; }
+    var prob: f64 = _vanaspati_f(relative);
+    _vanaspati_trace_of("succession: establishment_probability", "stage", vanaspati_successional_stage_name(stage),
+      "light_fraction prob", light_fraction, prob);
+    return prob;
+}
+
+# The probability that an invader of the given stage displaces what grows in the light that is left: its shade tolerance
+# times (1 - light). `light_fraction`, of full sunlight, is held to 0 to 1.
+#must_use
+fn vanaspati_competitive_displacement(light_fraction: f64, invader_stage): f64 {
+    var shade = _vanaspati_i(1) - _vanaspati_unit(_vanaspati_n(light_fraction));
+    var tolerance = _vanaspati_shade(invader_stage);
+    if (tolerance < 0) { return F64_NAN; }
+    var displacement: f64 = _vanaspati_f(_vanaspati_times(shade, tolerance, 100));
+    _vanaspati_trace_of("succession: competitive_displacement", "invader_stage",
+      vanaspati_successional_stage_name(invader_stage), "light_fraction displacement", light_fraction, displacement);
+    return displacement;
+}
+
+# A stage's growth in a light, as a multiple of the usual: 2 min(1, light / 0.85)^2 for a pioneer, the light itself
+# between, and 0.5 sqrt(light) for a climax species. `light_fraction`, of full sunlight, is held to 0 to 1.
+#must_use
+fn vanaspati_effective_growth_multiplier(light_fraction: f64, stage): f64 {
+    var effective: f64 = _vanaspati_f(_vanaspati_growth_in(_vanaspati_unit(_vanaspati_n(light_fraction)), stage));
+    _vanaspati_trace_of("succession: effective_growth_multiplier", "stage", vanaspati_successional_stage_name(stage),
+      "light_fraction effective", light_fraction, effective);
+    return effective;
+}
+
+#must_use
+fn _vanaspati_growth_in(light: VanaspatiNum, stage): VanaspatiNum {
+    match stage {
+        VANASPATI_SUCCESSIONAL_STAGE_PIONEER => {
+            var part = _vanaspati_min(_vanaspati_times(light, 100, 85), _vanaspati_i(1));
+            return _vanaspati_scale(part * part, 1);
+        }
+        VANASPATI_SUCCESSIONAL_STAGE_MID_SUCCESSIONAL => { return light; }
+        VANASPATI_SUCCESSIONAL_STAGE_CLIMAX => { return _vanaspati_scale(_vanaspati_sqrt(light), -1); }
+        _ => { return _vanaspati_nan(); }
+    }
+    return _vanaspati_nan();
+}

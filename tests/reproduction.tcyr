@@ -1,0 +1,193 @@
+# reproduction.tcyr — the scenarios of 1.0.1's reproduction tests.
+
+include "src/vanaspati.cyr"
+include "tests/checks.cyr"
+
+fn test_root_sprout_spreads_farthest(): i64 {
+    less(vanaspati_spread_distance_m(VANASPATI_VEGETATIVE_METHOD_RUNNER),
+      vanaspati_spread_distance_m(VANASPATI_VEGETATIVE_METHOD_ROOT_SPROUT), "root sprout spreads farthest");
+    return 0;
+}
+
+fn test_all_distances_positive(): i64 {
+    var list1: i64[4];
+    list1[0] = VANASPATI_VEGETATIVE_METHOD_RUNNER;
+    list1[1] = VANASPATI_VEGETATIVE_METHOD_RHIZOME;
+    list1[2] = VANASPATI_VEGETATIVE_METHOD_ROOT_SPROUT;
+    list1[3] = VANASPATI_VEGETATIVE_METHOD_LAYERING;
+    var k2_2 = 0;
+    while (k2_2 < 4) {
+        var m = list1[k2_2];
+        less(0.0, vanaspati_spread_distance_m(m), "all distances positive");
+        k2_2 = k2_2 + 1;
+    }
+    return 0;
+}
+
+fn test_rhizome_produces_most(): i64 {
+    less(vanaspati_base_ramet_rate(VANASPATI_VEGETATIVE_METHOD_LAYERING),
+      vanaspati_base_ramet_rate(VANASPATI_VEGETATIVE_METHOD_RHIZOME), "rhizome produces most");
+    return 0;
+}
+
+fn test_layering_produces_least(): i64 {
+    var list1: i64[3];
+    list1[0] = VANASPATI_VEGETATIVE_METHOD_RUNNER;
+    list1[1] = VANASPATI_VEGETATIVE_METHOD_RHIZOME;
+    list1[2] = VANASPATI_VEGETATIVE_METHOD_ROOT_SPROUT;
+    var k2_2 = 0;
+    while (k2_2 < 3) {
+        var m = list1[k2_2];
+        less(vanaspati_base_ramet_rate(VANASPATI_VEGETATIVE_METHOD_LAYERING), vanaspati_base_ramet_rate(m),
+          "layering produces least");
+        k2_2 = k2_2 + 1;
+    }
+    return 0;
+}
+
+fn test_root_sprout_most_expensive(): i64 {
+    less(vanaspati_ramet_cost_fraction(VANASPATI_VEGETATIVE_METHOD_RUNNER),
+      vanaspati_ramet_cost_fraction(VANASPATI_VEGETATIVE_METHOD_ROOT_SPROUT), "root sprout most expensive");
+    return 0;
+}
+
+fn test_costs_in_valid_range(): i64 {
+    var list1: i64[4];
+    list1[0] = VANASPATI_VEGETATIVE_METHOD_RUNNER;
+    list1[1] = VANASPATI_VEGETATIVE_METHOD_RHIZOME;
+    list1[2] = VANASPATI_VEGETATIVE_METHOD_ROOT_SPROUT;
+    list1[3] = VANASPATI_VEGETATIVE_METHOD_LAYERING;
+    var k2_2 = 0;
+    while (k2_2 < 4) {
+        var m = list1[k2_2];
+        var c: f64 = vanaspati_ramet_cost_fraction(m);
+        at_most(0.0, c, "costs in valid range");
+        at_most(c, 1.0, "costs in valid range");
+        k2_2 = k2_2 + 1;
+    }
+    return 0;
+}
+
+fn test_resource_limited_full_resources(): i64 {
+    var actual: f64 = vanaspati_resource_limited_ramets(VANASPATI_VEGETATIVE_METHOD_RUNNER, 1.0, 1.0);
+    var base: f64 = vanaspati_base_ramet_rate(VANASPATI_VEGETATIVE_METHOD_RUNNER);
+    near(actual, base, 0.01, "resource limited full resources");
+    return 0;
+}
+
+fn test_resource_limited_no_water(): i64 {
+    same(vanaspati_resource_limited_ramets(VANASPATI_VEGETATIVE_METHOD_RUNNER, 0.0, 1.0), 0.0,
+      "resource limited no water");
+    return 0;
+}
+
+fn test_resource_limited_no_nitrogen(): i64 {
+    same(vanaspati_resource_limited_ramets(VANASPATI_VEGETATIVE_METHOD_RUNNER, 1.0, 0.0), 0.0,
+      "resource limited no nitrogen");
+    return 0;
+}
+
+fn test_resource_limited_half_resources(): i64 {
+    var actual: f64 = vanaspati_resource_limited_ramets(VANASPATI_VEGETATIVE_METHOD_RHIZOME, 0.5, 0.8);
+    var t1: f64 = vanaspati_base_ramet_rate(VANASPATI_VEGETATIVE_METHOD_RHIZOME);
+    var expected: f64 = t1 * 0.5;
+    near(actual, expected, 0.01, "resource limited half resources");
+    return 0;
+}
+
+fn test_stress_takes_minimum(): i64 {
+    # N is more limiting
+    var actual: f64 = vanaspati_resource_limited_ramets(VANASPATI_VEGETATIVE_METHOD_RUNNER, 0.9, 0.3);
+    var t1: f64 = vanaspati_base_ramet_rate(VANASPATI_VEGETATIVE_METHOD_RUNNER);
+    var expected: f64 = t1 * 0.3;
+    near(actual, expected, 0.01, "stress takes minimum");
+    return 0;
+}
+
+fn test_clonal_area_zero_years(): i64 {
+    same(vanaspati_clonal_area_m2(VANASPATI_VEGETATIVE_METHOD_RHIZOME, 0.0), 0.0, "clonal area zero years");
+    return 0;
+}
+
+fn test_clonal_area_one_year(): i64 {
+    var area: f64 = vanaspati_clonal_area_m2(VANASPATI_VEGETATIVE_METHOD_RHIZOME, 1.0);
+    # π × 3² ≈ 28.27
+    near(area, 28.27, 0.1, "clonal area one year");
+    return 0;
+}
+
+fn test_clonal_area_grows_quadratically(): i64 {
+    var a1: f64 = vanaspati_clonal_area_m2(VANASPATI_VEGETATIVE_METHOD_RUNNER, 1.0);
+    var a2: f64 = vanaspati_clonal_area_m2(VANASPATI_VEGETATIVE_METHOD_RUNNER, 2.0);
+    # area ∝ years², so a2/a1 ≈ 4
+    near(a2 / a1, 4.0, 0.1, "clonal area grows quadratically");
+    return 0;
+}
+
+fn test_root_sprout_largest_area(): i64 {
+    var rs: f64 = vanaspati_clonal_area_m2(VANASPATI_VEGETATIVE_METHOD_ROOT_SPROUT, 5.0);
+    var rn: f64 = vanaspati_clonal_area_m2(VANASPATI_VEGETATIVE_METHOD_RUNNER, 5.0);
+    less(rn, rs, "root sprout largest area");
+    return 0;
+}
+
+fn test_parent_cost_basic(): i64 {
+    var cost: f64 = vanaspati_parent_cost_kg(100.0, VANASPATI_VEGETATIVE_METHOD_RUNNER, 5.0);
+    # 100 × 0.02 × 5 = 10 kg
+    near(cost, 10.0, 0.1, "parent cost basic");
+    return 0;
+}
+
+fn test_parent_cost_zero_ramets(): i64 {
+    same(vanaspati_parent_cost_kg(100.0, VANASPATI_VEGETATIVE_METHOD_RUNNER, 0.0), 0.0, "parent cost zero ramets");
+    return 0;
+}
+
+fn test_parent_cost_zero_biomass(): i64 {
+    same(vanaspati_parent_cost_kg(0.0, VANASPATI_VEGETATIVE_METHOD_RUNNER, 5.0), 0.0, "parent cost zero biomass");
+    return 0;
+}
+
+fn test_parent_cost_capped_at_parent_mass(): i64 {
+    # 10 kg parent, 100 ramets at 0.05 each = 50 kg → capped at 10
+    var cost: f64 = vanaspati_parent_cost_kg(10.0, VANASPATI_VEGETATIVE_METHOD_ROOT_SPROUT, 100.0);
+    near(cost, 10.0, 0.01, "parent cost capped at parent mass: should cap at parent mass");
+    return 0;
+}
+
+fn test_root_sprout_costs_more_per_ramet(): i64 {
+    var rs: f64 = vanaspati_parent_cost_kg(100.0, VANASPATI_VEGETATIVE_METHOD_ROOT_SPROUT, 1.0);
+    var rn: f64 = vanaspati_parent_cost_kg(100.0, VANASPATI_VEGETATIVE_METHOD_RUNNER, 1.0);
+    less(rn, rs, "root sprout costs more per ramet");
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    test_group("reproduction");
+    test_root_sprout_spreads_farthest();
+    test_all_distances_positive();
+    test_rhizome_produces_most();
+    test_layering_produces_least();
+    test_root_sprout_most_expensive();
+    test_costs_in_valid_range();
+    test_resource_limited_full_resources();
+    test_resource_limited_no_water();
+    test_resource_limited_no_nitrogen();
+    test_resource_limited_half_resources();
+    test_stress_takes_minimum();
+    test_clonal_area_zero_years();
+    test_clonal_area_one_year();
+    test_clonal_area_grows_quadratically();
+    test_root_sprout_largest_area();
+    test_parent_cost_basic();
+    test_parent_cost_zero_ramets();
+    test_parent_cost_zero_biomass();
+    test_parent_cost_capped_at_parent_mass();
+    test_root_sprout_costs_more_per_ramet();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

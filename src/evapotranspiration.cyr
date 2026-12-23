@@ -1,0 +1,114 @@
+# evapotranspiration.cyr — the water a surface gives the air, by Penman and Monteith.
+#
+# spec: evapotranspiration.rs
+#
+# The equations are FAO Irrigation and Drainage Paper 56's (Allen, Pereira, Raes & Smith 1998), by number.
+
+# e^(17.27 T / (T + 237.3)) (kPa): what FAO-56 Eq. 11 has beside its 0.6108.
+#must_use
+fn _vanaspati_fao_growth(temp: VanaspatiNum): VanaspatiNum {
+    return _vanaspati_exp(_vanaspati_q(1727, 100) * temp / (temp + _vanaspati_q(2373, 10)));
+}
+
+# How fast the saturation vapour pressure rises with temperature (kPa per degree C) at `temp_celsius`: FAO-56 Eq. 13,
+# 4098 x 0.6108 e^(17.27 T / (T + 237.3)) / (T + 237.3)^2.
+#must_use
+fn vanaspati_svp_slope(temp_celsius: f64): f64 {
+    var slope: f64 = _vanaspati_f(_vanaspati_slope(_vanaspati_n(temp_celsius)));
+    _vanaspati_trace("evapotranspiration: svp_slope", "temp_celsius slope", temp_celsius, slope);
+    return slope;
+}
+
+#must_use
+fn _vanaspati_slope(temp: VanaspatiNum): VanaspatiNum {
+    var over = temp + _vanaspati_q(2373, 10);
+    return _vanaspati_q(4098 * 6108, 10000) * _vanaspati_fao_growth(temp) / (over * over);
+}
+
+# The psychrometric constant (kPa per degree C) at a pressure (kPa): FAO-56 Eq. 8, 0.000665 P; 0.0674 at sea level.
+#must_use
+fn vanaspati_psychrometric_constant(pressure_kpa: f64): f64 {
+    var gamma: f64 = _vanaspati_f(_vanaspati_psychrometric(_vanaspati_n(pressure_kpa)));
+    _vanaspati_trace("evapotranspiration: psychrometric_constant", "pressure_kpa gamma", pressure_kpa, gamma);
+    return gamma;
+}
+
+#must_use
+fn _vanaspati_psychrometric(pressure: VanaspatiNum): VanaspatiNum {
+    return _vanaspati_times(pressure, 665, 1000000);
+}
+
+# The evapotranspiration of a surface (mm/day), by FAO-56 Eq. 3:
+#
+#     (D (Rn - G) + 86400 ra cp VPD / r_a) / (D + g (1 + rs / r_a)) / 2.45
+#
+# with D and g from vanaspati_svp_slope and vanaspati_psychrometric_constant, the air's density ra = P / (1.01 (T + 273)
+# 0.287) kg/m3, cp = 0.001013 MJ/kg/degree C, and the aerodynamic resistance of short grass, r_a = 208 / u2 s/m (Eq. 4),
+# so that a tall, rough canopy is tied to the air more closely than this has it.
+# - `net_radiation_mj_m2_day` Rn and `ground_heat_flux_mj_m2_day` G, about 0 over a day (MJ/m2/day); a G above Rn
+#   counts as Rn
+# - `temp_celsius` T, the day's mean (degrees C), and `vpd_kpa` VPD (kPa), a negative one being none
+# - `wind_speed_m_s` u2, at 2 m (m/s), at least 0.5 as FAO-56 advises; a NaN is 0.5 too
+# - `surface_resistance_s_m` rs (s/m), from vanaspati_surface_resistance; an infinite one gives 0
+# - `pressure_kpa` P (kPa), 101.3 at sea level
+#
+# It is never below 0: dew is not modelled.
+#must_use
+fn vanaspati_penman_monteith_et(net_radiation_mj_m2_day: f64, ground_heat_flux_mj_m2_day: f64, temp_celsius: f64,
+  vpd_kpa: f64, wind_speed_m_s: f64, surface_resistance_s_m: f64, pressure_kpa: f64): f64 {
+    var temp = _vanaspati_n(temp_celsius);
+    var pressure = _vanaspati_n(pressure_kpa);
+    var slope = _vanaspati_slope(temp);
+    var gamma = _vanaspati_psychrometric(pressure);
+    var calm = _vanaspati_max(_vanaspati_n(wind_speed_m_s), _vanaspati_q(1, 2)) / _vanaspati_i(208);        # 1 / r_a
+    var energy = _vanaspati_over(net_radiation_mj_m2_day, ground_heat_flux_mj_m2_day);
+
+    # 86400 x 0.001013 / (1.01 x 0.287) is 875232000 / 2898700.
+    var air = pressure / (temp + _vanaspati_i(273)) * _vanaspati_q(875232000, 2898700);
+    var drying = air * _vanaspati_some(vpd_kpa) * calm;
+    var below = slope + gamma * (_vanaspati_i(1) + _vanaspati_some(surface_resistance_s_m) * calm);
+    if (_vanaspati_is_nan(below) || _vanaspati_none(below)) { return 0.0; }
+    var et = _vanaspati_times((slope * energy + drying) / below, 100, 245);
+    var result: f64 = _vanaspati_f(_vanaspati_max(et, _vanaspati_zero()));
+    _vanaspati_trace("evapotranspiration: penman_monteith_et",
+      "net_radiation ground_heat_flux temp_celsius vpd_kpa wind_speed_m_s surface_resistance_s_m pressure_kpa et",
+      net_radiation_mj_m2_day, ground_heat_flux_mj_m2_day, temp_celsius, vpd_kpa, wind_speed_m_s,
+      surface_resistance_s_m, pressure_kpa, result);
+    return result;
+}
+
+# A canopy's resistance (s/m) from its leaves' conductance (mol H2O/m2/s) and leaf area index (m2/m2): 1 / (gs LAI
+# 0.0224), 0.0224 m3/mol being a gas's volume at 0 degrees C; at 20 it is 0.0241, and the resistance 7% less. Infinity
+# when either is 0 or below, for a canopy that lets nothing through.
+#must_use
+fn vanaspati_surface_resistance(stomatal_conductance_mol_m2_s: f64, lai: f64): f64 {
+    if (stomatal_conductance_mol_m2_s <= 0.0 || lai <= 0.0) { return F64_INFINITY; }
+    var canopy = _vanaspati_n(stomatal_conductance_mol_m2_s) * _vanaspati_n(lai) * _vanaspati_i(224);
+    var r_s: f64 = _vanaspati_f(_vanaspati_i(10000) / canopy);
+    _vanaspati_trace("evapotranspiration: surface_resistance", "stomatal_conductance_mol_m2_s lai r_s",
+      stomatal_conductance_mol_m2_s, lai, r_s);
+    return r_s;
+}
+
+# The reference evapotranspiration ET0 (mm/day), that of FAO-56's hypothetical grass at sea level (101.3 kPa) with no
+# ground heat flux, by the equation that defines it, FAO-56 Eq. 6:
+#
+#     (0.408 D Rn + g 900 / (T + 273) u2 VPD) / (D + g (1 + 0.34 u2))
+#
+# The arguments are vanaspati_penman_monteith_et's, and so is what it makes of a negative radiation or deficit and of a
+# wind below 0.5 m/s. A crop's own evapotranspiration is this times its crop coefficient.
+#must_use
+fn vanaspati_reference_et(net_radiation_mj_m2_day: f64, temp_celsius: f64, vpd_kpa: f64, wind_speed_m_s: f64): f64 {
+    var temp = _vanaspati_n(temp_celsius);
+    var slope = _vanaspati_slope(temp);
+    var gamma = _vanaspati_psychrometric(_vanaspati_q(1013, 10));
+    var wind = _vanaspati_max(_vanaspati_n(wind_speed_m_s), _vanaspati_q(1, 2));
+    var energy = slope * _vanaspati_times(_vanaspati_some(net_radiation_mj_m2_day), 408, 1000);
+    var drying = gamma * _vanaspati_i(900) / (temp + _vanaspati_i(273)) * wind * _vanaspati_some(vpd_kpa);
+    var below = slope + gamma * (_vanaspati_i(1) + _vanaspati_times(wind, 34, 100));
+    if (_vanaspati_is_nan(below) || _vanaspati_none(below)) { return 0.0; }
+    var et: f64 = _vanaspati_f(_vanaspati_max((energy + drying) / below, _vanaspati_zero()));
+    _vanaspati_trace("evapotranspiration: reference_et", "net_radiation temp_celsius vpd_kpa wind_speed_m_s et",
+      net_radiation_mj_m2_day, temp_celsius, vpd_kpa, wind_speed_m_s, et);
+    return et;
+}

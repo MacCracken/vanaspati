@@ -1,0 +1,683 @@
+# vanaspati.bcyr — the twins of 1.0.1's 100 criterion benches, under their names and at their arguments. The least time
+# of a bench's windows is the one to read on a busy host. scripts/bench-history.sh appends a run to bench-history.csv.
+
+include "src/vanaspati.cyr"
+
+const WINDOWS = 7;
+const CALLS = 500;                # calls of one function in a window
+const YEARS = 4;                  # and of a whole year of days
+
+var sink = 0;
+var four: f64[4];
+var twenty: f64[20];
+var temps: f64[365];              # a year's days, from -2 to 22 degrees C
+
+fn measure(name, run, calls): i64 {
+    var b = bench_new(name);
+    var w = 0;
+    while (w < WINDOWS) {
+        var i = 0;
+        bench_batch_start(b);
+        while (i < calls) {
+            sink = sink ^ fncall0(run);
+            i = i + 1;
+        }
+        bench_batch_stop(b, calls);
+        w = w + 1;
+    }
+    bench_report(b);
+    return 0;
+}
+
+# The loop and the call alone, which every figure holds.
+fn run_floor(): i64 {
+    return 1;
+}
+
+fn run_growth_oak_height_at_day(): i64 {
+    var oak: VanaspatiGrowthModel = vanaspati_growth_model_oak();
+    var bamboo: VanaspatiGrowthModel = vanaspati_growth_model_bamboo();
+    var x: f64 = vanaspati_growth_model_height_at_day(&oak, 365.0);
+    return load64(&x);
+}
+
+fn run_growth_bamboo_height_at_day(): i64 {
+    var oak: VanaspatiGrowthModel = vanaspati_growth_model_oak();
+    var bamboo: VanaspatiGrowthModel = vanaspati_growth_model_bamboo();
+    var x: f64 = vanaspati_growth_model_height_at_day(&bamboo, 365.0);
+    return load64(&x);
+}
+
+fn run_growth_oak_daily_growth(): i64 {
+    var oak: VanaspatiGrowthModel = vanaspati_growth_model_oak();
+    var bamboo: VanaspatiGrowthModel = vanaspati_growth_model_bamboo();
+    var x: f64 = vanaspati_growth_model_daily_growth(&oak, 5.0);
+    return load64(&x);
+}
+
+fn run_growth_stage(): i64 {
+    var oak: VanaspatiGrowthModel = vanaspati_growth_model_oak();
+    var bamboo: VanaspatiGrowthModel = vanaspati_growth_model_bamboo();
+    return vanaspati_growth_stage(12.5, 25.0);
+}
+
+fn run_photosynthesis_rate(): i64 {
+    var x: f64 = vanaspati_photosynthesis_rate(20.0, 0.05, 800.0);
+    return load64(&x);
+}
+
+fn run_temperature_factor(): i64 {
+    var x: f64 = vanaspati_temperature_factor(25.0, 25.0);
+    return load64(&x);
+}
+
+fn run_temperature_factor_c4(): i64 {
+    var x: f64 = vanaspati_temperature_factor_c4(32.0);
+    return load64(&x);
+}
+
+fn run_temperature_factor_cam(): i64 {
+    var x: f64 = vanaspati_temperature_factor_cam(28.0);
+    return load64(&x);
+}
+
+fn run_pathway_params(): i64 {
+    var x0, x1, x2 = vanaspati_pathway_params(VANASPATI_PHOTOSYNTHESIS_PATHWAY_C4);
+    return x0;
+}
+
+fn run_canopy_light_at_depth(): i64 {
+    var x: f64 = vanaspati_canopy_light_at_depth(1000.0, 3.0, 0.5);
+    return load64(&x);
+}
+
+fn run_shaded_photosynthesis_rate(): i64 {
+    var x: f64 = vanaspati_shaded_photosynthesis_rate(20.0, 0.05, 1000.0, 3.0, 0.5);
+    return load64(&x);
+}
+
+fn run_season_from_day(): i64 {
+    return vanaspati_season_from_day(200);
+}
+
+fn run_season_growth_modifier(): i64 {
+    var x: f64 = vanaspati_season_growth_modifier(VANASPATI_SEASON_SUMMER);
+    return load64(&x);
+}
+
+fn run_season_daylight_hours(): i64 {
+    var x: f64 = vanaspati_season_daylight_hours(VANASPATI_SEASON_SUMMER);
+    return load64(&x);
+}
+
+fn run_daylight_hours_at_45n(): i64 {
+    var x: f64 = vanaspati_daylight_hours_at(172, 45.0);
+    return load64(&x);
+}
+
+fn run_daylight_hours_at_equator(): i64 {
+    var x: f64 = vanaspati_daylight_hours_at(172, 0.0);
+    return load64(&x);
+}
+
+fn run_growth_modifier_at_45n(): i64 {
+    var x: f64 = vanaspati_growth_modifier_at(172, 45.0);
+    return load64(&x);
+}
+
+fn run_from_day_latitude_south(): i64 {
+    return vanaspati_season_from_day_latitude(15, -35.0);
+}
+
+fn run_root_stabilization_factor(): i64 {
+    var oak: VanaspatiRootSystem = vanaspati_root_system_oak();
+    var x: f64 = vanaspati_root_system_stabilization_factor(&oak);
+    return load64(&x);
+}
+
+fn run_pollination_probability_insect(): i64 {
+    var x: f64 = vanaspati_pollination_probability(VANASPATI_POLLINATION_METHOD_INSECT, 250.0);
+    return load64(&x);
+}
+
+fn run_pollination_probability_self(): i64 {
+    var x: f64 = vanaspati_pollination_probability(VANASPATI_POLLINATION_METHOD_SELF_POLLINATING, 0.0);
+    return load64(&x);
+}
+
+fn run_dispersal_distance_wind(): i64 {
+    var x: f64 = vanaspati_dispersal_distance(VANASPATI_DISPERSAL_METHOD_WIND, 0.001, 10.0, 5.0);
+    return load64(&x);
+}
+
+fn run_dispersal_distance_gravity(): i64 {
+    var x: f64 = vanaspati_dispersal_distance(VANASPATI_DISPERSAL_METHOD_GRAVITY, 6.0, 25.0, 0.0);
+    return load64(&x);
+}
+
+fn run_dispersal_probability_wind(): i64 {
+    var x: f64 = vanaspati_dispersal_probability(VANASPATI_DISPERSAL_METHOD_WIND, 50.0);
+    return load64(&x);
+}
+
+fn run_dispersal_probability_animal(): i64 {
+    var x: f64 = vanaspati_dispersal_probability(VANASPATI_DISPERSAL_METHOD_ANIMAL, 200.0);
+    return load64(&x);
+}
+
+fn run_allocate_balanced(): i64 {
+    var x: VanaspatiBiomassPool = vanaspati_allocate(1000.0, VANASPATI_ALLOCATION_STRATEGY_BALANCED);
+    return load64(&x);
+}
+
+fn run_allocate_stressed_root(): i64 {
+    var x: VanaspatiBiomassPool = vanaspati_allocate(1000.0, VANASPATI_ALLOCATION_STRATEGY_STRESSED_ROOT);
+    return load64(&x);
+}
+
+fn run_height_to_diameter(): i64 {
+    var x: f64 = vanaspati_height_to_diameter(25.0, 0.0048);
+    return load64(&x);
+}
+
+fn run_height_to_leaf_area(): i64 {
+    var x: f64 = vanaspati_height_to_leaf_area(25.0, 0.04);
+    return load64(&x);
+}
+
+fn run_age_mortality_rate(): i64 {
+    var x: f64 = vanaspati_age_mortality_rate(10000.0, 36500.0);
+    return load64(&x);
+}
+
+fn run_self_thinning_mortality(): i64 {
+    var x: f64 = vanaspati_self_thinning_mortality(5.0, 1.0);
+    return load64(&x);
+}
+
+fn run_frost_mortality(): i64 {
+    var x: f64 = vanaspati_frost_mortality(-15.0, -10.0);
+    return load64(&x);
+}
+
+fn run_drought_mortality(): i64 {
+    var x: f64 = vanaspati_drought_mortality(50.0, 100.0);
+    return load64(&x);
+}
+
+fn run_competition_growth(): i64 {
+    var x: f64 = vanaspati_competition_growth(100.0, 0.1, 1000.0, 50.0, 0.5);
+    return load64(&x);
+}
+
+fn run_net_primary_productivity(): i64 {
+    var x: f64 = vanaspati_net_primary_productivity(1200.0, 500.0);
+    return load64(&x);
+}
+
+fn run_bridge_solar_to_par(): i64 {
+    var x: f64 = vanaspati_solar_to_par(800.0);
+    return load64(&x);
+}
+
+fn run_bridge_growing_conditions(): i64 {
+    var x: f64 = vanaspati_growing_conditions_to_growth_multiplier(25.0, 25.0, 800.0, 172, 45.0);
+    return load64(&x);
+}
+
+fn run_bridge_soil_root_activity(): i64 {
+    var x: f64 = vanaspati_soil_temperature_to_root_activity(293.15);
+    return load64(&x);
+}
+
+fn run_bridge_frost_risk_mortality(): i64 {
+    var x: f64 = vanaspati_frost_risk_to_mortality(-5.0, 0.8, -10.0);
+    return load64(&x);
+}
+
+fn run_bridge_canopy_habitat(): i64 {
+    var x: f64 = vanaspati_canopy_to_habitat_score(4.0);
+    return load64(&x);
+}
+
+fn run_bridge_wind_dispersal(): i64 {
+    var x: f64 = vanaspati_wind_to_dispersal_speed(10.0, 10.0, 20.0, 1.0);
+    return load64(&x);
+}
+
+fn run_daily_decomposition_rate(): i64 {
+    var x: f64 = vanaspati_daily_decomposition_rate(VANASPATI_LITTER_TYPE_LEAF, 20.0, 0.6);
+    return load64(&x);
+}
+
+fn run_remaining_mass(): i64 {
+    var x: f64 = vanaspati_remaining_mass(100.0, 0.004, 365.0);
+    return load64(&x);
+}
+
+fn run_nitrogen_release(): i64 {
+    var x: f64 = vanaspati_nitrogen_release(10.0, 40.0);
+    return load64(&x);
+}
+
+fn run_growing_degree_days(): i64 {
+    var x: f64 = vanaspati_growing_degree_days(20.0, 5.0);
+    return load64(&x);
+}
+
+fn run_event_reached(): i64 {
+    return vanaspati_event_reached(400.0, VANASPATI_PHENOLOGICAL_EVENT_LEAF_OUT);
+}
+
+fn run_phenological_progress(): i64 {
+    var x: f64 = vanaspati_phenological_progress(250.0, VANASPATI_PHENOLOGICAL_EVENT_FLOWERING);
+    return load64(&x);
+}
+
+fn run_ball_berry_conductance(): i64 {
+    var x: f64 = vanaspati_ball_berry_conductance(0.02, 9.0, 15.0, 0.7, 400.0);
+    return load64(&x);
+}
+
+fn run_transpiration_rate(): i64 {
+    var x: f64 = vanaspati_transpiration_rate(0.25, 1.5, 101.3);
+    return load64(&x);
+}
+
+fn run_vapor_pressure_deficit(): i64 {
+    var x: f64 = vanaspati_vapor_pressure_deficit(2.338, 1.5);
+    return load64(&x);
+}
+
+fn run_total_leaf_conductance(): i64 {
+    var x: f64 = vanaspati_total_leaf_conductance(0.25, 0.9);
+    return load64(&x);
+}
+
+fn run_soil_water_new_loam(): i64 {
+    var x: VanaspatiSoilWater = vanaspati_soil_water_new(VANASPATI_SOIL_TYPE_LOAM, 1.0);
+    return load64(&x);
+}
+
+fn run_saturated_conductivity(): i64 {
+    var x: f64 = vanaspati_saturated_conductivity(VANASPATI_SOIL_TYPE_LOAM);
+    return load64(&x);
+}
+
+fn run_infiltration_rate(): i64 {
+    var x: f64 = vanaspati_infiltration_rate(VANASPATI_SOIL_TYPE_LOAM, 100.0, 500.0, 20.0);
+    return load64(&x);
+}
+
+fn run_soil_evaporation(): i64 {
+    var x: f64 = vanaspati_soil_evaporation(5.0, 200.0, 270.0);
+    return load64(&x);
+}
+
+fn run_root_water_uptake_mm(): i64 {
+    var oak: VanaspatiRootSystem = vanaspati_root_system_oak();
+    var soil: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    var x: f64 = vanaspati_root_system_water_uptake_mm(&oak, &soil, 5.0);
+    return load64(&x);
+}
+
+fn run_water_stress_factor(): i64 {
+    var x: f64 = vanaspati_water_stress_factor(0.5);
+    return load64(&x);
+}
+
+fn run_water_stress_growth_factor(): i64 {
+    var x: f64 = vanaspati_water_stress_growth_factor(0.5);
+    return load64(&x);
+}
+
+fn run_mineralization_rate(): i64 {
+    var x: f64 = vanaspati_mineralization_rate(0.5, 25.0, 0.6);
+    return load64(&x);
+}
+
+fn run_nitrogen_uptake(): i64 {
+    var x: f64 = vanaspati_nitrogen_uptake(0.001, 0.01, 500.0, 0.8);
+    return load64(&x);
+}
+
+fn run_nitrogen_stress_factor(): i64 {
+    var x: f64 = vanaspati_nitrogen_stress_factor(0.010, 0.012);
+    return load64(&x);
+}
+
+fn run_biomass_removal_grazing(): i64 {
+    var x: VanaspatiOrgans = vanaspati_biomass_removal(50.0, 100.0, 30.0, 10.0, VANASPATI_HERBIVORY_TYPE_GRAZING, 0.5);
+    return load64(&x);
+}
+
+fn run_compensatory_growth_factor(): i64 {
+    var x: f64 = vanaspati_compensatory_growth_factor(0.3, 0.3);
+    return load64(&x);
+}
+
+fn run_herbivory_mortality(): i64 {
+    var x: f64 = vanaspati_herbivory_mortality(0.85, 0.5);
+    return load64(&x);
+}
+
+fn run_establishment_probability(): i64 {
+    var x: f64 = vanaspati_establishment_probability(0.5, VANASPATI_SUCCESSIONAL_STAGE_PIONEER);
+    return load64(&x);
+}
+
+fn run_effective_growth_multiplier(): i64 {
+    var x: f64 = vanaspati_effective_growth_multiplier(0.5, VANASPATI_SUCCESSIONAL_STAGE_CLIMAX);
+    return load64(&x);
+}
+
+fn run_resource_limited_ramets(): i64 {
+    var x: f64 = vanaspati_resource_limited_ramets(VANASPATI_VEGETATIVE_METHOD_RHIZOME, 0.8, 0.7);
+    return load64(&x);
+}
+
+fn run_clonal_area_m2(): i64 {
+    var x: f64 = vanaspati_clonal_area_m2(VANASPATI_VEGETATIVE_METHOD_RHIZOME, 5.0);
+    return load64(&x);
+}
+
+fn run_fire_mortality(): i64 {
+    var x: f64 = vanaspati_fire_mortality(0.6, 0.5);
+    return load64(&x);
+}
+
+fn run_bark_protection(): i64 {
+    var x: f64 = vanaspati_bark_protection(VANASPATI_FIRE_STRATEGY_THICK_BARKED);
+    return load64(&x);
+}
+
+fn run_resprout_vigor(): i64 {
+    var x: f64 = vanaspati_resprout_vigor(VANASPATI_FIRE_STRATEGY_RESPROUTER, 0.5);
+    return load64(&x);
+}
+
+fn run_serotinous_release(): i64 {
+    var x: f64 = vanaspati_serotinous_release(VANASPATI_FIRE_STRATEGY_SEROTINOUS, 1000.0, 0.7);
+    return load64(&x);
+}
+
+fn run_enhanced_n_uptake(): i64 {
+    var x: f64 = vanaspati_enhanced_n_uptake(0.001, VANASPATI_MYCORRHIZAL_TYPE_ECTOMYCORRHIZAL, 0.7);
+    return load64(&x);
+}
+
+fn run_colonization_rate(): i64 {
+    var x: f64 = vanaspati_colonization_rate(VANASPATI_MYCORRHIZAL_TYPE_ARBUSCULAR, 0.3);
+    return load64(&x);
+}
+
+fn run_soil_concentration(): i64 {
+    var x: f64 = vanaspati_soil_concentration(0.5, 0.01, 25.0, 0.6);
+    return load64(&x);
+}
+
+fn run_growth_inhibition(): i64 {
+    var x: f64 = vanaspati_growth_inhibition(0.5, 5.0);
+    return load64(&x);
+}
+
+fn run_disease_mortality(): i64 {
+    var x: f64 = vanaspati_disease_mortality(0.5);
+    return load64(&x);
+}
+
+fn run_windthrow_mortality(): i64 {
+    var x: f64 = vanaspati_windthrow_mortality(25.0, 30.0, 0.5);
+    return load64(&x);
+}
+
+fn run_maintenance_respiration(): i64 {
+    var x: f64 = vanaspati_maintenance_respiration(2000.0, 0.004, 25.0);
+    return load64(&x);
+}
+
+fn run_growth_respiration(): i64 {
+    var x: f64 = vanaspati_growth_respiration(0.5);
+    return load64(&x);
+}
+
+fn run_net_primary_productivity_carbon(): i64 {
+    var x: f64 = vanaspati_net_primary_productivity_carbon(0.10, 0.04);
+    return load64(&x);
+}
+
+fn run_lai_from_biomass(): i64 {
+    var x: f64 = vanaspati_lai_from_biomass(50.0, 25.0, 100.0);
+    return load64(&x);
+}
+
+fn run_seasonal_lai_multiplier(): i64 {
+    var x: f64 = vanaspati_seasonal_lai_multiplier(VANASPATI_LEAF_HABIT_DECIDUOUS, 200, 45.0);
+    return load64(&x);
+}
+
+fn run_effective_lai(): i64 {
+    var x: f64 = vanaspati_effective_lai(6.0, 8.0, 0.9, 1.0, 0.0);
+    return load64(&x);
+}
+
+fn run_penman_monteith_et(): i64 {
+    var x: f64 = vanaspati_penman_monteith_et(15.0, 1.5, 25.0, 1.5, 2.0, 70.0, 101.3);
+    return load64(&x);
+}
+
+fn run_reference_et(): i64 {
+    var x: f64 = vanaspati_reference_et(15.0, 25.0, 1.5, 2.0);
+    return load64(&x);
+}
+
+fn run_surface_resistance(): i64 {
+    var x: f64 = vanaspati_surface_resistance(0.25, 4.0);
+    return load64(&x);
+}
+
+fn run_co2_factor_c3(): i64 {
+    var x: f64 = vanaspati_co2_factor(560.0, VANASPATI_PHOTOSYNTHESIS_PATHWAY_C3);
+    return load64(&x);
+}
+
+fn run_partitioned_maintenance_respiration(): i64 {
+    var x: f64 = vanaspati_partitioned_maintenance_respiration(50.0, 2000.0, 500.0, 0.02, 0.003, 18.0);
+    return load64(&x);
+}
+
+fn run_light_compensation_point(): i64 {
+    var x: f64 = vanaspati_light_compensation_point(1.5, 0.05);
+    return load64(&x);
+}
+
+fn run_pft_from_type(): i64 {
+    var x: VanaspatiPftParams = vanaspati_pft_params_from_type(VANASPATI_PFT_TYPE_TEMPERATE_BROADLEAF_DECIDUOUS);
+    return load64(&x);
+}
+
+fn run_shannon_diversity_4sp(): i64 {
+    var x: f64 = vanaspati_shannon_diversity(&four, 4);
+    return load64(&x);
+}
+
+fn run_shannon_diversity_20sp(): i64 {
+    var x: f64 = vanaspati_shannon_diversity(&twenty, 20);
+    return load64(&x);
+}
+
+fn run_accumulated_gdd_365(): i64 {
+    var x: f64 = vanaspati_accumulated_gdd(&temps, 365, 5.0);
+    return load64(&x);
+}
+
+fn run_daily_water_balance(): i64 {
+    var soil: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    var f: VanaspatiWaterFluxes = vanaspati_daily_water_balance(&soil, 10.0, 3.0, 2.0);
+    return load64(&f);
+}
+
+fn run_daily_nitrogen_balance(): i64 {
+    var sn: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_forest();
+    var f: VanaspatiNitrogenFluxes = vanaspati_daily_nitrogen_balance(&sn, 20.0, 0.6, 0.0005, 200.0, 10.0, 200.0);
+    return load64(&f);
+}
+
+fn run_daily_som_turnover(): i64 {
+    var sc: VanaspatiSoilCarbon = vanaspati_soil_carbon_temperate_forest();
+    var f: VanaspatiSomFluxes = vanaspati_daily_som_turnover(&sc, 0.005, 20.0, 0.5);
+    return load64(&f);
+}
+
+# What a simulated year of days costs.
+fn run_som_turnover_365_days(): i64 {
+    var sc: VanaspatiSoilCarbon = vanaspati_soil_carbon_temperate_forest();
+    var day = 0;
+    while (day < 365) {
+        var f: VanaspatiSomFluxes = vanaspati_daily_som_turnover(&sc, 0.001, temps[day], 0.55);
+        day = day + 1;
+    }
+    return load64(&sc);
+}
+
+fn run_water_balance_365_days(): i64 {
+    var soil: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    var day = 0;
+    while (day < 365) {
+        var rain: f64 = 0.0;
+        if (day % 7 == 0) { rain = 12.0; }
+        var f: VanaspatiWaterFluxes = vanaspati_daily_water_balance(&soil, rain, 3.0, 1.5);
+        day = day + 1;
+    }
+    return load64(&soil + 16);
+}
+
+fn run_nitrogen_balance_365_days(): i64 {
+    var sn: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_forest();
+    var day = 0;
+    while (day < 365) {
+        var f: VanaspatiNitrogenFluxes = vanaspati_daily_nitrogen_balance(&sn, 15.0, 0.7, 0.0002, 50.0, 1.0, 250.0);
+        day = day + 1;
+    }
+    return load64(&sn);
+}
+
+fn main(): i64 {
+    alloc_init();
+    var i = 0;
+    while (i < 20) {
+        if (i < 4) { four[i] = 0.25; }
+        twenty[i] = 0.05;
+        i = i + 1;
+    }
+    i = 0;
+    while (i < 365) {
+        temps[i] = _vanaspati_f(_vanaspati_i(10) + _vanaspati_sin_turn(i, 365) * _vanaspati_i(12));
+        i = i + 1;
+    }
+    measure("floor", &run_floor, 100000);
+    measure("growth_oak_height_at_day", &run_growth_oak_height_at_day, CALLS);
+    measure("growth_bamboo_height_at_day", &run_growth_bamboo_height_at_day, CALLS);
+    measure("growth_oak_daily_growth", &run_growth_oak_daily_growth, CALLS);
+    measure("growth_stage", &run_growth_stage, CALLS);
+    measure("photosynthesis_rate", &run_photosynthesis_rate, CALLS);
+    measure("temperature_factor", &run_temperature_factor, CALLS);
+    measure("temperature_factor_c4", &run_temperature_factor_c4, CALLS);
+    measure("temperature_factor_cam", &run_temperature_factor_cam, CALLS);
+    measure("pathway_params", &run_pathway_params, CALLS);
+    measure("canopy_light_at_depth", &run_canopy_light_at_depth, CALLS);
+    measure("shaded_photosynthesis_rate", &run_shaded_photosynthesis_rate, CALLS);
+    measure("season_from_day", &run_season_from_day, CALLS);
+    measure("season_growth_modifier", &run_season_growth_modifier, CALLS);
+    measure("season_daylight_hours", &run_season_daylight_hours, CALLS);
+    measure("daylight_hours_at_45n", &run_daylight_hours_at_45n, CALLS);
+    measure("daylight_hours_at_equator", &run_daylight_hours_at_equator, CALLS);
+    measure("growth_modifier_at_45n", &run_growth_modifier_at_45n, CALLS);
+    measure("from_day_latitude_south", &run_from_day_latitude_south, CALLS);
+    measure("root_stabilization_factor", &run_root_stabilization_factor, CALLS);
+    measure("pollination_probability_insect", &run_pollination_probability_insect, CALLS);
+    measure("pollination_probability_self", &run_pollination_probability_self, CALLS);
+    measure("dispersal_distance_wind", &run_dispersal_distance_wind, CALLS);
+    measure("dispersal_distance_gravity", &run_dispersal_distance_gravity, CALLS);
+    measure("dispersal_probability_wind", &run_dispersal_probability_wind, CALLS);
+    measure("dispersal_probability_animal", &run_dispersal_probability_animal, CALLS);
+    measure("allocate_balanced", &run_allocate_balanced, CALLS);
+    measure("allocate_stressed_root", &run_allocate_stressed_root, CALLS);
+    measure("height_to_diameter", &run_height_to_diameter, CALLS);
+    measure("height_to_leaf_area", &run_height_to_leaf_area, CALLS);
+    measure("age_mortality_rate", &run_age_mortality_rate, CALLS);
+    measure("self_thinning_mortality", &run_self_thinning_mortality, CALLS);
+    measure("frost_mortality", &run_frost_mortality, CALLS);
+    measure("drought_mortality", &run_drought_mortality, CALLS);
+    measure("competition_growth", &run_competition_growth, CALLS);
+    measure("net_primary_productivity", &run_net_primary_productivity, CALLS);
+    measure("bridge_solar_to_par", &run_bridge_solar_to_par, CALLS);
+    measure("bridge_growing_conditions", &run_bridge_growing_conditions, CALLS);
+    measure("bridge_soil_root_activity", &run_bridge_soil_root_activity, CALLS);
+    measure("bridge_frost_risk_mortality", &run_bridge_frost_risk_mortality, CALLS);
+    measure("bridge_canopy_habitat", &run_bridge_canopy_habitat, CALLS);
+    measure("bridge_wind_dispersal", &run_bridge_wind_dispersal, CALLS);
+    measure("daily_decomposition_rate", &run_daily_decomposition_rate, CALLS);
+    measure("remaining_mass", &run_remaining_mass, CALLS);
+    measure("nitrogen_release", &run_nitrogen_release, CALLS);
+    measure("growing_degree_days", &run_growing_degree_days, CALLS);
+    measure("event_reached", &run_event_reached, CALLS);
+    measure("phenological_progress", &run_phenological_progress, CALLS);
+    measure("ball_berry_conductance", &run_ball_berry_conductance, CALLS);
+    measure("transpiration_rate", &run_transpiration_rate, CALLS);
+    measure("vapor_pressure_deficit", &run_vapor_pressure_deficit, CALLS);
+    measure("total_leaf_conductance", &run_total_leaf_conductance, CALLS);
+    measure("soil_water_new_loam", &run_soil_water_new_loam, CALLS);
+    measure("saturated_conductivity", &run_saturated_conductivity, CALLS);
+    measure("infiltration_rate", &run_infiltration_rate, CALLS);
+    measure("soil_evaporation", &run_soil_evaporation, CALLS);
+    measure("root_water_uptake_mm", &run_root_water_uptake_mm, CALLS);
+    measure("water_stress_factor", &run_water_stress_factor, CALLS);
+    measure("water_stress_growth_factor", &run_water_stress_growth_factor, CALLS);
+    measure("mineralization_rate", &run_mineralization_rate, CALLS);
+    measure("nitrogen_uptake", &run_nitrogen_uptake, CALLS);
+    measure("nitrogen_stress_factor", &run_nitrogen_stress_factor, CALLS);
+    measure("biomass_removal_grazing", &run_biomass_removal_grazing, CALLS);
+    measure("compensatory_growth_factor", &run_compensatory_growth_factor, CALLS);
+    measure("herbivory_mortality", &run_herbivory_mortality, CALLS);
+    measure("establishment_probability", &run_establishment_probability, CALLS);
+    measure("effective_growth_multiplier", &run_effective_growth_multiplier, CALLS);
+    measure("resource_limited_ramets", &run_resource_limited_ramets, CALLS);
+    measure("clonal_area_m2", &run_clonal_area_m2, CALLS);
+    measure("fire_mortality", &run_fire_mortality, CALLS);
+    measure("bark_protection", &run_bark_protection, CALLS);
+    measure("resprout_vigor", &run_resprout_vigor, CALLS);
+    measure("serotinous_release", &run_serotinous_release, CALLS);
+    measure("enhanced_n_uptake", &run_enhanced_n_uptake, CALLS);
+    measure("colonization_rate", &run_colonization_rate, CALLS);
+    measure("soil_concentration", &run_soil_concentration, CALLS);
+    measure("growth_inhibition", &run_growth_inhibition, CALLS);
+    measure("disease_mortality", &run_disease_mortality, CALLS);
+    measure("windthrow_mortality", &run_windthrow_mortality, CALLS);
+    measure("maintenance_respiration", &run_maintenance_respiration, CALLS);
+    measure("growth_respiration", &run_growth_respiration, CALLS);
+    measure("net_primary_productivity_carbon", &run_net_primary_productivity_carbon, CALLS);
+    measure("lai_from_biomass", &run_lai_from_biomass, CALLS);
+    measure("seasonal_lai_multiplier", &run_seasonal_lai_multiplier, CALLS);
+    measure("effective_lai", &run_effective_lai, CALLS);
+    measure("penman_monteith_et", &run_penman_monteith_et, CALLS);
+    measure("reference_et", &run_reference_et, CALLS);
+    measure("surface_resistance", &run_surface_resistance, CALLS);
+    measure("co2_factor_c3", &run_co2_factor_c3, CALLS);
+    measure("partitioned_maintenance_respiration", &run_partitioned_maintenance_respiration, CALLS);
+    measure("light_compensation_point", &run_light_compensation_point, CALLS);
+    measure("pft_from_type", &run_pft_from_type, CALLS);
+    measure("shannon_diversity_4sp", &run_shannon_diversity_4sp, CALLS);
+    measure("shannon_diversity_20sp", &run_shannon_diversity_20sp, CALLS);
+    measure("accumulated_gdd_365", &run_accumulated_gdd_365, CALLS);
+    measure("daily_water_balance", &run_daily_water_balance, CALLS);
+    measure("daily_nitrogen_balance", &run_daily_nitrogen_balance, CALLS);
+    measure("daily_som_turnover", &run_daily_som_turnover, CALLS);
+    measure("som_turnover_365_days", &run_som_turnover_365_days, YEARS);
+    measure("water_balance_365_days", &run_water_balance_365_days, YEARS);
+    measure("nitrogen_balance_365_days", &run_nitrogen_balance_365_days, YEARS);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

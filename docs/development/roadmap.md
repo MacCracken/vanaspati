@@ -35,7 +35,6 @@ Vanaspati does NOT own:
 
 ### Post-v1.0
 
-- [ ] **Farquhar (FvCB) photosynthesis** — Rubisco/RuBP/TPU-limited biochemical model (feature-gated alongside simplified light response)
 - [ ] Multi-layer soil hydrology (2–3 layers)
 - [ ] Phosphorus cycle
 - [ ] Snow accumulation/melt
@@ -45,44 +44,51 @@ Vanaspati does NOT own:
 - [ ] Management operations (tillage, irrigation, harvest, thinning)
 - [ ] Spatial grid / landscape processes
 
-### Audit follow-ups (from the 1.0.1 P(-1) review)
+### Better models than the documented simplifications
 
-Found in review, not fixed in 1.0.1 because they need an API change, a
-recalibration decision, or a source check:
+The port keeps 1.0.1's simplified models as they are ([ADR 003](../adr/003-accuracy-wins.md)). These are better, with
+both values where a source gives one. Each is a change of behaviour, for a release of its own.
 
-- [ ] **SOM rate constants** — `som_turnover_rate` applies field residence
-  times (2 / 50 / 1000 yr) as the 25 °C optimum rate, so temperate turnover
-  is ~3× slower than Parton et al. (1987) report (slow 50 yr is also above
-  their 20–40 yr). Recalibrate against CENTURY's maximum rates and its
-  abiotic multipliers.
-- [ ] **`SomFluxes` recycled flows** — report slow → active and passive →
-  active (needs new fields: a struct change, so 1.1).
-- [ ] **`SeedProfile::terminal_velocity` unused** — `dispersal_distance`
-  estimates v_t from mass (maple 2.0 m/s vs the preset's 0.9). Add a
-  profile-based wind distance (new API, 1.1).
-- [ ] **Soil hydraulic table** — `SoilWater::new` cites Saxton & Rawls
-  (2006) but differs from their texture-class table for several classes
-  (e.g. loam wilting point 0.12 vs ~0.14). Check against the paper and
-  align, with K_sat (Rawls et al. 1982).
-- [ ] **C3 CO₂ response** — `co2_factor` (K = 300 ppm) gives +13% at
-  550 ppm; FACE light-saturated photosynthesis is ~+30% (Ainsworth & Long
-  2005). Revisit K or move to Farquhar.
-- [ ] **Tall-canopy ET** — `penman_monteith_et` uses the grass-reference
-  aerodynamic resistance (208/u₂); forests need r_a from canopy height and
-  roughness.
-- [ ] **`windthrow_mortality` step** — risk jumps from 0 to 0.125 at half
-  the critical speed; consider a continuous threshold.
-- [ ] **`event_to_growth_stage`** — maps `LeafOut` to `Seedling` and
-  `BudBreak` to `Germination`, which reads oddly for mature perennials.
-- [ ] **Soil evaporation layer** — evaporation now stops at wilting point;
-  a surface layer (FAO-56 total/readily evaporable water) would let the top
-  10 cm air-dry.
-- [ ] **hisab feature gating (upstream)** — hisab 1.4.0's `transforms`
-  feature fails to compile without `num`; report upstream, then drop `num`.
+| Now | Better |
+|---|---|
+| **Soil carbon**: `som_turnover_rate` 0.5, 0.02 and 0.001 a year for the active, slow and passive pools, at 25 °C | CENTURY's greatest rates, 7.3, 0.2 and 0.0066 a year, with its own factors for temperature and moisture (Parton et al. 1987, not read; from later descriptions) |
+| **Soil carbon**: the active pool respires 0.60 of what decays, whatever the soil | 0.85 − 0.68 × (silt + clay), and 0.004 of it straight to the passive pool (the same) |
+| **`SomFluxes`** leaves out what the slow and passive pools give back to the active one | two more fields |
+| **Litter** decays at one rate for each type: 1.5, 0.8, 0.1 and 3 a year | rates from the lignin to nitrogen ratio |
+| **Mineralization**: 2% of organic nitrogen a year | rates by soil and management; extension services give 1 to 3% |
+| **Leaching** from one well-mixed layer | two or three layers, or Burns (1975) |
+| **C3 and CO₂**: `co2_factor` at 550 ppm is 1.132 | about 1.3: +34% for C3 and +11% for C4 light-saturated uptake at 475 to 600 ppm in the open (Ainsworth & Long 2005). The Farquhar model gives it from biochemistry |
+| **Photosynthesis**: one saturating light curve | Farquhar, von Caemmerer & Berry (1980), beside the light curve |
+| **Tall canopies**: `penman_monteith_et` has the grass's aerodynamic resistance, 208 / u | resistance from the canopy's height and roughness |
+| **`surface_resistance`** takes 0.0224 m³ of gas a mole, its volume at 0 °C | 0.0241 at 20 °C, for 7% less resistance: volume from the air's temperature and pressure |
+| **`windthrow_mortality`** jumps from 0 to 0.125 at half the critical speed | a continuous threshold |
+| **Wind dispersal** takes the falling speed from the seed's mass: 2.0 m/s for a maple's | `SeedProfile`'s own `terminal_velocity`, 0.9 m/s, which nothing uses yet |
+| **Self-thinning**: Yoda's −3/2 | −4/3, from metabolic scaling (Enquist et al. 1998) |
+| **Boundary layer**: still, laminar air | 1.4 times as much in the gusts of open air (Campbell & Norman 1998) |
+| **Maintenance respiration**: Q10 of 2 | 1.5 in newer versions of CLM |
+| **Seasons** start on days 80, 172, 265 and 356 | the date by the year's own equinoxes and solstices |
+| **Soil evaporation** stops at the wilting point | a surface layer that dries further (FAO-56's readily evaporable water) |
+| **`event_to_growth_stage`** calls leaf-out a seedling and bud break a germination | stages for plants that live for years |
+
+### Sources still to be read
+
+- [ ] Rawls et al. (1982), for `saturated_conductivity`: clay is 14.4 or 21.6 mm/day.
+- [ ] Campbell & Norman (1998), ch. 7, for the length in `boundary_layer_conductance`.
+- [ ] Parton et al. (1987), for the rates above.
+- [ ] Sinclair & Ludlow (1986) in full, for the threshold of `water_stress_factor`.
+
+The open choices are in [the conflict register](conflicts.md), section 3.
 
 ---
 
 ## Completed
+
+### Unreleased — the port to Cyrius
+
+- Every feature of 1.0.1 in Cyrius 6.7.24, f64 throughout, each number less than 1 ulp from the exact value of its model
+  and the same on x86_64, aarch64 and Windows ([ADR 001](../adr/001-cyrius-port.md), [ADR 002](../adr/002-one-error-limit.md))
+- Constants brought to their sources: soil texture (Saxton & Rawls 2006), saturated conductivity (Rawls et al. 1982),
+  FAO-56 Eq. 6, the 45 °F of chilling hours
 
 ### V0.1.0 — Foundation
 

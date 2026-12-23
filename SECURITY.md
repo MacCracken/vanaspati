@@ -9,12 +9,12 @@
 
 ## Scope
 
-Vanaspati is a computation library with no network access, no file I/O, and no unsafe code. The primary security concerns are:
+Vanaspati is a computation library with no network access and no file I/O. Cyrius does not check memory accesses, so the suites also run with bounds checks and the fuzzer with poisoned memory. The primary security concerns are:
 
 - **Denial of service** via malicious inputs causing excessive computation or memory use
-- **Supply chain** — dependency vulnerabilities (monitored via `cargo audit` and `cargo deny`)
+- **Supply chain** — the standard library alone, vendored in `lib/` and locked by digest in `cyrius.lock`
 - **Numerical safety** — NaN/infinity propagation from edge-case inputs
-- **Panics** reachable from public APIs or deserialized inputs (for example an `EcosystemMap` with huge dimensions), and silently wrong results
+- **Reads or writes out of bounds** reachable from public functions or from JSON (for example an ecosystem map with huge dimensions), and silently wrong results
 
 ## Reporting a Vulnerability
 

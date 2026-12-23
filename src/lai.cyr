@@ -1,0 +1,136 @@
+# lai.cyr — the leaf area index, the leaf over a square metre of ground (m2/m2), through the year and under stress.
+#
+# spec: lai.rs
+
+# When a plant has leaves.
+enum VanaspatiLeafHabit {
+    # Bare in winter.
+    VANASPATI_LEAF_HABIT_DECIDUOUS = 0;
+    # In leaf all year.
+    VANASPATI_LEAF_HABIT_EVERGREEN = 1;
+    # Bare in the dry season.
+    VANASPATI_LEAF_HABIT_DROUGHT_DECIDUOUS = 2;
+}
+
+# The variant's name, as Rust's `{:?}` and serde write it; "" for a value that is none.
+#must_use
+#pure
+fn vanaspati_leaf_habit_name(k): cstring {
+    match k {
+        VANASPATI_LEAF_HABIT_DECIDUOUS => { return "Deciduous"; }
+        VANASPATI_LEAF_HABIT_EVERGREEN => { return "Evergreen"; }
+        VANASPATI_LEAF_HABIT_DROUGHT_DECIDUOUS => { return "DroughtDeciduous"; }
+        _ => { return ""; }
+    }
+    return "";
+}
+
+# Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+fn vanaspati_leaf_habit_to_json(k, out: *VanaspatiBuf): i64 {
+    return _vanaspati_json_write_variant(k, &vanaspati_leaf_habit_name, 3, out);
+}
+
+# Reads the `n` bytes at `p` as a variant into the word at `out`.
+fn vanaspati_leaf_habit_from_json(out, p, n, err: *VanaspatiError): i64 {
+    return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_leaf_habit_name, 3);
+}
+
+# The index of `leaf_biomass_kg` (kg dry) of leaves of `sla_m2_per_kg` (m2/kg: 20 to 30 for a broadleaf, 5 to 10 for a
+# conifer, 25 to 35 for a grass) over `ground_area_m2` (m2). 0 when any of them is 0 or below.
+#must_use
+fn vanaspati_lai_from_biomass(leaf_biomass_kg: f64, sla_m2_per_kg: f64, ground_area_m2: f64): f64 {
+    if (leaf_biomass_kg <= 0.0 || sla_m2_per_kg <= 0.0 || ground_area_m2 <= 0.0) { return 0.0; }
+    var leaves = _vanaspati_n(leaf_biomass_kg) * _vanaspati_n(sla_m2_per_kg);
+    var lai: f64 = _vanaspati_f(leaves / _vanaspati_n(ground_area_m2));
+    _vanaspati_trace("lai: lai_from_biomass", "leaf_biomass_kg sla_m2_per_kg ground_area_m2 lai", leaf_biomass_kg,
+      sla_m2_per_kg, ground_area_m2, lai);
+    return lai;
+}
+
+# The part of its leaves a plant has on day `day_of_year` (held to 1 to 365) at a latitude (degrees, negative in the
+# south), 0 to 1:
+# - deciduous, half a sine wave from day 100 to day 300 in the north, and from day 280 to day 115 of the next year in
+#   the south, and 0 outside it;
+# - evergreen, 0.85 + 0.15 cos(2 pi (day - 172) / 365), and 0.85 less it in the south, so between 0.7 and 1;
+# - drought-deciduous, 1: the water decides, by vanaspati_drought_leaf_retention.
+#must_use
+fn vanaspati_seasonal_lai_multiplier(habit, day_of_year, latitude_deg: f64): f64 {
+    var day = _vanaspati_day(day_of_year);
+    var part = _vanaspati_nan();
+    match habit {
+        VANASPATI_LEAF_HABIT_DECIDUOUS => {
+            var gone = day - 100;
+            var season = 200;
+            if ((latitude_deg >= 0.0) == false) {
+                gone = day - 280;
+                if (gone < 0) { gone = gone + 365; }
+            }
+            part = _vanaspati_zero();
+            if (gone >= 0 && gone <= season) { part = _vanaspati_sin_turn(gone, 2 * season); }
+        }
+        VANASPATI_LEAF_HABIT_EVERGREEN => {
+            var swing = _vanaspati_i(15) * _vanaspati_cos_turn(day - 172, 365);
+            if (latitude_deg < 0.0) { swing = _vanaspati_neg(swing); }
+            part = (_vanaspati_i(85) + swing) / _vanaspati_i(100);
+        }
+        VANASPATI_LEAF_HABIT_DROUGHT_DECIDUOUS => { part = _vanaspati_i(1); }
+        _ => { return F64_NAN; }
+    }
+    var mult: f64 = _vanaspati_f(part);
+    _vanaspati_trace_of("lai: seasonal_lai_multiplier", "habit", vanaspati_leaf_habit_name(habit),
+      "day_of_year latitude_deg mult", f64_from(day_of_year), latitude_deg, mult);
+    return mult;
+}
+
+# The leaves a plant keeps in a drought, 0 to 1: RWC^p, with p 2 for a drought-deciduous plant, 1 for a deciduous one
+# and 0.5 for an evergreen. `relative_water_content`, the plant-available water that is left, is held to 0 to 1.
+#must_use
+fn vanaspati_drought_leaf_retention(relative_water_content: f64, habit): f64 {
+    var kept = _vanaspati_unit(_vanaspati_n(relative_water_content));
+    match habit {
+        VANASPATI_LEAF_HABIT_DECIDUOUS => {}
+        VANASPATI_LEAF_HABIT_EVERGREEN => { kept = _vanaspati_sqrt(kept); }
+        VANASPATI_LEAF_HABIT_DROUGHT_DECIDUOUS => { kept = kept * kept; }
+        _ => { return F64_NAN; }
+    }
+    var retention: f64 = _vanaspati_f(kept);
+    _vanaspati_trace_of("lai: drought_leaf_retention", "habit", vanaspati_leaf_habit_name(habit),
+      "relative_water_content retention", relative_water_content, retention);
+    return retention;
+}
+
+# The leaves a frost kills, 0 to 1: ((threshold - T) / 10)^2, at most 1, and 0 at the threshold and above it. The day's
+# lowest temperature and the threshold in degrees C.
+#must_use
+fn vanaspati_frost_leaf_loss(temp_celsius: f64, frost_threshold_celsius: f64): f64 {
+    if (temp_celsius >= frost_threshold_celsius) { return 0.0; }
+    var below = _vanaspati_n(frost_threshold_celsius) - _vanaspati_n(temp_celsius);
+    var damage = _vanaspati_min(below / _vanaspati_i(10), _vanaspati_i(1));
+    var killed: f64 = _vanaspati_f(damage * damage);
+    _vanaspati_trace("lai: frost_leaf_loss", "temp_celsius frost_threshold_celsius killed", temp_celsius,
+      frost_threshold_celsius, killed);
+    return killed;
+}
+
+# The most leaf a canopy carries (m2/m2): 10 for a conifer, 8 for another tropical plant and 7 for the rest.
+#must_use
+fn vanaspati_max_lai(is_conifer: bool, is_tropical: bool): f64 {
+    if (is_conifer) { return 10.0; }
+    if (is_tropical) { return 8.0; }
+    return 7.0;
+}
+
+# The index that is left of `lai_biomass` (m2/m2) by season, drought and frost, each held to 0 to 1:
+# LAI x seasonal x retention x (1 - loss), between 0 and `lai_max` (m2/m2).
+#must_use
+fn vanaspati_effective_lai(lai_biomass: f64, lai_max: f64, seasonal: f64, drought_retention: f64,
+  frost_loss_fraction: f64): f64 {
+    var kept = _vanaspati_unit(_vanaspati_n(seasonal)) * _vanaspati_unit(_vanaspati_n(drought_retention));
+    kept = kept * (_vanaspati_i(1) - _vanaspati_unit(_vanaspati_n(frost_loss_fraction)));
+    var lai = _vanaspati_clamp(_vanaspati_n(lai_biomass) * kept, _vanaspati_zero(), _vanaspati_some(lai_max));
+    var effective: f64 = _vanaspati_f(lai);
+    _vanaspati_trace("lai: effective_lai",
+      "lai_biomass lai_max seasonal drought_retention frost_loss_fraction effective", lai_biomass, lai_max, seasonal,
+      drought_retention, frost_loss_fraction, effective);
+    return effective;
+}

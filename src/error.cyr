@@ -1,0 +1,106 @@
+# error.cyr — vanaspati's errors: a code for the program, and the text 1.0.1's `VanaspatiError` carries.
+#
+# spec: error.rs
+#
+# A fallible function returns a code, VANASPATI_ERR_NONE when it succeeded, and may take an `err: *VanaspatiError`,
+# which may be 0, for the text. Codes 1 to 3 are 1.0.1's variants in order; the rest are the port's own. They are
+# append-only and never renumbered. No formula fails: each says what it gives for an input outside its model.
+
+enum VanaspatiErrorCode {
+    VANASPATI_ERR_NONE = 0;
+    # An invalid parameter was provided.
+    VANASPATI_ERR_INVALID_PARAMETER = 1;
+    # A growth model failed.
+    VANASPATI_ERR_GROWTH = 2;
+    # A computation failed.
+    VANASPATI_ERR_COMPUTATION = 3;
+    # An allocation was refused, where Rust aborts the process.
+    VANASPATI_ERR_OUT_OF_MEMORY = 4;
+    # A JSON document was malformed or did not fit the type.
+    VANASPATI_ERR_DESERIALIZE = 5;
+}
+
+# An error: its code and its message's bytes. Call vanaspati_error_init on a new record before anything else (a struct
+# local starts with whatever the stack held), and vanaspati_error_drop when done with it.
+struct VanaspatiError { code; msg: VanaspatiBuf; }
+
+# Makes `err` no error, its text to come from the Allocator `owner` (0: the freelist). It frees nothing.
+fn vanaspati_error_init(err: *VanaspatiError, owner): i64 {
+    var m: *VanaspatiBuf = _vanaspati_error_msg(err);
+    err.code = VANASPATI_ERR_NONE;
+    return vanaspati_buf_init(m, owner);
+}
+
+# Frees the message and makes `err` no error.
+fn vanaspati_error_drop(err: *VanaspatiError): i64 {
+    var m: *VanaspatiBuf = _vanaspati_error_msg(err);
+    err.code = VANASPATI_ERR_NONE;
+    return vanaspati_buf_drop(m);
+}
+
+# The message's buffer inside `err`.
+#must_use
+fn _vanaspati_error_msg(err: *VanaspatiError): *VanaspatiBuf {
+    var p = err;
+    return p + offsetof(VanaspatiError, msg);
+}
+
+# Makes `err` the error `code` with the `n` bytes at `p` as its message, as `VanaspatiError::GrowthError(text)` does in
+# Rust. Returns `code`, so a function can end `return vanaspati_error_set(err, …);`. `err` may be 0. A message that
+# cannot be allocated is left empty: the code, which is what a program acts on, stands.
+fn vanaspati_error_set(err: *VanaspatiError, code, p, n): i64 {
+    if (err == 0) { return code; }
+    var m: *VanaspatiBuf = _vanaspati_error_msg(err);
+    err.code = code;
+    m.len = 0;
+    if (_vanaspati_buf_append(m, p, n, 1) != VANASPATI_ERR_NONE) { m.len = 0; }
+    return code;
+}
+
+# The name of a code: Rust's variant name for 1 to 3, then the port's own.
+#must_use
+#pure
+fn vanaspati_error_name(code): cstring {
+    match code {
+        VANASPATI_ERR_NONE => { return "None"; }
+        VANASPATI_ERR_INVALID_PARAMETER => { return "InvalidParameter"; }
+        VANASPATI_ERR_GROWTH => { return "GrowthError"; }
+        VANASPATI_ERR_COMPUTATION => { return "ComputationError"; }
+        VANASPATI_ERR_OUT_OF_MEMORY => { return "OutOfMemory"; }
+        VANASPATI_ERR_DESERIALIZE => { return "Deserialize"; }
+        _ => { return "Unknown"; }
+    }
+    return "Unknown";
+}
+
+# What a code's Display text says before its message.
+#must_use
+#pure
+fn _vanaspati_error_kind(code): cstring {
+    match code {
+        VANASPATI_ERR_NONE => { return "no error"; }
+        VANASPATI_ERR_INVALID_PARAMETER => { return "invalid parameter"; }
+        VANASPATI_ERR_GROWTH => { return "growth error"; }
+        VANASPATI_ERR_COMPUTATION => { return "computation error"; }
+        VANASPATI_ERR_OUT_OF_MEMORY => { return "out of memory"; }
+        VANASPATI_ERR_DESERIALIZE => { return "deserialize error"; }
+        _ => { return "unknown error"; }
+    }
+    return "unknown error";
+}
+
+# Appends the error's text to `out`, as Rust's `{}` writes it: "growth error: " and the message. The port's own codes
+# leave out the colon when there is no message. Returns VANASPATI_ERR_OUT_OF_MEMORY, with `out` as it was, if the text
+# does not fit.
+#must_use
+fn vanaspati_error_display(err: *VanaspatiError, out: *VanaspatiBuf): i64 {
+    var m: *VanaspatiBuf = _vanaspati_error_msg(err);
+    var before = out.len;
+    var e = _vanaspati_buf_cstr(out, _vanaspati_error_kind(err.code));
+    var colon = m.len > 0;
+    if (err.code >= VANASPATI_ERR_INVALID_PARAMETER && err.code <= VANASPATI_ERR_COMPUTATION) { colon = true; }
+    if (e == VANASPATI_ERR_NONE && colon) { e = _vanaspati_buf_cstr(out, ": "); }
+    if (e == VANASPATI_ERR_NONE) { e = _vanaspati_buf_append(out, m.ptr, m.len, 1); }
+    if (e != VANASPATI_ERR_NONE) { out.len = before; }
+    return e;
+}

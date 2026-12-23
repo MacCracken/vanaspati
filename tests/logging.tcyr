@@ -1,0 +1,118 @@
+# logging.tcyr — VANASPATI_LOG's levels and the events. It compiles the events in, whatever the command line says.
+
+#ifndef VANASPATI_LOGGING
+#define VANASPATI_LOGGING
+#endif
+
+include "src/vanaspati.cyr"
+include "tests/checks.cyr"
+
+# What sakshi passed on since the last forget(): how many events, and the last one's level and text.
+var seen = 0;
+var seen_level = 0;
+var seen_len = 0;
+var seen_text: i64[64];
+
+# sakshi's hook: keeps the event.
+fn on_event(ts, level, category, msg, n, fields): i64 {
+    seen = seen + 1;
+    seen_level = level;
+    if (n > 500) { n = 500; }
+    seen_len = n;
+    memcpy(&seen_text, msg, n);
+    return 0;
+}
+
+# Forgets what was seen, and sets the level for what comes.
+fn forget(level): i64 {
+    seen = 0;
+    seen_level = -1;
+    seen_len = 0;
+    return sakshi_set_level(level);
+}
+
+# One event was seen, at `level`, and its text is `want`.
+fn saw(level, want: cstring): i64 {
+    assert_eq(seen, 1, want);
+    assert_eq(seen_level, level, want);
+    assert(seen_len == strlen(want) && memeq(&seen_text, want, seen_len) == 1, want);
+    return 0;
+}
+
+# VANASPATI_LOG's value `text` asks for `level`, or is refused when that is -1.
+fn asks(text: cstring, level): i64 {
+    assert_eq(_vanaspati_log_list(text, strlen(text)), level, text);
+    return 0;
+}
+
+# tracing-subscriber's EnvFilter: a level alone is everyone's, `vanaspati=` ours, and the last of each wins.
+fn test_levels(): i64 {
+    asks("trace", SK_TRACE);
+    asks("DEBUG", SK_DEBUG);
+    asks("info", SK_INFO);
+    asks("Warn", SK_WARN);
+    asks("error", SK_ERROR);
+    asks("off", 0);
+    asks("5", SK_TRACE);
+    asks("0", 0);
+    asks("6", -1);
+    asks("", 0);
+    asks("vanaspati", SK_TRACE);
+    asks("vanaspati=debug", SK_DEBUG);
+    asks("info,vanaspati=trace", SK_TRACE);
+    asks("vanaspati=error,trace", SK_ERROR);
+    asks("warn,info", SK_INFO);
+    asks("vanaspati=loud", -1);
+    asks("loud", -1);
+    asks("vanaspati::growth=trace", -1);
+    asks("hisab=trace", -1);
+    return 0;
+}
+
+fn test_init(): i64 {
+    var text = getenv("VANASPATI_LOG");
+    var want = SK_WARN;
+    if (text != 0 && _vanaspati_log_list(text, strlen(text)) >= 0) { want = _vanaspati_log_list(text, strlen(text)); }
+    assert_eq(vanaspati_log_init(), want, "warn, or what VANASPATI_LOG asks for");
+    assert_eq(sakshi_get_level(), want, "sakshi's level is set");
+    sakshi_set_level(SK_ERROR);
+    assert_eq(vanaspati_log_init(), want, "a second call says the same");
+    assert_eq(sakshi_get_level(), SK_ERROR, "and changes nothing");
+    return 0;
+}
+
+# An event names the module and the function, an enum's variant, and the numbers as Rust writes them.
+fn test_events(): i64 {
+    forget(SK_TRACE);
+    var x: f64 = vanaspati_net_primary_productivity(800.0, 300.5);
+    saw(SK_TRACE, "vanaspati: ecosystem: net_primary_productivity gross_productivity=800 respiration=300.5 npp=499.5");
+    forget(SK_TRACE);
+    x = vanaspati_daily_input(50.0, VANASPATI_ALLELOPATHIC_POTENCY_STRONG);
+    saw(SK_TRACE, "vanaspati: allelopathy: daily_input potency=Strong biomass_kg=50 input=0.75");
+    forget(SK_WARN);
+    x = vanaspati_competition_growth(100.0, 0.5, 0.0, 0.0, 0.0);
+    saw(SK_WARN, "vanaspati: ecosystem: competition_growth called with a carrying capacity that is not positive"
+      + " carrying_capacity=0");
+    # Below its level an event is not made, and a guard that answers at once makes none.
+    forget(SK_WARN);
+    x = vanaspati_net_primary_productivity(800.0, 300.5);
+    assert_eq(seen, 0, "a trace event at warn");
+    forget(SK_TRACE);
+    x = vanaspati_photosynthesis_rate(20.0, 0.05, 0.0);
+    assert_eq(seen, 0, "a guard's answer");
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    test_group("logging");
+    assert_eq(sakshi_set_emit_hook(&on_event), 0, "the suite's own hook");
+    test_levels();
+    test_init();
+    test_events();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

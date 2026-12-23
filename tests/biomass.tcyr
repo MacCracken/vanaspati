@@ -1,0 +1,141 @@
+# biomass.tcyr — the scenarios of 1.0.1's biomass tests.
+
+include "src/vanaspati.cyr"
+include "tests/checks.cyr"
+
+fn test_allocate_balanced_sums_to_input(): i64 {
+    var pool_: VanaspatiBiomassPool = vanaspati_allocate(1000.0, VANASPATI_ALLOCATION_STRATEGY_BALANCED);
+    var total: f64 = vanaspati_biomass_pool_total_kg(&pool_);
+    near(total, 1.0, 0.001, "allocate balanced sums to input: 1000g should yield 1.0kg total");
+    return 0;
+}
+
+fn test_allocate_stressed_root_dominant(): i64 {
+    var pool_: VanaspatiBiomassPool = vanaspati_allocate(1000.0, VANASPATI_ALLOCATION_STRATEGY_STRESSED_ROOT);
+    less(pool_.leaf_kg, pool_.root_kg, "allocate stressed root dominant");
+    less(pool_.stem_kg, pool_.root_kg, "allocate stressed root dominant");
+    less(pool_.reproductive_kg, pool_.root_kg, "allocate stressed root dominant");
+    return 0;
+}
+
+fn test_allocate_reproductive_dominant(): i64 {
+    var pool_: VanaspatiBiomassPool = vanaspati_allocate(1000.0, VANASPATI_ALLOCATION_STRATEGY_REPRODUCTIVE);
+    less(pool_.leaf_kg, pool_.reproductive_kg, "allocate reproductive dominant");
+    less(pool_.stem_kg, pool_.reproductive_kg, "allocate reproductive dominant");
+    less(pool_.root_kg, pool_.reproductive_kg, "allocate reproductive dominant");
+    return 0;
+}
+
+fn test_allocate_zero_carbon(): i64 {
+    var pool_: VanaspatiBiomassPool = vanaspati_allocate(0.0, VANASPATI_ALLOCATION_STRATEGY_BALANCED);
+    same(vanaspati_biomass_pool_total_kg(&pool_), 0.0, "allocate zero carbon");
+    return 0;
+}
+
+fn test_allocate_negative_carbon(): i64 {
+    var pool_: VanaspatiBiomassPool = vanaspati_allocate(-100.0, VANASPATI_ALLOCATION_STRATEGY_BALANCED);
+    same(vanaspati_biomass_pool_total_kg(&pool_), 0.0, "allocate negative carbon");
+    return 0;
+}
+
+fn test_height_to_diameter_increases(): i64 {
+    var short: f64 = vanaspati_height_to_diameter(5.0, 0.0048);
+    var tall: f64 = vanaspati_height_to_diameter(25.0, 0.0048);
+    less(short, tall, "height to diameter increases");
+    return 0;
+}
+
+fn test_height_to_diameter_zero(): i64 {
+    same(vanaspati_height_to_diameter(0.0, 0.04), 0.0, "height to diameter zero");
+    return 0;
+}
+
+fn test_height_to_diameter_negative(): i64 {
+    same(vanaspati_height_to_diameter(-5.0, 0.04), 0.0, "height to diameter negative");
+    return 0;
+}
+
+fn test_height_to_leaf_area_increases(): i64 {
+    var short: f64 = vanaspati_height_to_leaf_area(5.0, 0.04);
+    var tall: f64 = vanaspati_height_to_leaf_area(25.0, 0.04);
+    less(short, tall, "height to leaf area increases");
+    return 0;
+}
+
+fn test_oak_larger_diameter_than_bamboo(): i64 {
+    var oak: f64 = vanaspati_height_to_diameter(20.0, 0.0048);
+    var bamboo: f64 = vanaspati_height_to_diameter(20.0, 0.0013);
+    less(bamboo, oak, "oak larger diameter than bamboo");
+    return 0;
+}
+
+fn test_total_kg_sums_correctly(): i64 {
+    var made1: VanaspatiBiomassPool;
+    made1.leaf_kg = 1.0;
+    made1.stem_kg = 2.0;
+    made1.root_kg = 3.0;
+    made1.reproductive_kg = 4.0;
+    same(vanaspati_biomass_pool_total_kg(&made1), 10.0, "total kg sums correctly");
+    return 0;
+}
+
+fn test_oak_preset_stem_heaviest(): i64 {
+    var oak: VanaspatiBiomassPool = vanaspati_biomass_pool_oak();
+    less(oak.leaf_kg, oak.stem_kg, "oak preset stem heaviest");
+    less(oak.root_kg, oak.stem_kg, "oak preset stem heaviest");
+    less(oak.reproductive_kg, oak.stem_kg, "oak preset stem heaviest");
+    return 0;
+}
+
+fn test_grass_lighter_than_oak(): i64 {
+    var t1: VanaspatiBiomassPool = vanaspati_biomass_pool_grass();
+    var t2: VanaspatiBiomassPool = vanaspati_biomass_pool_oak();
+    less(vanaspati_biomass_pool_total_kg(&t1), vanaspati_biomass_pool_total_kg(&t2), "grass lighter than oak");
+    return 0;
+}
+
+# H goes as D^(2/3), so that twice the height is 2^(3/2) times the diameter.
+fn test_height_to_diameter_elastic_similarity(): i64 {
+    var d10: f64 = vanaspati_height_to_diameter(10.0, 0.0048);
+    var d20: f64 = vanaspati_height_to_diameter(20.0, 0.0048);
+    near(d20 / d10, 2.8284271247461903, 0.00000000000001, "elastic similarity: twice the height");
+    near(vanaspati_height_to_diameter(25.0, 0.0048), 0.6, 0.000000000000001, "elastic similarity: an oak of 25 m");
+    return 0;
+}
+
+# Leaf area goes as D^2, so that its ratio to that is the same at every height.
+fn test_leaf_area_follows_pipe_model(): i64 {
+    var d2: f64 = vanaspati_height_to_diameter(2.0, 0.0048);
+    var d25: f64 = vanaspati_height_to_diameter(25.0, 0.0048);
+    var a2: f64 = vanaspati_height_to_leaf_area(2.0, 0.04);
+    var a25: f64 = vanaspati_height_to_leaf_area(25.0, 0.04);
+    near(a2 / (d2 * d2) / (a25 / (d25 * d25)), 1.0, 0.00000000000001, "pipe model: the same ratio");
+    near(a25, 625.0, 0.000000000001, "pipe model: a broadleaf of 25 m");
+    same(vanaspati_height_to_leaf_area(1.0, 0.04), 0.04, "pipe model: of 1 m");
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    test_group("biomass");
+    test_allocate_balanced_sums_to_input();
+    test_allocate_stressed_root_dominant();
+    test_allocate_reproductive_dominant();
+    test_allocate_zero_carbon();
+    test_allocate_negative_carbon();
+    test_height_to_diameter_increases();
+    test_height_to_diameter_zero();
+    test_height_to_diameter_negative();
+    test_height_to_leaf_area_increases();
+    test_oak_larger_diameter_than_bamboo();
+    test_total_kg_sums_correctly();
+    test_oak_preset_stem_heaviest();
+    test_grass_lighter_than_oak();
+    test_height_to_diameter_elastic_similarity();
+    test_leaf_area_follows_pipe_model();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

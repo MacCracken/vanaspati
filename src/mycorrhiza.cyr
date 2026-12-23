@@ -1,0 +1,149 @@
+# mycorrhiza.cyr — the fungi on roots: the nutrients they bring and the carbon they cost.
+#
+# spec: mycorrhiza.rs
+
+# A kind of mycorrhiza.
+enum VanaspatiMycorrhizalType {
+    # A sheath about the root's tip: oak, pine, birch, beech.
+    VANASPATI_MYCORRHIZAL_TYPE_ECTOMYCORRHIZAL = 0;
+    # Inside the root's cells: most plants, grasses, herbs and tropical trees.
+    VANASPATI_MYCORRHIZAL_TYPE_ARBUSCULAR = 1;
+    # Of heaths and sour soils: heather, blueberry, rhododendron.
+    VANASPATI_MYCORRHIZAL_TYPE_ERICOID = 2;
+}
+
+# The variant's name, as Rust's `{:?}` and serde write it; "" for a value that is none.
+#must_use
+#pure
+fn vanaspati_mycorrhizal_type_name(k): cstring {
+    match k {
+        VANASPATI_MYCORRHIZAL_TYPE_ECTOMYCORRHIZAL => { return "Ectomycorrhizal"; }
+        VANASPATI_MYCORRHIZAL_TYPE_ARBUSCULAR => { return "Arbuscular"; }
+        VANASPATI_MYCORRHIZAL_TYPE_ERICOID => { return "Ericoid"; }
+        _ => { return ""; }
+    }
+    return "";
+}
+
+# Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+fn vanaspati_mycorrhizal_type_to_json(k, out: *VanaspatiBuf): i64 {
+    return _vanaspati_json_write_variant(k, &vanaspati_mycorrhizal_type_name, 3, out);
+}
+
+# Reads the `n` bytes at `p` as a variant into the word at `out`.
+fn vanaspati_mycorrhizal_type_from_json(out, p, n, err: *VanaspatiError): i64 {
+    return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_mycorrhizal_type_name, 3);
+}
+
+# What a mycorrhiza multiplies the uptake of nitrogen and of phosphorus by: 1.6 and 1.5, 1.3 and 1.8, 1.8 and 1.4 by
+# kind, within the 20 to 80% that 1.0.1 takes from Hoeksema et al. 2010.
+# `var nitrogen, phosphorus = vanaspati_nutrient_enhancement(k);`.
+#must_use
+fn vanaspati_nutrient_enhancement(myc_type): (f64, f64) {
+    match myc_type {
+        VANASPATI_MYCORRHIZAL_TYPE_ECTOMYCORRHIZAL => { return (1.6, 1.5); }
+        VANASPATI_MYCORRHIZAL_TYPE_ARBUSCULAR => { return (1.3, 1.8); }
+        VANASPATI_MYCORRHIZAL_TYPE_ERICOID => { return (1.8, 1.4); }
+        _ => { return (F64_NAN, F64_NAN); }
+    }
+    return (F64_NAN, F64_NAN);
+}
+
+# What a full mycorrhiza adds to the uptake of nitrogen, in tenths of it.
+#must_use
+#pure
+fn _vanaspati_fungal_gain(k): i64 {
+    match k {
+        VANASPATI_MYCORRHIZAL_TYPE_ECTOMYCORRHIZAL => { return 6; }
+        VANASPATI_MYCORRHIZAL_TYPE_ARBUSCULAR => { return 3; }
+        VANASPATI_MYCORRHIZAL_TYPE_ERICOID => { return 8; }
+        _ => { return -1; }
+    }
+    return -1;
+}
+
+# What a mycorrhiza costs, in hundredths of net productivity.
+#must_use
+#pure
+fn _vanaspati_fungal_cost(k): i64 {
+    match k {
+        VANASPATI_MYCORRHIZAL_TYPE_ECTOMYCORRHIZAL => { return 20; }
+        VANASPATI_MYCORRHIZAL_TYPE_ARBUSCULAR => { return 15; }
+        VANASPATI_MYCORRHIZAL_TYPE_ERICOID => { return 12; }
+        _ => { return -1; }
+    }
+    return -1;
+}
+
+# The part of its net productivity a plant pays its fungi: 0.20, 0.15 and 0.12.
+#must_use
+fn vanaspati_carbon_cost_fraction(myc_type): f64 {
+    return _vanaspati_entry(_vanaspati_fungal_cost(myc_type), 100);
+}
+
+# The most of a root system a mycorrhiza takes up, in tenths.
+#must_use
+#pure
+fn _vanaspati_fungal_most(k): i64 {
+    match k {
+        VANASPATI_MYCORRHIZAL_TYPE_ECTOMYCORRHIZAL => { return 7; }
+        VANASPATI_MYCORRHIZAL_TYPE_ARBUSCULAR => { return 8; }
+        VANASPATI_MYCORRHIZAL_TYPE_ERICOID => { return 6; }
+        _ => { return -1; }
+    }
+    return -1;
+}
+
+# The part of the root's length colonised, 0 to 1: 0.7, 0.8 or 0.6 at most, times (1 - `soil_p_saturation`), since a
+# plant with phosphorus enough has less use for fungi. The saturation, phosphorus over what is wanted, is held to 0 to
+# 1.
+#must_use
+fn vanaspati_colonization_rate(myc_type, soil_p_saturation: f64): f64 {
+    var wanting = _vanaspati_i(1) - _vanaspati_unit(_vanaspati_n(soil_p_saturation));
+    var most = _vanaspati_fungal_most(myc_type);
+    if (most < 0) { return F64_NAN; }
+    var col: f64 = _vanaspati_f(_vanaspati_times(wanting, most, 10));
+    _vanaspati_trace_of("mycorrhiza: colonization_rate", "myc_type", vanaspati_mycorrhizal_type_name(myc_type),
+      "soil_p_saturation col", soil_p_saturation, col);
+    return col;
+}
+
+# The nitrogen a plant takes with its fungi's help, in `base_uptake`'s own unit (kg N/m2/day): the base times
+# (1 + (multiple - 1) colonised), the multiple from vanaspati_nutrient_enhancement and `colonization` held to 0 to 1. 0
+# when the base is 0 or below.
+#must_use
+fn vanaspati_enhanced_n_uptake(base_uptake: f64, myc_type, colonization: f64): f64 {
+    if (base_uptake <= 0.0) { return 0.0; }
+    var gain = _vanaspati_fungal_gain(myc_type);
+    if (gain < 0) { return F64_NAN; }
+    var tenths = _vanaspati_i(10) + _vanaspati_unit(_vanaspati_n(colonization)) * _vanaspati_i(gain);
+    var effective: f64 = _vanaspati_f(_vanaspati_n(base_uptake) * tenths / _vanaspati_i(10));
+    _vanaspati_trace_of("mycorrhiza: enhanced_n_uptake", "myc_type", vanaspati_mycorrhizal_type_name(myc_type),
+      "base_uptake colonization effective", base_uptake, colonization, effective);
+    return effective;
+}
+
+# What a mycorrhiza gains a plant over what it costs, worth it above 1: (multiple - 1) x colonised x how short of
+# nitrogen the plant is, over vanaspati_carbon_cost_fraction. The two fractions are held to 0 to 1.
+#must_use
+fn vanaspati_net_benefit_ratio(myc_type, colonization: f64, nutrient_limitation: f64): f64 {
+    var need = _vanaspati_unit(_vanaspati_n(colonization)) * _vanaspati_unit(_vanaspati_n(nutrient_limitation));
+    var gain = _vanaspati_fungal_gain(myc_type);
+    if (gain < 0) { return F64_NAN; }
+    var ratio: f64 = _vanaspati_f(_vanaspati_times(need, 10 * gain, _vanaspati_fungal_cost(myc_type)));
+    _vanaspati_trace_of("mycorrhiza: net_benefit_ratio", "myc_type", vanaspati_mycorrhizal_type_name(myc_type),
+      "colonization nutrient_limitation ratio", colonization, nutrient_limitation, ratio);
+    return ratio;
+}
+
+# How far from the root its fungi reach (m): 3, 1.5 and 0.5.
+#must_use
+fn vanaspati_hyphal_reach_m(myc_type): f64 {
+    match myc_type {
+        VANASPATI_MYCORRHIZAL_TYPE_ECTOMYCORRHIZAL => { return 3.0; }
+        VANASPATI_MYCORRHIZAL_TYPE_ARBUSCULAR => { return 1.5; }
+        VANASPATI_MYCORRHIZAL_TYPE_ERICOID => { return 0.5; }
+        _ => { return F64_NAN; }
+    }
+    return F64_NAN;
+}

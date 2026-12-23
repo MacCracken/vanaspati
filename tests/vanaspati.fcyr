@@ -1,0 +1,290 @@
+# vanaspati.fcyr — every function of numbers on random words, and every reader of JSON on damaged text, under
+# `cyrius fuzz --poison=ab --bounds`.
+#
+# Whatever the arguments, a function ends, gives the same answer when it is asked again after the stack has been written
+# over, and answers with one NaN and no -0.0 (a number that came in and was left alone may be either). JSON with a byte
+# changed, cut or put in is read or refused: refused, it leaves the record as it was; read, it is written again and
+# reads as the same numbers.
+
+include "src/vanaspati.cyr"
+include "tests/golden_calls.cyr"
+
+const ROUNDS = 250;               # of every function, with new arguments
+const DAMAGES = 1500;             # of every type's text
+const WORDS = 32;                 # a call's arguments or answers; an array of up to 24 fits
+
+var state = 0x2545F4914F6CDD1D;
+var bad = 0;
+var calls = 0;
+var numbers = 0;
+var read_back = 0;
+var refused = 0;
+
+# The next 64 pseudo-random bits (xorshift64*).
+fn roll(): i64 {
+    state = state ^ (state >> 12);
+    state = state ^ (state << 25);
+    state = state ^ (state >> 27);
+    return state * 0x2545F4914F6CDD1D;
+}
+
+# A random number in 0 .. n - 1.
+fn below(n): i64 {
+    return (roll() >> 1) % n;
+}
+
+fn want(ok, what: cstring, more: cstring): i64 {
+    if (ok == 1) { return 0; }
+    bad = bad + 1;
+    if (bad <= 20) {
+        print(what, strlen(what));
+        print(": ", 2);
+        println(more);
+    }
+    return 0;
+}
+
+# An argument: a small whole number, an f64 of an everyday size, one that is special, or 64 random bits.
+fn word(): i64 {
+    var kind = below(8);
+    if (kind == 0) { return below(12) - 2; }
+    if (kind == 1) { return roll(); }
+    if (kind == 2) {
+        match below(8) {
+            0 => { return 0; }
+            1 => { return 0x8000000000000000; }          # -0.0
+            2 => { return 0x7FF0000000000000; }          # infinities
+            3 => { return 0xFFF0000000000000; }
+            4 => { return 0x7FF8000000000001; }          # a NaN that is not the one vanaspati gives
+            5 => { return 1; }                           # the least f64
+            6 => { return 0x7FEFFFFFFFFFFFFF; }          # the greatest
+            _ => { return 0x3FF0000000000000; }          # 1.0
+        }
+    }
+    # 2^-11 to 2^12, one in four of them negative.
+    var bits = (roll() >> 12) | ((1012 + below(23)) << 52);
+    if (below(4) == 0) { bits = bits | 0x8000000000000000; }
+    return bits;
+}
+
+# Writes over a stretch of the stack, so that a local nothing set would differ between two calls.
+fn scribble(with): i64 {
+    var a: i64[512];
+    var i = 0;
+    while (i < 512) {
+        a[i] = with;
+        i = i + 1;
+    }
+    return a[with & 511];
+}
+
+# Whether the word x, an answer, is a NaN other than vanaspati's or -0.0. Small negative whole numbers have the bits of
+# a NaN: enums answer -1.
+fn odd(x): i64 {
+    if (x == 0x8000000000000000) { return 1; }
+    if (x < 0 && x > -16) { return 0; }
+    if ((x & 0x7FF0000000000000) != 0x7FF0000000000000) { return 0; }
+    if ((x & 0xFFFFFFFFFFFFF) == 0) { return 0; }
+    return x != 0x7FF8000000000000;
+}
+
+fn numbers_of(id): i64 {
+    var name = golden_name(id);
+    var array = streq(name, "accumulated_gdd") | streq(name, "accumulated_chill") | streq(name, "shannon_diversity");
+    var kept: i64[WORDS];
+    var w: i64[WORDS];
+    var first: i64[WORDS];
+    var second: i64[WORDS];
+    var i = 0;
+    while (i < WORDS) {
+        kept[i] = word();
+        first[i] = 0;
+        second[i] = 0;
+        i = i + 1;
+    }
+    if (array == 1) { kept[0] = below(24); }
+    memcpy(&w, &kept, 8 * WORDS);
+    scribble(0x5555555555555555);
+    var n = golden_call(id, &w, &first);
+    memcpy(&w, &kept, 8 * WORDS);
+    scribble(-1);
+    var again = golden_call(id, &w, &second);
+    want(n > 0 && n <= WORDS && n == again, "how many answers", name);
+    calls = calls + 2;
+    var k = 0;
+    while (k < n) {
+        want(first[k] == second[k], "another answer the second time", name);
+        if (odd(first[k]) == 1) {
+            var came = 0;
+            i = 0;
+            while (i < WORDS) {
+                if (kept[i] == first[k]) { came = 1; }
+                i = i + 1;
+            }
+            want(came, "an odd zero or NaN", name);
+        }
+        numbers = numbers + 1;
+        k = k + 1;
+    }
+    return 0;
+}
+
+# Copies `text` to `out` with one byte changed, left out or put in, or cut short; returns its length.
+fn damage(out, text: cstring): i64 {
+    var n = strlen(text);
+    var at = below(n);
+    var kind = below(4);
+    memcpy(out, text, n);
+    if (kind == 0) {
+        store8(out + at, below(256));
+        return n;
+    }
+    if (kind == 1) { return at; }
+    if (kind == 2) {
+        memcpy(out + at, text + at + 1, n - at - 1);
+        return n - 1;
+    }
+    memcpy(out + at + 1, text + at, n - at);
+    store8(out + at, load8("0123456789-+.eE,:{}[]\"nN" + below(23)));
+    return n + 1;
+}
+
+# The type whose reader and writer these are, of `n` words: DAMAGES damaged copies of `text`.
+fn record(to, from, what: cstring, n, text: cstring): i64 {
+    var copy: i64[128];
+    var round = 0;
+    while (round < DAMAGES) {
+        var w: i64[WORDS];
+        var again: i64[WORDS];
+        var i = 0;
+        while (i < WORDS) {
+            w[i] = 7;
+            again[i] = 7;
+            i = i + 1;
+        }
+        var err: VanaspatiError;
+        vanaspati_error_init(&err, 0);
+        var len = damage(&copy, text);
+        if (fncall4(from, &w, &copy, len, &err) == VANASPATI_ERR_NONE) {
+            read_back = read_back + 1;
+            var out: VanaspatiBuf;
+            vanaspati_buf_init(&out, 0);
+            if (fncall2(to, &w, &out) == VANASPATI_ERR_NONE) {
+                want(fncall4(from, &again, out.ptr, out.len, 0) == VANASPATI_ERR_NONE, "not read back", what);
+                i = 0;
+                while (i < n) {
+                    want(w[i] == again[i], "read back as another number", what);
+                    i = i + 1;
+                }
+            } else {
+                want(0, "read but not written", what);
+            }
+            vanaspati_buf_drop(&out);
+        } else {
+            refused = refused + 1;
+            i = 0;
+            while (i < WORDS) {
+                want(w[i] == 7, "refused, and half read", what);
+                i = i + 1;
+            }
+        }
+        want(w[n] == 7, "written past its end", what);
+        vanaspati_error_drop(&err);
+        round = round + 1;
+    }
+    return 0;
+}
+
+# The three types that own memory: read or refused, then dropped.
+fn owners(): i64 {
+    var copy: i64[128];
+    var growth = "{\"height\":1.5,\"max_height\":25.0,\"stage\":\"Seedling\","
+        + "\"diameter\":0.1,\"leaf_area\":2.0,\"maturity\":0.06}";
+    var root = "{\"root_type\":\"Taproot\",\"max_depth\":1.5,\"spread_radius\":2.0,"
+        + "\"water_uptake_rate\":0.5,\"stabilization\":0.25}";
+    var map = "{\"density\":[1.0,2.0],\"dimensions\":[2,1],\"cell_size\":10.0,"
+        + "\"species\":[\"oak\",\"ash\"],\"max_density\":2.0}";
+    var round = 0;
+    while (round < DAMAGES) {
+        var g: VanaspatiGrowthVisualization;
+        var r: VanaspatiRootVisualization;
+        var m: VanaspatiEcosystemMap;
+        vanaspati_growth_visualization_init(&g, 0);
+        vanaspati_root_visualization_init(&r, 0);
+        vanaspati_ecosystem_map_init(&m, 0);
+        var len = damage(&copy, growth);
+        if (vanaspati_growth_visualization_from_json(&g, &copy, len, 0) == 0) { read_back = read_back + 1; }
+        len = damage(&copy, root);
+        if (vanaspati_root_visualization_from_json(&r, &copy, len, 0) == 0) { read_back = read_back + 1; }
+        len = damage(&copy, map);
+        if (vanaspati_ecosystem_map_from_json(&m, &copy, len, 0) == 0) { read_back = read_back + 1; }
+        vanaspati_growth_visualization_drop(&g);
+        vanaspati_root_visualization_drop(&r);
+        vanaspati_ecosystem_map_drop(&m);
+        round = round + 1;
+    }
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    var id = 0;
+    while (id < golden_count()) {
+        var round = 0;
+        while (round < ROUNDS) {
+            numbers_of(id);
+            round = round + 1;
+        }
+        id = id + 1;
+    }
+    record(&vanaspati_biomass_pool_to_json, &vanaspati_biomass_pool_from_json, "biomass_pool", 4,
+      "{\"leaf_kg\":0.1,\"stem_kg\":25.0,\"root_kg\":1e+300,\"reproductive_kg\":-3.25}");
+    record(&vanaspati_growth_model_to_json, &vanaspati_growth_model_from_json, "growth_model", 3,
+      "{\"max_height\":0.1,\"growth_rate\":25.0,\"initial_height\":1e+300}");
+    record(&vanaspati_nitrogen_fluxes_to_json, &vanaspati_nitrogen_fluxes_from_json, "nitrogen_fluxes", 3,
+      "{\"mineralization\":0.1,\"plant_uptake\":25.0,\"leaching\":1e+300}");
+    record(&vanaspati_pft_params_to_json, &vanaspati_pft_params_from_json, "pft_params", 22,
+      "{\"pft_type\":\"TemperateBroadleafDeciduous\",\"pathway\":\"CAM\",\"pmax\":0.1,"
+      + "\"quantum_yield\":25.0,\"temp_optimum\":1e+300,\"max_height\":-3.25,\"growth_rate\":0.0,"
+      + "\"successional_stage\":\"Climax\",\"leaf_habit\":\"DroughtDeciduous\",\"sla\":1234567.875,"
+      + "\"lai_max\":5e-324,\"leaf_n\":0.3333333333333333,\"alloc_leaf\":4.0,\"alloc_stem\":1e+16,"
+      + "\"alloc_root\":1.2345678901234568e+17,\"root_depth\":0.00001,\"lifespan_years\":7.5,"
+      + "\"leaf_turnover\":8.25,\"root_turnover\":9.125,\"wood_n\":10.0,\"frost_threshold\":11.5,"
+      + "\"critical_n\":12.75}");
+    record(&vanaspati_root_system_to_json, &vanaspati_root_system_from_json, "root_system", 4,
+      "{\"root_type\":\"Fibrous\",\"max_depth_m\":0.1,\"spread_radius_m\":25.0,"
+      + "\"water_uptake_rate\":1e+300}");
+    record(&vanaspati_seed_profile_to_json, &vanaspati_seed_profile_from_json, "seed_profile", 3,
+      "{\"method\":\"Animal\",\"mass_g\":0.1,\"terminal_velocity\":25.0}");
+    record(&vanaspati_soil_carbon_to_json, &vanaspati_soil_carbon_from_json, "soil_carbon", 3,
+      "{\"active\":0.1,\"slow\":25.0,\"passive\":1e+300}");
+    record(&vanaspati_soil_nitrogen_to_json, &vanaspati_soil_nitrogen_from_json, "soil_nitrogen", 2,
+      "{\"available_n\":0.1,\"organic_n\":25.0}");
+    record(&vanaspati_soil_water_to_json, &vanaspati_soil_water_from_json, "soil_water", 6,
+      "{\"soil_type\":\"SandyLoam\",\"depth_m\":0.1,\"water_content_mm\":25.0,"
+      + "\"saturation_mm\":1e+300,\"field_capacity_mm\":-3.25,\"wilting_point_mm\":0.0}");
+    record(&vanaspati_som_fluxes_to_json, &vanaspati_som_fluxes_from_json, "som_fluxes", 4,
+      "{\"heterotrophic_respiration\":0.1,\"active_to_slow\":25.0,\"slow_to_passive\":1e+300,"
+      + "\"litter_to_active\":-3.25}");
+    record(&vanaspati_water_fluxes_to_json, &vanaspati_water_fluxes_from_json, "water_fluxes", 6,
+      "{\"rainfall_mm\":0.1,\"infiltration_mm\":25.0,\"runoff_mm\":1e+300,\"drainage_mm\":-3.25,"
+      + "\"transpiration_mm\":0.0,\"evaporation_mm\":1234567.875}");
+    owners();
+    print("fuzz: ", 6);
+    print_num(calls);
+    print(" calls, ", 8);
+    print_num(numbers);
+    print(" answers, ", 10);
+    print_num(read_back);
+    print(" damaged texts read, ", 21);
+    print_num(refused);
+    print(" refused, ", 10);
+    print_num(bad);
+    println(" problems");
+    want(read_back > 0 && refused > 0, "no damaged text was read, or none refused", "json");
+    if (bad > 0) { return 1; }
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

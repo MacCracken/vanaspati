@@ -1,1822 +1,205 @@
-test placeholder ... bench:           0 ns/iter (+/- 0)
-
-test growth_oak_height_at_day ... bench:           4 ns/iter (+/- 0)
-
-test growth_bamboo_height_at_day ... bench:           4 ns/iter (+/- 0)
-
-test growth_oak_daily_growth ... bench:           2 ns/iter (+/- 0)
-
-test photosynthesis_rate ... bench:           5 ns/iter (+/- 0)
-
-test temperature_factor ... bench:           4 ns/iter (+/- 0)
-
-test season_from_day ... bench:           2 ns/iter (+/- 0)
-
-test season_growth_modifier ... bench:           0 ns/iter (+/- 0)
-
-test season_daylight_hours ... bench:           0 ns/iter (+/- 0)
-
-test root_stabilization_factor ... bench:           2 ns/iter (+/- 0)
-
-test pollination_probability_insect ... bench:           2 ns/iter (+/- 0)
-
-test pollination_probability_self ... bench:           1 ns/iter (+/- 0)
-
-test competition_growth ... bench:           3 ns/iter (+/- 0)
-
-test shannon_diversity_4sp ... bench:          14 ns/iter (+/- 0)
-
-test shannon_diversity_20sp ... bench:          64 ns/iter (+/- 0)
-
-test net_primary_productivity ... bench:           1 ns/iter (+/- 0)
-
-test growth_oak_height_at_day ... bench:           4 ns/iter (+/- 0)
-
-test growth_bamboo_height_at_day ... bench:           4 ns/iter (+/- 0)
-
-test growth_oak_daily_growth ... bench:           1 ns/iter (+/- 0)
-
-test photosynthesis_rate ... bench:           5 ns/iter (+/- 0)
-
-test temperature_factor ... bench:           5 ns/iter (+/- 0)
-
-test season_from_day ... bench:           2 ns/iter (+/- 0)
-
-test season_growth_modifier ... bench:           0 ns/iter (+/- 0)
-
-test season_daylight_hours ... bench:           0 ns/iter (+/- 0)
-
-test root_stabilization_factor ... bench:           1 ns/iter (+/- 0)
-
-test pollination_probability_insect ... bench:           3 ns/iter (+/- 0)
-
-test pollination_probability_self ... bench:           1 ns/iter (+/- 0)
-
-test competition_growth ... bench:           3 ns/iter (+/- 0)
-
-test shannon_diversity_4sp ... bench:          15 ns/iter (+/- 0)
-
-test shannon_diversity_20sp ... bench:          64 ns/iter (+/- 1)
-
-test net_primary_productivity ... bench:           1 ns/iter (+/- 0)
-
-test growth_oak_height_at_day ... bench:           5 ns/iter (+/- 1)
-
-test growth_bamboo_height_at_day ... bench:           5 ns/iter (+/- 1)
-
-test growth_oak_daily_growth ... bench:           2 ns/iter (+/- 0)
-
-test photosynthesis_rate ... bench:           5 ns/iter (+/- 1)
-
-test temperature_factor ... bench:           4 ns/iter (+/- 0)
-
-test temperature_factor_c4 ... bench:           4 ns/iter (+/- 1)
-
-test temperature_factor_cam ... bench:           7 ns/iter (+/- 0)
-
-test pathway_params ... bench:           8 ns/iter (+/- 0)
-
-test season_from_day ... bench:           3 ns/iter (+/- 0)
-
-test season_growth_modifier ... bench:           0 ns/iter (+/- 0)
-
-test season_daylight_hours ... bench:           0 ns/iter (+/- 0)
-
-test daylight_hours_at_45n ... bench:          35 ns/iter (+/- 3)
-
-test daylight_hours_at_equator ... bench:          26 ns/iter (+/- 4)
-
-test growth_modifier_at_45n ... bench:          59 ns/iter (+/- 11)
-
-test from_day_latitude_south ... bench:           3 ns/iter (+/- 0)
-
-test root_stabilization_factor ... bench:           1 ns/iter (+/- 0)
-
-test pollination_probability_insect ... bench:           4 ns/iter (+/- 0)
-
-test pollination_probability_self ... bench:           2 ns/iter (+/- 0)
-
-test dispersal_distance_wind ... bench:          10 ns/iter (+/- 0)
-
-test dispersal_distance_gravity ... bench:           3 ns/iter (+/- 0)
-
-test dispersal_probability_wind ... bench:           5 ns/iter (+/- 0)
-
-test dispersal_probability_animal ... bench:           5 ns/iter (+/- 0)
-
-test allocate_balanced ... bench:           3 ns/iter (+/- 0)
-
-test allocate_stressed_root ... bench:           3 ns/iter (+/- 0)
-
-test height_to_diameter ... bench:           7 ns/iter (+/- 0)
-
-test height_to_leaf_area ... bench:           7 ns/iter (+/- 0)
-
-test age_mortality_rate ... bench:           3 ns/iter (+/- 0)
-
-test self_thinning_mortality ... bench:           9 ns/iter (+/- 0)
-
-test frost_mortality ... bench:           5 ns/iter (+/- 0)
-
-test drought_mortality ... bench:           2 ns/iter (+/- 0)
-
-test competition_growth ... bench:           3 ns/iter (+/- 0)
-
-test shannon_diversity_4sp ... bench:          15 ns/iter (+/- 0)
-
-test shannon_diversity_20sp ... bench:          65 ns/iter (+/- 0)
-
-test net_primary_productivity ... bench:           2 ns/iter (+/- 0)
-
-test growth_oak_height_at_day ... bench:           5 ns/iter (+/- 1)
-
-test growth_bamboo_height_at_day ... bench:           5 ns/iter (+/- 1)
-
-test growth_oak_daily_growth ... bench:           2 ns/iter (+/- 0)
-
-test growth_stage ... bench:           3 ns/iter (+/- 0)
-
-test photosynthesis_rate ... bench:           5 ns/iter (+/- 0)
-
-test temperature_factor ... bench:           5 ns/iter (+/- 0)
-
-test temperature_factor_c4 ... bench:           4 ns/iter (+/- 0)
-
-test temperature_factor_cam ... bench:           4 ns/iter (+/- 0)
-
-test pathway_params ... bench:           8 ns/iter (+/- 0)
-
-test season_from_day ... bench:           2 ns/iter (+/- 0)
-
-test season_growth_modifier ... bench:           0 ns/iter (+/- 0)
-
-test season_daylight_hours ... bench:           0 ns/iter (+/- 0)
-
-test daylight_hours_at_45n ... bench:          36 ns/iter (+/- 8)
-
-test daylight_hours_at_equator ... bench:          26 ns/iter (+/- 5)
-
-test growth_modifier_at_45n ... bench:          35 ns/iter (+/- 1)
-
-test from_day_latitude_south ... bench:           3 ns/iter (+/- 0)
-
-test root_stabilization_factor ... bench:           1 ns/iter (+/- 0)
-
-test pollination_probability_insect ... bench:           2 ns/iter (+/- 0)
-
-test pollination_probability_self ... bench:           2 ns/iter (+/- 0)
-
-test dispersal_distance_wind ... bench:          10 ns/iter (+/- 0)
-
-test dispersal_distance_gravity ... bench:           2 ns/iter (+/- 0)
-
-test dispersal_probability_wind ... bench:           4 ns/iter (+/- 0)
-
-test dispersal_probability_animal ... bench:           4 ns/iter (+/- 0)
-
-test allocate_balanced ... bench:           3 ns/iter (+/- 0)
-
-test allocate_stressed_root ... bench:           3 ns/iter (+/- 0)
-
-test height_to_diameter ... bench:           7 ns/iter (+/- 0)
-
-test height_to_leaf_area ... bench:           7 ns/iter (+/- 0)
-
-test age_mortality_rate ... bench:           2 ns/iter (+/- 0)
-
-test self_thinning_mortality ... bench:           9 ns/iter (+/- 0)
-
-test frost_mortality ... bench:           4 ns/iter (+/- 0)
-
-test drought_mortality ... bench:           2 ns/iter (+/- 0)
-
-test competition_growth ... bench:           4 ns/iter (+/- 0)
-
-test shannon_diversity_4sp ... bench:          16 ns/iter (+/- 0)
-
-test shannon_diversity_20sp ... bench:          66 ns/iter (+/- 1)
-
-test net_primary_productivity ... bench:           3 ns/iter (+/- 0)
-
-test growth_oak_height_at_day ... bench:           5 ns/iter (+/- 1)
-
-test growth_bamboo_height_at_day ... bench:           5 ns/iter (+/- 1)
-
-test growth_oak_daily_growth ... bench:           2 ns/iter (+/- 0)
-
-test growth_stage ... bench:           3 ns/iter (+/- 0)
-
-test photosynthesis_rate ... bench:           5 ns/iter (+/- 0)
-
-test temperature_factor ... bench:           4 ns/iter (+/- 0)
-
-test temperature_factor_c4 ... bench:           4 ns/iter (+/- 0)
-
-test temperature_factor_cam ... bench:           4 ns/iter (+/- 0)
-
-test pathway_params ... bench:           6 ns/iter (+/- 0)
-
-test season_from_day ... bench:           2 ns/iter (+/- 0)
-
-test season_growth_modifier ... bench:           0 ns/iter (+/- 0)
-
-test season_daylight_hours ... bench:           0 ns/iter (+/- 0)
-
-test daylight_hours_at_45n ... bench:          33 ns/iter (+/- 0)
-
-test daylight_hours_at_equator ... bench:          24 ns/iter (+/- 0)
-
-test growth_modifier_at_45n ... bench:          35 ns/iter (+/- 0)
-
-test from_day_latitude_south ... bench:           2 ns/iter (+/- 0)
-
-test root_stabilization_factor ... bench:           2 ns/iter (+/- 0)
-
-test pollination_probability_insect ... bench:           2 ns/iter (+/- 0)
-
-test pollination_probability_self ... bench:           1 ns/iter (+/- 0)
-
-test dispersal_distance_wind ... bench:          10 ns/iter (+/- 0)
-
-test dispersal_distance_gravity ... bench:           2 ns/iter (+/- 0)
-
-test dispersal_probability_wind ... bench:           4 ns/iter (+/- 0)
-
-test dispersal_probability_animal ... bench:           4 ns/iter (+/- 0)
-
-test allocate_balanced ... bench:           3 ns/iter (+/- 0)
-
-test allocate_stressed_root ... bench:           3 ns/iter (+/- 0)
-
-test height_to_diameter ... bench:           7 ns/iter (+/- 0)
-
-test height_to_leaf_area ... bench:           7 ns/iter (+/- 0)
-
-test age_mortality_rate ... bench:           2 ns/iter (+/- 0)
-
-test self_thinning_mortality ... bench:           9 ns/iter (+/- 0)
-
-test frost_mortality ... bench:           4 ns/iter (+/- 0)
-
-test drought_mortality ... bench:           2 ns/iter (+/- 0)
-
-test competition_growth ... bench:           3 ns/iter (+/- 0)
-
-test shannon_diversity_4sp ... bench:          15 ns/iter (+/- 0)
-
-test shannon_diversity_20sp ... bench:          64 ns/iter (+/- 0)
-
-test net_primary_productivity ... bench:           1 ns/iter (+/- 0)
-
-test bridge_solar_to_par ... bench:           1 ns/iter (+/- 0)
-
-test bridge_growing_conditions ... bench:          44 ns/iter (+/- 0)
-
-test bridge_soil_root_activity ... bench:           4 ns/iter (+/- 0)
-
-test bridge_frost_risk_mortality ... bench:           7 ns/iter (+/- 0)
-
-test bridge_canopy_habitat ... bench:           4 ns/iter (+/- 0)
-
-test bridge_wind_dispersal ... bench:          14 ns/iter (+/- 0)
-
-test growth_oak_height_at_day ... bench:           5 ns/iter (+/- 0)
-
-test growth_bamboo_height_at_day ... bench:           5 ns/iter (+/- 0)
-
-test growth_oak_daily_growth ... bench:           2 ns/iter (+/- 0)
-
-test growth_stage ... bench:           2 ns/iter (+/- 0)
-
-test photosynthesis_rate ... bench:           5 ns/iter (+/- 0)
-
-test temperature_factor ... bench:           4 ns/iter (+/- 0)
-
-test temperature_factor_c4 ... bench:           4 ns/iter (+/- 0)
-
-test temperature_factor_cam ... bench:           4 ns/iter (+/- 0)
-
-test pathway_params ... bench:           6 ns/iter (+/- 0)
-
-test canopy_light_at_depth ... bench:           4 ns/iter (+/- 0)
-
-test shaded_photosynthesis_rate ... bench:          12 ns/iter (+/- 0)
-
-test season_from_day ... bench:           1 ns/iter (+/- 0)
-
-test season_growth_modifier ... bench:           0 ns/iter (+/- 0)
-
-test season_daylight_hours ... bench:           0 ns/iter (+/- 0)
-
-test daylight_hours_at_45n ... bench:          33 ns/iter (+/- 0)
-
-test daylight_hours_at_equator ... bench:          24 ns/iter (+/- 0)
-
-test growth_modifier_at_45n ... bench:          35 ns/iter (+/- 0)
-
-test from_day_latitude_south ... bench:           2 ns/iter (+/- 0)
-
-test root_stabilization_factor ... bench:           2 ns/iter (+/- 0)
-
-test pollination_probability_insect ... bench:           2 ns/iter (+/- 0)
-
-test pollination_probability_self ... bench:           1 ns/iter (+/- 0)
-
-test dispersal_distance_wind ... bench:          10 ns/iter (+/- 0)
-
-test dispersal_distance_gravity ... bench:           2 ns/iter (+/- 0)
-
-test dispersal_probability_wind ... bench:           4 ns/iter (+/- 0)
-
-test dispersal_probability_animal ... bench:           4 ns/iter (+/- 0)
-
-test allocate_balanced ... bench:           3 ns/iter (+/- 0)
-
-test allocate_stressed_root ... bench:           3 ns/iter (+/- 0)
-
-test height_to_diameter ... bench:           7 ns/iter (+/- 0)
-
-test height_to_leaf_area ... bench:           7 ns/iter (+/- 0)
-
-test age_mortality_rate ... bench:           2 ns/iter (+/- 0)
-
-test self_thinning_mortality ... bench:           9 ns/iter (+/- 0)
-
-test frost_mortality ... bench:           6 ns/iter (+/- 0)
-
-test drought_mortality ... bench:           2 ns/iter (+/- 0)
-
-test competition_growth ... bench:           3 ns/iter (+/- 0)
-
-test shannon_diversity_4sp ... bench:          15 ns/iter (+/- 0)
-
-test shannon_diversity_20sp ... bench:          66 ns/iter (+/- 1)
-
-test net_primary_productivity ... bench:           1 ns/iter (+/- 0)
-
-test bridge_solar_to_par ... bench:           1 ns/iter (+/- 0)
-
-test bridge_growing_conditions ... bench:          44 ns/iter (+/- 0)
-
-test bridge_soil_root_activity ... bench:           4 ns/iter (+/- 0)
-
-test bridge_frost_risk_mortality ... bench:           7 ns/iter (+/- 0)
-
-test bridge_canopy_habitat ... bench:           5 ns/iter (+/- 0)
-
-test bridge_wind_dispersal ... bench:          13 ns/iter (+/- 0)
-
-test daily_decomposition_rate ... bench:          11 ns/iter (+/- 0)
-
-test remaining_mass ... bench:           4 ns/iter (+/- 0)
-
-test nitrogen_release ... bench:           1 ns/iter (+/- 0)
-
-test growing_degree_days ... bench:           1 ns/iter (+/- 0)
-
-test accumulated_gdd_365 ... bench:         267 ns/iter (+/- 2)
-
-test event_reached ... bench:           2 ns/iter (+/- 0)
-
-test phenological_progress ... bench:           3 ns/iter (+/- 0)
-
-test growth_oak_height_at_day ... bench:           5 ns/iter (+/- 1)
-
-test growth_bamboo_height_at_day ... bench:           5 ns/iter (+/- 0)
-
-test growth_oak_daily_growth ... bench:           1 ns/iter (+/- 0)
-
-test growth_stage ... bench:           3 ns/iter (+/- 0)
-
-test photosynthesis_rate ... bench:           6 ns/iter (+/- 1)
-
-test temperature_factor ... bench:           4 ns/iter (+/- 1)
-
-test temperature_factor_c4 ... bench:           4 ns/iter (+/- 0)
-
-test temperature_factor_cam ... bench:           4 ns/iter (+/- 0)
-
-test pathway_params ... bench:           7 ns/iter (+/- 0)
-
-test canopy_light_at_depth ... bench:           5 ns/iter (+/- 0)
-
-test shaded_photosynthesis_rate ... bench:          12 ns/iter (+/- 0)
-
-test season_from_day ... bench:           2 ns/iter (+/- 0)
-
-test season_growth_modifier ... bench:           0 ns/iter (+/- 0)
-
-test season_daylight_hours ... bench:           0 ns/iter (+/- 0)
-
-test daylight_hours_at_45n ... bench:          36 ns/iter (+/- 4)
-
-test daylight_hours_at_equator ... bench:          25 ns/iter (+/- 3)
-
-test growth_modifier_at_45n ... bench:          36 ns/iter (+/- 7)
-
-test from_day_latitude_south ... bench:           2 ns/iter (+/- 0)
-
-test root_stabilization_factor ... bench:           1 ns/iter (+/- 0)
-
-test pollination_probability_insect ... bench:           3 ns/iter (+/- 0)
-
-test pollination_probability_self ... bench:           2 ns/iter (+/- 0)
-
-test dispersal_distance_wind ... bench:          10 ns/iter (+/- 0)
-
-test dispersal_distance_gravity ... bench:           3 ns/iter (+/- 0)
-
-test dispersal_probability_wind ... bench:           5 ns/iter (+/- 0)
-
-test dispersal_probability_animal ... bench:           5 ns/iter (+/- 0)
-
-test allocate_balanced ... bench:           3 ns/iter (+/- 0)
-
-test allocate_stressed_root ... bench:           3 ns/iter (+/- 0)
-
-test height_to_diameter ... bench:           7 ns/iter (+/- 0)
-
-test height_to_leaf_area ... bench:           7 ns/iter (+/- 0)
-
-test age_mortality_rate ... bench:           3 ns/iter (+/- 0)
-
-test self_thinning_mortality ... bench:           9 ns/iter (+/- 0)
-
-test frost_mortality ... bench:           5 ns/iter (+/- 0)
-
-test drought_mortality ... bench:           2 ns/iter (+/- 0)
-
-test competition_growth ... bench:           3 ns/iter (+/- 0)
-
-test shannon_diversity_4sp ... bench:          14 ns/iter (+/- 0)
-
-test shannon_diversity_20sp ... bench:          64 ns/iter (+/- 0)
-
-test net_primary_productivity ... bench:           2 ns/iter (+/- 0)
-
-test bridge_solar_to_par ... bench:           1 ns/iter (+/- 0)
-
-test bridge_growing_conditions ... bench:          44 ns/iter (+/- 0)
-
-test bridge_soil_root_activity ... bench:           4 ns/iter (+/- 0)
-
-test bridge_frost_risk_mortality ... bench:           7 ns/iter (+/- 0)
-
-test bridge_canopy_habitat ... bench:           5 ns/iter (+/- 1)
-
-test bridge_wind_dispersal ... bench:          14 ns/iter (+/- 3)
-
-test daily_decomposition_rate ... bench:          12 ns/iter (+/- 3)
-
-test remaining_mass ... bench:           4 ns/iter (+/- 0)
-
-test nitrogen_release ... bench:           2 ns/iter (+/- 0)
-
-test growing_degree_days ... bench:           1 ns/iter (+/- 0)
-
-test accumulated_gdd_365 ... bench:         315 ns/iter (+/- 13)
-
-test event_reached ... bench:           4 ns/iter (+/- 0)
-
-test phenological_progress ... bench:           5 ns/iter (+/- 0)
-
-test ball_berry_conductance ... bench:           3 ns/iter (+/- 1)
-
-test transpiration_rate ... bench:           2 ns/iter (+/- 0)
-
-test vapor_pressure_deficit ... bench:           1 ns/iter (+/- 0)
-
-test total_leaf_conductance ... bench:           2 ns/iter (+/- 0)
-
-test soil_water_new_loam ... bench:           3 ns/iter (+/- 0)
-
-test saturated_conductivity ... bench:           3 ns/iter (+/- 0)
-
-test infiltration_rate ... bench:           9 ns/iter (+/- 0)
-
-test soil_evaporation ... bench:           5 ns/iter (+/- 0)
-
-test daily_water_balance ... bench:          31 ns/iter (+/- 0)
-
-test growth_oak_height_at_day ... bench:           5 ns/iter (+/- 0)
-
-test growth_bamboo_height_at_day ... bench:           9 ns/iter (+/- 0)
-
-test growth_oak_daily_growth ... bench:           3 ns/iter (+/- 0)
-
-test growth_stage ... bench:           3 ns/iter (+/- 0)
-
-test photosynthesis_rate ... bench:           9 ns/iter (+/- 1)
-
-test temperature_factor ... bench:           4 ns/iter (+/- 0)
-
-test temperature_factor_c4 ... bench:           4 ns/iter (+/- 0)
-
-test temperature_factor_cam ... bench:           5 ns/iter (+/- 1)
-
-test pathway_params ... bench:           7 ns/iter (+/- 0)
-
-test canopy_light_at_depth ... bench:           4 ns/iter (+/- 0)
-
-test shaded_photosynthesis_rate ... bench:          12 ns/iter (+/- 0)
-
-test season_from_day ... bench:           2 ns/iter (+/- 0)
-
-test season_growth_modifier ... bench:           0 ns/iter (+/- 0)
-
-test season_daylight_hours ... bench:           0 ns/iter (+/- 0)
-
-test daylight_hours_at_45n ... bench:          35 ns/iter (+/- 0)
-
-test daylight_hours_at_equator ... bench:          26 ns/iter (+/- 0)
-
-test growth_modifier_at_45n ... bench:          38 ns/iter (+/- 3)
-
-test from_day_latitude_south ... bench:           2 ns/iter (+/- 0)
-
-test root_stabilization_factor ... bench:           2 ns/iter (+/- 0)
-
-test pollination_probability_insect ... bench:           4 ns/iter (+/- 0)
-
-test pollination_probability_self ... bench:           2 ns/iter (+/- 0)
-
-test dispersal_distance_wind ... bench:          10 ns/iter (+/- 0)
-
-test dispersal_distance_gravity ... bench:           3 ns/iter (+/- 0)
-
-test dispersal_probability_wind ... bench:           7 ns/iter (+/- 1)
-
-test dispersal_probability_animal ... bench:           5 ns/iter (+/- 0)
-
-test allocate_balanced ... bench:           3 ns/iter (+/- 0)
-
-test allocate_stressed_root ... bench:           3 ns/iter (+/- 0)
-
-test height_to_diameter ... bench:           8 ns/iter (+/- 0)
-
-test height_to_leaf_area ... bench:           7 ns/iter (+/- 0)
-
-test age_mortality_rate ... bench:           3 ns/iter (+/- 0)
-
-test self_thinning_mortality ... bench:          16 ns/iter (+/- 3)
-
-test frost_mortality ... bench:           7 ns/iter (+/- 1)
-
-test drought_mortality ... bench:           2 ns/iter (+/- 0)
-
-test competition_growth ... bench:           4 ns/iter (+/- 2)
-
-test shannon_diversity_4sp ... bench:          17 ns/iter (+/- 4)
-
-test shannon_diversity_20sp ... bench:          73 ns/iter (+/- 2)
-
-test net_primary_productivity ... bench:           2 ns/iter (+/- 0)
-
-test bridge_solar_to_par ... bench:           1 ns/iter (+/- 0)
-
-test bridge_growing_conditions ... bench:          49 ns/iter (+/- 11)
-
-test bridge_soil_root_activity ... bench:           5 ns/iter (+/- 3)
-
-test bridge_frost_risk_mortality ... bench:           8 ns/iter (+/- 2)
-
-test bridge_canopy_habitat ... bench:           6 ns/iter (+/- 4)
-
-test bridge_wind_dispersal ... bench:          15 ns/iter (+/- 3)
-
-test daily_decomposition_rate ... bench:          12 ns/iter (+/- 2)
-
-test remaining_mass ... bench:           4 ns/iter (+/- 1)
-
-test nitrogen_release ... bench:           2 ns/iter (+/- 0)
-
-test growing_degree_days ... bench:           1 ns/iter (+/- 0)
-
-test accumulated_gdd_365 ... bench:         285 ns/iter (+/- 67)
-
-test event_reached ... bench:           2 ns/iter (+/- 1)
-
-test phenological_progress ... bench:           3 ns/iter (+/- 0)
-
-test ball_berry_conductance ... bench:           3 ns/iter (+/- 1)
-
-test transpiration_rate ... bench:           2 ns/iter (+/- 0)
-
-test vapor_pressure_deficit ... bench:           1 ns/iter (+/- 0)
-
-test total_leaf_conductance ... bench:           2 ns/iter (+/- 1)
-
-test soil_water_new_loam ... bench:           3 ns/iter (+/- 0)
-
-test saturated_conductivity ... bench:           1 ns/iter (+/- 0)
-
-test infiltration_rate ... bench:           6 ns/iter (+/- 2)
-
-test soil_evaporation ... bench:           3 ns/iter (+/- 1)
-
-test daily_water_balance ... bench:          21 ns/iter (+/- 0)
-
-test root_water_uptake_mm ... bench:           4 ns/iter (+/- 0)
-
-test water_stress_factor ... bench:           1 ns/iter (+/- 0)
-
-test water_stress_growth_factor ... bench:           1 ns/iter (+/- 0)
-
-test growth_oak_height_at_day ... bench:           5 ns/iter (+/- 1)
-
-test growth_bamboo_height_at_day ... bench:           5 ns/iter (+/- 0)
-
-test growth_oak_daily_growth ... bench:           1 ns/iter (+/- 0)
-
-test growth_stage ... bench:           3 ns/iter (+/- 0)
-
-test photosynthesis_rate ... bench:           6 ns/iter (+/- 0)
-
-test temperature_factor ... bench:           5 ns/iter (+/- 0)
-
-test temperature_factor_c4 ... bench:           4 ns/iter (+/- 0)
-
-test temperature_factor_cam ... bench:           4 ns/iter (+/- 0)
-
-test pathway_params ... bench:           7 ns/iter (+/- 0)
-
-test canopy_light_at_depth ... bench:           4 ns/iter (+/- 1)
-
-test shaded_photosynthesis_rate ... bench:          13 ns/iter (+/- 3)
-
-test season_from_day ... bench:           2 ns/iter (+/- 0)
-
-test season_growth_modifier ... bench:           0 ns/iter (+/- 0)
-
-test season_daylight_hours ... bench:           0 ns/iter (+/- 0)
-
-test daylight_hours_at_45n ... bench:          34 ns/iter (+/- 1)
-
-test daylight_hours_at_equator ... bench:          26 ns/iter (+/- 5)
-
-test growth_modifier_at_45n ... bench:          39 ns/iter (+/- 8)
-
-test from_day_latitude_south ... bench:           2 ns/iter (+/- 1)
-
-test root_stabilization_factor ... bench:           1 ns/iter (+/- 0)
-
-test pollination_probability_insect ... bench:           3 ns/iter (+/- 0)
-
-test pollination_probability_self ... bench:           2 ns/iter (+/- 0)
-
-test dispersal_distance_wind ... bench:          14 ns/iter (+/- 3)
-
-test dispersal_distance_gravity ... bench:           3 ns/iter (+/- 1)
-
-test dispersal_probability_wind ... bench:           5 ns/iter (+/- 1)
-
-test dispersal_probability_animal ... bench:           5 ns/iter (+/- 0)
-
-test allocate_balanced ... bench:           3 ns/iter (+/- 0)
-
-test allocate_stressed_root ... bench:           3 ns/iter (+/- 0)
-
-test height_to_diameter ... bench:           7 ns/iter (+/- 2)
-
-test height_to_leaf_area ... bench:           8 ns/iter (+/- 1)
-
-test age_mortality_rate ... bench:           3 ns/iter (+/- 0)
-
-test self_thinning_mortality ... bench:           9 ns/iter (+/- 0)
-
-test frost_mortality ... bench:           6 ns/iter (+/- 0)
-
-test drought_mortality ... bench:           2 ns/iter (+/- 0)
-
-test competition_growth ... bench:           3 ns/iter (+/- 0)
-
-test shannon_diversity_4sp ... bench:          15 ns/iter (+/- 0)
-
-test shannon_diversity_20sp ... bench:          66 ns/iter (+/- 1)
-
-test net_primary_productivity ... bench:           2 ns/iter (+/- 0)
-
-test bridge_solar_to_par ... bench:           1 ns/iter (+/- 0)
-
-test bridge_growing_conditions ... bench:          45 ns/iter (+/- 1)
-
-test bridge_soil_root_activity ... bench:           5 ns/iter (+/- 0)
-
-test bridge_frost_risk_mortality ... bench:           7 ns/iter (+/- 0)
-
-test bridge_canopy_habitat ... bench:           5 ns/iter (+/- 0)
-
-test bridge_wind_dispersal ... bench:          14 ns/iter (+/- 0)
-
-test daily_decomposition_rate ... bench:          12 ns/iter (+/- 0)
-
-test remaining_mass ... bench:           4 ns/iter (+/- 0)
-
-test nitrogen_release ... bench:           2 ns/iter (+/- 0)
-
-test growing_degree_days ... bench:           1 ns/iter (+/- 0)
-
-test accumulated_gdd_365 ... bench:         271 ns/iter (+/- 1)
-
-test event_reached ... bench:           2 ns/iter (+/- 0)
-
-test phenological_progress ... bench:           3 ns/iter (+/- 0)
-
-test ball_berry_conductance ... bench:           3 ns/iter (+/- 0)
-
-test transpiration_rate ... bench:           2 ns/iter (+/- 0)
-
-test vapor_pressure_deficit ... bench:           1 ns/iter (+/- 0)
-
-test total_leaf_conductance ... bench:           2 ns/iter (+/- 0)
-
-test soil_water_new_loam ... bench:           3 ns/iter (+/- 0)
-
-test saturated_conductivity ... bench:           2 ns/iter (+/- 0)
-
-test infiltration_rate ... bench:           6 ns/iter (+/- 0)
-
-test soil_evaporation ... bench:           3 ns/iter (+/- 0)
-
-test daily_water_balance ... bench:          22 ns/iter (+/- 1)
-
-test root_water_uptake_mm ... bench:           4 ns/iter (+/- 0)
-
-test water_stress_factor ... bench:           1 ns/iter (+/- 0)
-
-test water_stress_growth_factor ... bench:           1 ns/iter (+/- 0)
-
-test growth_oak_height_at_day ... bench:           5 ns/iter (+/- 0)
-
-test growth_bamboo_height_at_day ... bench:           5 ns/iter (+/- 0)
-
-test growth_oak_daily_growth ... bench:           1 ns/iter (+/- 0)
-
-test growth_stage ... bench:           3 ns/iter (+/- 0)
-
-test photosynthesis_rate ... bench:           6 ns/iter (+/- 0)
-
-test temperature_factor ... bench:           4 ns/iter (+/- 0)
-
-test temperature_factor_c4 ... bench:           4 ns/iter (+/- 0)
-
-test temperature_factor_cam ... bench:           4 ns/iter (+/- 0)
-
-test pathway_params ... bench:           6 ns/iter (+/- 0)
-
-test canopy_light_at_depth ... bench:           4 ns/iter (+/- 0)
-
-test shaded_photosynthesis_rate ... bench:          12 ns/iter (+/- 0)
-
-test season_from_day ... bench:           2 ns/iter (+/- 0)
-
-test season_growth_modifier ... bench:           0 ns/iter (+/- 0)
-
-test season_daylight_hours ... bench:           0 ns/iter (+/- 0)
-
-test daylight_hours_at_45n ... bench:          33 ns/iter (+/- 0)
-
-test daylight_hours_at_equator ... bench:          24 ns/iter (+/- 0)
-
-test growth_modifier_at_45n ... bench:          36 ns/iter (+/- 0)
-
-test from_day_latitude_south ... bench:           2 ns/iter (+/- 0)
-
-test root_stabilization_factor ... bench:           1 ns/iter (+/- 0)
-
-test pollination_probability_insect ... bench:           3 ns/iter (+/- 0)
-
-test pollination_probability_self ... bench:           2 ns/iter (+/- 0)
-
-test dispersal_distance_wind ... bench:          10 ns/iter (+/- 0)
-
-test dispersal_distance_gravity ... bench:           3 ns/iter (+/- 0)
-
-test dispersal_probability_wind ... bench:           4 ns/iter (+/- 0)
-
-test dispersal_probability_animal ... bench:           5 ns/iter (+/- 0)
-
-test allocate_balanced ... bench:           3 ns/iter (+/- 0)
-
-test allocate_stressed_root ... bench:           3 ns/iter (+/- 0)
-
-test height_to_diameter ... bench:           7 ns/iter (+/- 0)
-
-test height_to_leaf_area ... bench:          16 ns/iter (+/- 0)
-
-test age_mortality_rate ... bench:           3 ns/iter (+/- 1)
-
-test self_thinning_mortality ... bench:           9 ns/iter (+/- 0)
-
-test frost_mortality ... bench:           5 ns/iter (+/- 0)
-
-test drought_mortality ... bench:           2 ns/iter (+/- 0)
-
-test competition_growth ... bench:           4 ns/iter (+/- 1)
-
-test shannon_diversity_4sp ... bench:          16 ns/iter (+/- 0)
-
-test shannon_diversity_20sp ... bench:          67 ns/iter (+/- 0)
-
-test net_primary_productivity ... bench:           2 ns/iter (+/- 0)
-
-test bridge_solar_to_par ... bench:           1 ns/iter (+/- 0)
-
-test bridge_growing_conditions ... bench:          46 ns/iter (+/- 7)
-
-test bridge_soil_root_activity ... bench:           4 ns/iter (+/- 0)
-
-test bridge_frost_risk_mortality ... bench:           8 ns/iter (+/- 2)
-
-test bridge_canopy_habitat ... bench:           5 ns/iter (+/- 2)
-
-test bridge_wind_dispersal ... bench:          15 ns/iter (+/- 3)
-
-test daily_decomposition_rate ... bench:          13 ns/iter (+/- 0)
-
-test remaining_mass ... bench:           4 ns/iter (+/- 0)
-
-test nitrogen_release ... bench:           2 ns/iter (+/- 0)
-
-test growing_degree_days ... bench:           1 ns/iter (+/- 0)
-
-test accumulated_gdd_365 ... bench:         277 ns/iter (+/- 23)
-
-test event_reached ... bench:           2 ns/iter (+/- 0)
-
-test phenological_progress ... bench:           3 ns/iter (+/- 0)
-
-test ball_berry_conductance ... bench:           3 ns/iter (+/- 0)
-
-test transpiration_rate ... bench:           2 ns/iter (+/- 0)
-
-test vapor_pressure_deficit ... bench:           1 ns/iter (+/- 0)
-
-test total_leaf_conductance ... bench:           2 ns/iter (+/- 0)
-
-test soil_water_new_loam ... bench:           3 ns/iter (+/- 0)
-
-test saturated_conductivity ... bench:           1 ns/iter (+/- 0)
-
-test infiltration_rate ... bench:           6 ns/iter (+/- 0)
-
-test soil_evaporation ... bench:           3 ns/iter (+/- 0)
-
-test daily_water_balance ... bench:          20 ns/iter (+/- 0)
-
-test root_water_uptake_mm ... bench:           3 ns/iter (+/- 0)
-
-test water_stress_factor ... bench:           1 ns/iter (+/- 0)
-
-test water_stress_growth_factor ... bench:           1 ns/iter (+/- 0)
-
-test mineralization_rate ... bench:           9 ns/iter (+/- 0)
-
-test nitrogen_uptake ... bench:           3 ns/iter (+/- 0)
-
-test nitrogen_stress_factor ... bench:           1 ns/iter (+/- 0)
-
-test daily_nitrogen_balance ... bench:          29 ns/iter (+/- 0)
-
-test growth_oak_height_at_day ... bench:           5 ns/iter (+/- 0)
-
-test growth_bamboo_height_at_day ... bench:           5 ns/iter (+/- 0)
-
-test growth_oak_daily_growth ... bench:           2 ns/iter (+/- 0)
-
-test growth_stage ... bench:           3 ns/iter (+/- 0)
-
-test photosynthesis_rate ... bench:           6 ns/iter (+/- 0)
-
-test temperature_factor ... bench:           5 ns/iter (+/- 0)
-
-test temperature_factor_c4 ... bench:           4 ns/iter (+/- 0)
-
-test temperature_factor_cam ... bench:           4 ns/iter (+/- 0)
-
-test pathway_params ... bench:           7 ns/iter (+/- 0)
-
-test canopy_light_at_depth ... bench:           5 ns/iter (+/- 1)
-
-test shaded_photosynthesis_rate ... bench:          15 ns/iter (+/- 3)
-
-test season_from_day ... bench:           2 ns/iter (+/- 0)
-
-test season_growth_modifier ... bench:           0 ns/iter (+/- 0)
-
-test season_daylight_hours ... bench:           0 ns/iter (+/- 0)
-
-test daylight_hours_at_45n ... bench:          37 ns/iter (+/- 7)
-
-test daylight_hours_at_equator ... bench:          27 ns/iter (+/- 4)
-
-test growth_modifier_at_45n ... bench:          39 ns/iter (+/- 7)
-
-test from_day_latitude_south ... bench:           2 ns/iter (+/- 0)
-
-test root_stabilization_factor ... bench:           2 ns/iter (+/- 0)
-
-test pollination_probability_insect ... bench:           3 ns/iter (+/- 0)
-
-test pollination_probability_self ... bench:           2 ns/iter (+/- 0)
-
-test dispersal_distance_wind ... bench:          12 ns/iter (+/- 2)
-
-test dispersal_distance_gravity ... bench:           3 ns/iter (+/- 0)
-
-test dispersal_probability_wind ... bench:           5 ns/iter (+/- 1)
-
-test dispersal_probability_animal ... bench:           5 ns/iter (+/- 1)
-
-test allocate_balanced ... bench:           3 ns/iter (+/- 0)
-
-test allocate_stressed_root ... bench:           3 ns/iter (+/- 0)
-
-test height_to_diameter ... bench:           8 ns/iter (+/- 1)
-
-test height_to_leaf_area ... bench:           7 ns/iter (+/- 0)
-
-test age_mortality_rate ... bench:           3 ns/iter (+/- 0)
-
-test self_thinning_mortality ... bench:           9 ns/iter (+/- 0)
-
-test frost_mortality ... bench:           4 ns/iter (+/- 0)
-
-test drought_mortality ... bench:           2 ns/iter (+/- 0)
-
-test competition_growth ... bench:           3 ns/iter (+/- 0)
-
-test shannon_diversity_4sp ... bench:          15 ns/iter (+/- 0)
-
-test shannon_diversity_20sp ... bench:          66 ns/iter (+/- 1)
-
-test net_primary_productivity ... bench:           1 ns/iter (+/- 0)
-
-test bridge_solar_to_par ... bench:           1 ns/iter (+/- 0)
-
-test bridge_growing_conditions ... bench:          45 ns/iter (+/- 0)
-
-test bridge_soil_root_activity ... bench:           4 ns/iter (+/- 0)
-
-test bridge_frost_risk_mortality ... bench:           7 ns/iter (+/- 0)
-
-test bridge_canopy_habitat ... bench:           5 ns/iter (+/- 0)
-
-test bridge_wind_dispersal ... bench:          14 ns/iter (+/- 0)
-
-test daily_decomposition_rate ... bench:          11 ns/iter (+/- 0)
-
-test remaining_mass ... bench:           4 ns/iter (+/- 0)
-
-test nitrogen_release ... bench:           1 ns/iter (+/- 0)
-
-test growing_degree_days ... bench:           1 ns/iter (+/- 0)
-
-test accumulated_gdd_365 ... bench:         267 ns/iter (+/- 0)
-
-test event_reached ... bench:           2 ns/iter (+/- 0)
-
-test phenological_progress ... bench:           3 ns/iter (+/- 0)
-
-test ball_berry_conductance ... bench:           3 ns/iter (+/- 0)
-
-test transpiration_rate ... bench:           2 ns/iter (+/- 0)
-
-test vapor_pressure_deficit ... bench:           1 ns/iter (+/- 0)
-
-test total_leaf_conductance ... bench:           2 ns/iter (+/- 0)
-
-test soil_water_new_loam ... bench:           3 ns/iter (+/- 0)
-
-test saturated_conductivity ... bench:           1 ns/iter (+/- 0)
-
-test infiltration_rate ... bench:           5 ns/iter (+/- 0)
-
-test soil_evaporation ... bench:           3 ns/iter (+/- 0)
-
-test daily_water_balance ... bench:          20 ns/iter (+/- 0)
-
-test root_water_uptake_mm ... bench:           3 ns/iter (+/- 0)
-
-test water_stress_factor ... bench:           1 ns/iter (+/- 0)
-
-test water_stress_growth_factor ... bench:           1 ns/iter (+/- 0)
-
-test mineralization_rate ... bench:           8 ns/iter (+/- 0)
-
-test nitrogen_uptake ... bench:           3 ns/iter (+/- 0)
-
-test nitrogen_stress_factor ... bench:           1 ns/iter (+/- 0)
-
-test daily_nitrogen_balance ... bench:          29 ns/iter (+/- 0)
-
-test biomass_removal_grazing ... bench:          17 ns/iter (+/- 0)
-
-test compensatory_growth_factor ... bench:           2 ns/iter (+/- 0)
-
-test growth_oak_height_at_day ... bench:           5 ns/iter (+/- 0)
-
-test herbivory_mortality ... bench:           2 ns/iter (+/- 0)
-
-test growth_bamboo_height_at_day ... bench:           5 ns/iter (+/- 0)
-
-test establishment_probability ... bench:           3 ns/iter (+/- 0)
-
-test growth_oak_daily_growth ... bench:           1 ns/iter (+/- 0)
-
-test effective_growth_multiplier ... bench:           3 ns/iter (+/- 0)
-
-test growth_stage ... bench:           3 ns/iter (+/- 0)
-
-test resource_limited_ramets ... bench:           3 ns/iter (+/- 1)
-
-test photosynthesis_rate ... bench:           5 ns/iter (+/- 1)
-
-test clonal_area_m2 ... bench:           3 ns/iter (+/- 0)
-
-test temperature_factor ... bench:           5 ns/iter (+/- 0)
-
-test temperature_factor_c4 ... bench:           4 ns/iter (+/- 0)
-
-test temperature_factor_cam ... bench:           4 ns/iter (+/- 0)
-
-test pathway_params ... bench:           6 ns/iter (+/- 0)
-
-test canopy_light_at_depth ... bench:           4 ns/iter (+/- 0)
-
-test shaded_photosynthesis_rate ... bench:          12 ns/iter (+/- 0)
-
-test season_from_day ... bench:           2 ns/iter (+/- 0)
-
-test season_growth_modifier ... bench:           0 ns/iter (+/- 0)
-
-test season_daylight_hours ... bench:           0 ns/iter (+/- 0)
-
-test daylight_hours_at_45n ... bench:          33 ns/iter (+/- 0)
-
-test daylight_hours_at_equator ... bench:          24 ns/iter (+/- 0)
-
-test growth_modifier_at_45n ... bench:          35 ns/iter (+/- 0)
-
-test from_day_latitude_south ... bench:           2 ns/iter (+/- 0)
-
-test root_stabilization_factor ... bench:           1 ns/iter (+/- 0)
-
-test pollination_probability_insect ... bench:           3 ns/iter (+/- 0)
-
-test pollination_probability_self ... bench:           1 ns/iter (+/- 0)
-
-test dispersal_distance_wind ... bench:          12 ns/iter (+/- 0)
-
-test dispersal_distance_gravity ... bench:           3 ns/iter (+/- 0)
-
-test dispersal_probability_wind ... bench:           5 ns/iter (+/- 0)
-
-test dispersal_probability_animal ... bench:           5 ns/iter (+/- 0)
-
-test allocate_balanced ... bench:           3 ns/iter (+/- 0)
-
-test allocate_stressed_root ... bench:           3 ns/iter (+/- 0)
-
-test height_to_diameter ... bench:           7 ns/iter (+/- 0)
-
-test height_to_leaf_area ... bench:           7 ns/iter (+/- 0)
-
-test age_mortality_rate ... bench:           3 ns/iter (+/- 0)
-
-test self_thinning_mortality ... bench:           9 ns/iter (+/- 0)
-
-test frost_mortality ... bench:           6 ns/iter (+/- 0)
-
-test drought_mortality ... bench:           2 ns/iter (+/- 0)
-
-test competition_growth ... bench:           3 ns/iter (+/- 0)
-
-test shannon_diversity_4sp ... bench:          15 ns/iter (+/- 0)
-
-test shannon_diversity_20sp ... bench:          66 ns/iter (+/- 1)
-
-test net_primary_productivity ... bench:           2 ns/iter (+/- 0)
-
-test bridge_solar_to_par ... bench:           1 ns/iter (+/- 0)
-
-test bridge_growing_conditions ... bench:          45 ns/iter (+/- 0)
-
-test bridge_soil_root_activity ... bench:           4 ns/iter (+/- 0)
-
-test bridge_frost_risk_mortality ... bench:           7 ns/iter (+/- 0)
-
-test bridge_canopy_habitat ... bench:           4 ns/iter (+/- 0)
-
-test bridge_wind_dispersal ... bench:          13 ns/iter (+/- 0)
-
-test daily_decomposition_rate ... bench:          11 ns/iter (+/- 0)
-
-test remaining_mass ... bench:           4 ns/iter (+/- 0)
-
-test nitrogen_release ... bench:           2 ns/iter (+/- 0)
-
-test growing_degree_days ... bench:           1 ns/iter (+/- 0)
-
-test accumulated_gdd_365 ... bench:         268 ns/iter (+/- 1)
-
-test event_reached ... bench:           2 ns/iter (+/- 0)
-
-test phenological_progress ... bench:           3 ns/iter (+/- 0)
-
-test ball_berry_conductance ... bench:           3 ns/iter (+/- 0)
-
-test transpiration_rate ... bench:           2 ns/iter (+/- 0)
-
-test vapor_pressure_deficit ... bench:           1 ns/iter (+/- 0)
-
-test total_leaf_conductance ... bench:           2 ns/iter (+/- 0)
-
-test soil_water_new_loam ... bench:           3 ns/iter (+/- 0)
-
-test saturated_conductivity ... bench:           2 ns/iter (+/- 0)
-
-test infiltration_rate ... bench:           5 ns/iter (+/- 0)
-
-test soil_evaporation ... bench:           3 ns/iter (+/- 0)
-
-test daily_water_balance ... bench:          19 ns/iter (+/- 0)
-
-test root_water_uptake_mm ... bench:           3 ns/iter (+/- 0)
-
-test water_stress_factor ... bench:           1 ns/iter (+/- 0)
-
-test water_stress_growth_factor ... bench:           1 ns/iter (+/- 0)
-
-test mineralization_rate ... bench:           8 ns/iter (+/- 0)
-
-test nitrogen_uptake ... bench:           3 ns/iter (+/- 0)
-
-test nitrogen_stress_factor ... bench:           1 ns/iter (+/- 0)
-
-test daily_nitrogen_balance ... bench:          29 ns/iter (+/- 0)
-
-test biomass_removal_grazing ... bench:          17 ns/iter (+/- 0)
-
-test compensatory_growth_factor ... bench:           1 ns/iter (+/- 0)
-
-test herbivory_mortality ... bench:           2 ns/iter (+/- 0)
-
-test establishment_probability ... bench:           3 ns/iter (+/- 0)
-
-test effective_growth_multiplier ... bench:           3 ns/iter (+/- 0)
-
-test resource_limited_ramets ... bench:           3 ns/iter (+/- 0)
-
-test clonal_area_m2 ... bench:           3 ns/iter (+/- 0)
-
-test fire_mortality ... bench:           1 ns/iter (+/- 0)
-
-test bark_protection ... bench:           1 ns/iter (+/- 0)
-
-test resprout_vigor ... bench:           2 ns/iter (+/- 0)
-
-test serotinous_release ... bench:           2 ns/iter (+/- 0)
-
-test enhanced_n_uptake ... bench:           4 ns/iter (+/- 0)
-
-test colonization_rate ... bench:           2 ns/iter (+/- 0)
-
-test soil_concentration ... bench:          15 ns/iter (+/- 0)
-
-test growth_inhibition ... bench:           3 ns/iter (+/- 0)
-
-test disease_mortality ... bench:           1 ns/iter (+/- 0)
-
-test windthrow_mortality ... bench:           4 ns/iter (+/- 0)
-
-test growth_oak_height_at_day ... bench:           5 ns/iter (+/- 0)
-
-test growth_bamboo_height_at_day ... bench:           5 ns/iter (+/- 0)
-
-test growth_oak_daily_growth ... bench:           1 ns/iter (+/- 0)
-
-test growth_stage ... bench:           2 ns/iter (+/- 0)
-
-test photosynthesis_rate ... bench:           5 ns/iter (+/- 0)
-
-test temperature_factor ... bench:           4 ns/iter (+/- 0)
-
-test temperature_factor_c4 ... bench:           4 ns/iter (+/- 0)
-
-test temperature_factor_cam ... bench:           3 ns/iter (+/- 0)
-
-test pathway_params ... bench:           7 ns/iter (+/- 0)
-
-test canopy_light_at_depth ... bench:           4 ns/iter (+/- 0)
-
-test shaded_photosynthesis_rate ... bench:          12 ns/iter (+/- 0)
-
-test season_from_day ... bench:           1 ns/iter (+/- 0)
-
-test season_growth_modifier ... bench:           0 ns/iter (+/- 0)
-
-test season_daylight_hours ... bench:           0 ns/iter (+/- 0)
-
-test daylight_hours_at_45n ... bench:          33 ns/iter (+/- 0)
-
-test daylight_hours_at_equator ... bench:          24 ns/iter (+/- 0)
-
-test growth_modifier_at_45n ... bench:          35 ns/iter (+/- 0)
-
-test from_day_latitude_south ... bench:           2 ns/iter (+/- 0)
-
-test root_stabilization_factor ... bench:           1 ns/iter (+/- 0)
-
-test pollination_probability_insect ... bench:           3 ns/iter (+/- 0)
-
-test pollination_probability_self ... bench:           2 ns/iter (+/- 0)
-
-test dispersal_distance_wind ... bench:          12 ns/iter (+/- 0)
-
-test dispersal_distance_gravity ... bench:           3 ns/iter (+/- 0)
-
-test dispersal_probability_wind ... bench:           4 ns/iter (+/- 0)
-
-test dispersal_probability_animal ... bench:           5 ns/iter (+/- 0)
-
-test allocate_balanced ... bench:           5 ns/iter (+/- 0)
-
-test allocate_stressed_root ... bench:           3 ns/iter (+/- 0)
-
-test height_to_diameter ... bench:           8 ns/iter (+/- 0)
-
-test height_to_leaf_area ... bench:           9 ns/iter (+/- 2)
-
-test age_mortality_rate ... bench:           3 ns/iter (+/- 0)
-
-test self_thinning_mortality ... bench:           9 ns/iter (+/- 0)
-
-test frost_mortality ... bench:           6 ns/iter (+/- 0)
-
-test drought_mortality ... bench:           2 ns/iter (+/- 0)
-
-test competition_growth ... bench:           4 ns/iter (+/- 0)
-
-test shannon_diversity_4sp ... bench:          16 ns/iter (+/- 2)
-
-test shannon_diversity_20sp ... bench:          74 ns/iter (+/- 9)
-
-test net_primary_productivity ... bench:           2 ns/iter (+/- 0)
-
-test bridge_solar_to_par ... bench:           1 ns/iter (+/- 0)
-
-test bridge_growing_conditions ... bench:          46 ns/iter (+/- 2)
-
-test bridge_soil_root_activity ... bench:           4 ns/iter (+/- 0)
-
-test bridge_frost_risk_mortality ... bench:           7 ns/iter (+/- 0)
-
-test bridge_canopy_habitat ... bench:           5 ns/iter (+/- 0)
-
-test bridge_wind_dispersal ... bench:          14 ns/iter (+/- 0)
-
-test daily_decomposition_rate ... bench:          12 ns/iter (+/- 0)
-
-test remaining_mass ... bench:           4 ns/iter (+/- 0)
-
-test nitrogen_release ... bench:           2 ns/iter (+/- 0)
-
-test growing_degree_days ... bench:           1 ns/iter (+/- 0)
-
-test accumulated_gdd_365 ... bench:         271 ns/iter (+/- 1)
-
-test event_reached ... bench:           2 ns/iter (+/- 0)
-
-test phenological_progress ... bench:           3 ns/iter (+/- 0)
-
-test ball_berry_conductance ... bench:           3 ns/iter (+/- 0)
-
-test transpiration_rate ... bench:           2 ns/iter (+/- 0)
-
-test vapor_pressure_deficit ... bench:           1 ns/iter (+/- 0)
-
-test total_leaf_conductance ... bench:           2 ns/iter (+/- 0)
-
-test soil_water_new_loam ... bench:           3 ns/iter (+/- 0)
-
-test saturated_conductivity ... bench:           1 ns/iter (+/- 0)
-
-test infiltration_rate ... bench:           9 ns/iter (+/- 1)
-
-test soil_evaporation ... bench:           3 ns/iter (+/- 1)
-
-test daily_water_balance ... bench:          24 ns/iter (+/- 3)
-
-test root_water_uptake_mm ... bench:           4 ns/iter (+/- 0)
-
-test water_stress_factor ... bench:           1 ns/iter (+/- 0)
-
-test water_stress_growth_factor ... bench:           1 ns/iter (+/- 0)
-
-test mineralization_rate ... bench:          10 ns/iter (+/- 2)
-
-test nitrogen_uptake ... bench:           3 ns/iter (+/- 0)
-
-test nitrogen_stress_factor ... bench:           1 ns/iter (+/- 0)
-
-test daily_nitrogen_balance ... bench:          30 ns/iter (+/- 1)
-
-test biomass_removal_grazing ... bench:          17 ns/iter (+/- 0)
-
-test compensatory_growth_factor ... bench:           2 ns/iter (+/- 0)
-
-test herbivory_mortality ... bench:           2 ns/iter (+/- 0)
-
-test establishment_probability ... bench:           3 ns/iter (+/- 0)
-
-test effective_growth_multiplier ... bench:           3 ns/iter (+/- 1)
-
-test resource_limited_ramets ... bench:           3 ns/iter (+/- 1)
-
-test clonal_area_m2 ... bench:           3 ns/iter (+/- 0)
-
-test fire_mortality ... bench:           2 ns/iter (+/- 0)
-
-test bark_protection ... bench:           1 ns/iter (+/- 0)
-
-test resprout_vigor ... bench:           2 ns/iter (+/- 0)
-
-test serotinous_release ... bench:           2 ns/iter (+/- 0)
-
-test enhanced_n_uptake ... bench:           5 ns/iter (+/- 1)
-
-test colonization_rate ... bench:           2 ns/iter (+/- 0)
-
-test soil_concentration ... bench:          16 ns/iter (+/- 3)
-
-test growth_inhibition ... bench:           4 ns/iter (+/- 1)
-
-test disease_mortality ... bench:           1 ns/iter (+/- 0)
-
-test windthrow_mortality ... bench:           4 ns/iter (+/- 1)
-
-test growth_oak_height_at_day ... bench:           5 ns/iter (+/- 0)
-
-test growth_bamboo_height_at_day ... bench:           5 ns/iter (+/- 0)
-
-test growth_oak_daily_growth ... bench:           2 ns/iter (+/- 0)
-
-test growth_stage ... bench:           3 ns/iter (+/- 0)
-
-test photosynthesis_rate ... bench:           6 ns/iter (+/- 0)
-
-test temperature_factor ... bench:           4 ns/iter (+/- 0)
-
-test temperature_factor_c4 ... bench:           4 ns/iter (+/- 0)
-
-test temperature_factor_cam ... bench:           4 ns/iter (+/- 0)
-
-test pathway_params ... bench:           7 ns/iter (+/- 0)
-
-test canopy_light_at_depth ... bench:           4 ns/iter (+/- 0)
-
-test shaded_photosynthesis_rate ... bench:          12 ns/iter (+/- 0)
-
-test season_from_day ... bench:           2 ns/iter (+/- 0)
-
-test season_growth_modifier ... bench:           0 ns/iter (+/- 0)
-
-test season_daylight_hours ... bench:           0 ns/iter (+/- 0)
-
-test daylight_hours_at_45n ... bench:          33 ns/iter (+/- 0)
-
-test daylight_hours_at_equator ... bench:          24 ns/iter (+/- 0)
-
-test growth_modifier_at_45n ... bench:          35 ns/iter (+/- 0)
-
-test from_day_latitude_south ... bench:           2 ns/iter (+/- 0)
-
-test root_stabilization_factor ... bench:           1 ns/iter (+/- 0)
-
-test pollination_probability_insect ... bench:           2 ns/iter (+/- 0)
-
-test pollination_probability_self ... bench:           1 ns/iter (+/- 0)
-
-test dispersal_distance_wind ... bench:          10 ns/iter (+/- 0)
-
-test dispersal_distance_gravity ... bench:           2 ns/iter (+/- 0)
-
-test dispersal_probability_wind ... bench:           5 ns/iter (+/- 1)
-
-test dispersal_probability_animal ... bench:           4 ns/iter (+/- 0)
-
-test allocate_balanced ... bench:           3 ns/iter (+/- 0)
-
-test allocate_stressed_root ... bench:           3 ns/iter (+/- 0)
-
-test height_to_diameter ... bench:           7 ns/iter (+/- 0)
-
-test height_to_leaf_area ... bench:           7 ns/iter (+/- 0)
-
-test age_mortality_rate ... bench:           3 ns/iter (+/- 0)
-
-test self_thinning_mortality ... bench:          10 ns/iter (+/- 3)
-
-test frost_mortality ... bench:           6 ns/iter (+/- 0)
-
-test drought_mortality ... bench:           2 ns/iter (+/- 0)
-
-test competition_growth ... bench:           3 ns/iter (+/- 0)
-
-test shannon_diversity_4sp ... bench:          16 ns/iter (+/- 1)
-
-test shannon_diversity_20sp ... bench:          67 ns/iter (+/- 2)
-
-test net_primary_productivity ... bench:           1 ns/iter (+/- 0)
-
-test bridge_solar_to_par ... bench:           1 ns/iter (+/- 0)
-
-test bridge_growing_conditions ... bench:          46 ns/iter (+/- 7)
-
-test bridge_soil_root_activity ... bench:           4 ns/iter (+/- 0)
-
-test bridge_frost_risk_mortality ... bench:           7 ns/iter (+/- 0)
-
-test bridge_canopy_habitat ... bench:           5 ns/iter (+/- 0)
-
-test bridge_wind_dispersal ... bench:          14 ns/iter (+/- 0)
-
-test daily_decomposition_rate ... bench:          11 ns/iter (+/- 0)
-
-test remaining_mass ... bench:           4 ns/iter (+/- 0)
-
-test nitrogen_release ... bench:           2 ns/iter (+/- 0)
-
-test growing_degree_days ... bench:           1 ns/iter (+/- 0)
-
-test accumulated_gdd_365 ... bench:         275 ns/iter (+/- 5)
-
-test event_reached ... bench:           2 ns/iter (+/- 0)
-
-test phenological_progress ... bench:           3 ns/iter (+/- 0)
-
-test ball_berry_conductance ... bench:           4 ns/iter (+/- 0)
-
-test transpiration_rate ... bench:           2 ns/iter (+/- 0)
-
-test vapor_pressure_deficit ... bench:           1 ns/iter (+/- 0)
-
-test total_leaf_conductance ... bench:           2 ns/iter (+/- 0)
-
-test soil_water_new_loam ... bench:           3 ns/iter (+/- 0)
-
-test saturated_conductivity ... bench:           1 ns/iter (+/- 0)
-
-test infiltration_rate ... bench:           5 ns/iter (+/- 0)
-
-test soil_evaporation ... bench:           3 ns/iter (+/- 0)
-
-test daily_water_balance ... bench:          20 ns/iter (+/- 0)
-
-test root_water_uptake_mm ... bench:           3 ns/iter (+/- 0)
-
-test water_stress_factor ... bench:           1 ns/iter (+/- 0)
-
-test water_stress_growth_factor ... bench:           1 ns/iter (+/- 0)
-
-test mineralization_rate ... bench:           8 ns/iter (+/- 0)
-
-test nitrogen_uptake ... bench:           3 ns/iter (+/- 0)
-
-test nitrogen_stress_factor ... bench:           1 ns/iter (+/- 0)
-
-test daily_nitrogen_balance ... bench:          29 ns/iter (+/- 0)
-
-test biomass_removal_grazing ... bench:          17 ns/iter (+/- 0)
-
-test compensatory_growth_factor ... bench:           2 ns/iter (+/- 0)
-
-test herbivory_mortality ... bench:           2 ns/iter (+/- 0)
-
-test establishment_probability ... bench:           3 ns/iter (+/- 0)
-
-test effective_growth_multiplier ... bench:           3 ns/iter (+/- 0)
-
-test resource_limited_ramets ... bench:           3 ns/iter (+/- 0)
-
-test clonal_area_m2 ... bench:           3 ns/iter (+/- 0)
-
-test fire_mortality ... bench:           1 ns/iter (+/- 0)
-
-test bark_protection ... bench:           1 ns/iter (+/- 0)
-
-test resprout_vigor ... bench:           2 ns/iter (+/- 0)
-
-test serotinous_release ... bench:           2 ns/iter (+/- 0)
-
-test enhanced_n_uptake ... bench:           4 ns/iter (+/- 0)
-
-test colonization_rate ... bench:           2 ns/iter (+/- 0)
-
-test soil_concentration ... bench:          15 ns/iter (+/- 0)
-
-test growth_inhibition ... bench:           4 ns/iter (+/- 0)
-
-test disease_mortality ... bench:           1 ns/iter (+/- 0)
-
-test windthrow_mortality ... bench:           4 ns/iter (+/- 0)
-
-# 2026-12-15T09:22:35Z 91fd148-dirty baseline 1.0.0 (rustc 1.100.1, criterion 0.5)
-test growth_oak_height_at_day ... bench:           4 ns/iter (+/- 0)
-test growth_bamboo_height_at_day ... bench:           4 ns/iter (+/- 0)
-test growth_oak_daily_growth ... bench:           1 ns/iter (+/- 0)
-test growth_stage ... bench:           2 ns/iter (+/- 0)
-test photosynthesis_rate ... bench:           5 ns/iter (+/- 0)
-test temperature_factor ... bench:           4 ns/iter (+/- 0)
-test temperature_factor_c4 ... bench:           3 ns/iter (+/- 0)
-test temperature_factor_cam ... bench:           4 ns/iter (+/- 0)
-test pathway_params ... bench:           5 ns/iter (+/- 0)
-test canopy_light_at_depth ... bench:           4 ns/iter (+/- 0)
-test shaded_photosynthesis_rate ... bench:          12 ns/iter (+/- 0)
-test season_from_day ... bench:           2 ns/iter (+/- 0)
-test season_growth_modifier ... bench:           0 ns/iter (+/- 0)
-test season_daylight_hours ... bench:           0 ns/iter (+/- 0)
-test daylight_hours_at_45n ... bench:          32 ns/iter (+/- 0)
-test daylight_hours_at_equator ... bench:          23 ns/iter (+/- 0)
-test growth_modifier_at_45n ... bench:          34 ns/iter (+/- 0)
-test from_day_latitude_south ... bench:           2 ns/iter (+/- 0)
-test root_stabilization_factor ... bench:           1 ns/iter (+/- 0)
-test pollination_probability_insect ... bench:           2 ns/iter (+/- 0)
-test pollination_probability_self ... bench:           1 ns/iter (+/- 0)
-test dispersal_distance_wind ... bench:          10 ns/iter (+/- 0)
-test dispersal_distance_gravity ... bench:           3 ns/iter (+/- 0)
-test dispersal_probability_wind ... bench:           4 ns/iter (+/- 0)
-test dispersal_probability_animal ... bench:           4 ns/iter (+/- 0)
-test allocate_balanced ... bench:           2 ns/iter (+/- 0)
-test allocate_stressed_root ... bench:           2 ns/iter (+/- 0)
-test height_to_diameter ... bench:           7 ns/iter (+/- 0)
-test height_to_leaf_area ... bench:           7 ns/iter (+/- 0)
-test age_mortality_rate ... bench:           2 ns/iter (+/- 0)
-test self_thinning_mortality ... bench:           9 ns/iter (+/- 0)
-test frost_mortality ... bench:           4 ns/iter (+/- 0)
-test drought_mortality ... bench:           2 ns/iter (+/- 0)
-test competition_growth ... bench:           4 ns/iter (+/- 0)
-test shannon_diversity_4sp ... bench:          14 ns/iter (+/- 0)
-test shannon_diversity_20sp ... bench:          63 ns/iter (+/- 0)
-test net_primary_productivity ... bench:           2 ns/iter (+/- 0)
-test bridge_solar_to_par ... bench:           1 ns/iter (+/- 0)
-test bridge_growing_conditions ... bench:          44 ns/iter (+/- 0)
-test bridge_soil_root_activity ... bench:           4 ns/iter (+/- 0)
-test bridge_frost_risk_mortality ... bench:           7 ns/iter (+/- 0)
-test bridge_canopy_habitat ... bench:           5 ns/iter (+/- 0)
-test bridge_wind_dispersal ... bench:          13 ns/iter (+/- 0)
-test daily_decomposition_rate ... bench:          11 ns/iter (+/- 0)
-test remaining_mass ... bench:           4 ns/iter (+/- 0)
-test nitrogen_release ... bench:           2 ns/iter (+/- 0)
-test growing_degree_days ... bench:           1 ns/iter (+/- 0)
-test accumulated_gdd_365 ... bench:         265 ns/iter (+/- 0)
-test event_reached ... bench:           2 ns/iter (+/- 0)
-test phenological_progress ... bench:           3 ns/iter (+/- 0)
-test ball_berry_conductance ... bench:           3 ns/iter (+/- 0)
-test transpiration_rate ... bench:           2 ns/iter (+/- 0)
-test vapor_pressure_deficit ... bench:           1 ns/iter (+/- 0)
-test total_leaf_conductance ... bench:           2 ns/iter (+/- 0)
-test soil_water_new_loam ... bench:           6 ns/iter (+/- 0)
-test saturated_conductivity ... bench:           1 ns/iter (+/- 0)
-test infiltration_rate ... bench:           5 ns/iter (+/- 0)
-test soil_evaporation ... bench:           3 ns/iter (+/- 0)
-test daily_water_balance ... bench:          20 ns/iter (+/- 0)
-test root_water_uptake_mm ... bench:           3 ns/iter (+/- 0)
-test water_stress_factor ... bench:           1 ns/iter (+/- 0)
-test water_stress_growth_factor ... bench:           1 ns/iter (+/- 0)
-test mineralization_rate ... bench:          14 ns/iter (+/- 0)
-test nitrogen_uptake ... bench:           3 ns/iter (+/- 0)
-test nitrogen_stress_factor ... bench:           1 ns/iter (+/- 0)
-test daily_nitrogen_balance ... bench:          25 ns/iter (+/- 0)
-test biomass_removal_grazing ... bench:          14 ns/iter (+/- 0)
-test compensatory_growth_factor ... bench:           2 ns/iter (+/- 0)
-test herbivory_mortality ... bench:           2 ns/iter (+/- 0)
-test establishment_probability ... bench:           3 ns/iter (+/- 0)
-test effective_growth_multiplier ... bench:           4 ns/iter (+/- 0)
-test resource_limited_ramets ... bench:           4 ns/iter (+/- 0)
-test clonal_area_m2 ... bench:           3 ns/iter (+/- 0)
-test fire_mortality ... bench:           1 ns/iter (+/- 0)
-test bark_protection ... bench:           1 ns/iter (+/- 0)
-test resprout_vigor ... bench:           2 ns/iter (+/- 0)
-test serotinous_release ... bench:           2 ns/iter (+/- 0)
-test enhanced_n_uptake ... bench:           4 ns/iter (+/- 0)
-test colonization_rate ... bench:           2 ns/iter (+/- 0)
-test soil_concentration ... bench:          15 ns/iter (+/- 0)
-test growth_inhibition ... bench:           3 ns/iter (+/- 0)
-test disease_mortality ... bench:           1 ns/iter (+/- 0)
-test windthrow_mortality ... bench:           4 ns/iter (+/- 0)
-test maintenance_respiration ... bench:           5 ns/iter (+/- 0)
-test growth_respiration ... bench:           1 ns/iter (+/- 0)
-test net_primary_productivity_carbon ... bench:           1 ns/iter (+/- 0)
-test lai_from_biomass ... bench:           2 ns/iter (+/- 0)
-test seasonal_lai_multiplier ... bench:           7 ns/iter (+/- 0)
-test effective_lai ... bench:           3 ns/iter (+/- 0)
-test penman_monteith_et ... bench:          15 ns/iter (+/- 0)
-test reference_et ... bench:          15 ns/iter (+/- 0)
-test surface_resistance ... bench:           2 ns/iter (+/- 0)
-test co2_factor_c3 ... bench:           3 ns/iter (+/- 0)
-test daily_som_turnover ... bench:          34 ns/iter (+/- 0)
-test pft_from_type ... bench:           8 ns/iter (+/- 0)
-# 2026-12-15T10:08:31Z 91fd148-dirty post-review 1.0.1 (rustc 1.100.1, criterion 0.8.2)
-test growth_oak_height_at_day ... bench:           5 ns/iter (+/- 0)
-test growth_bamboo_height_at_day ... bench:           5 ns/iter (+/- 0)
-test growth_oak_daily_growth ... bench:           1 ns/iter (+/- 0)
-test growth_stage ... bench:           3 ns/iter (+/- 0)
-test photosynthesis_rate ... bench:           5 ns/iter (+/- 0)
-test temperature_factor ... bench:           4 ns/iter (+/- 0)
-test temperature_factor_c4 ... bench:           4 ns/iter (+/- 0)
-test temperature_factor_cam ... bench:           3 ns/iter (+/- 0)
-test pathway_params ... bench:           6 ns/iter (+/- 0)
-test canopy_light_at_depth ... bench:           4 ns/iter (+/- 0)
-test shaded_photosynthesis_rate ... bench:          12 ns/iter (+/- 0)
-test season_from_day ... bench:           1 ns/iter (+/- 0)
-test season_growth_modifier ... bench:           0 ns/iter (+/- 0)
-test season_daylight_hours ... bench:           0 ns/iter (+/- 0)
-test daylight_hours_at_45n ... bench:          33 ns/iter (+/- 0)
-test daylight_hours_at_equator ... bench:          24 ns/iter (+/- 0)
-test growth_modifier_at_45n ... bench:          35 ns/iter (+/- 0)
-test from_day_latitude_south ... bench:           2 ns/iter (+/- 0)
-test root_stabilization_factor ... bench:           1 ns/iter (+/- 0)
-test pollination_probability_insect ... bench:           2 ns/iter (+/- 0)
-test pollination_probability_self ... bench:           2 ns/iter (+/- 0)
-test dispersal_distance_wind ... bench:          11 ns/iter (+/- 1)
-test dispersal_distance_gravity ... bench:           3 ns/iter (+/- 0)
-test dispersal_probability_wind ... bench:           5 ns/iter (+/- 0)
-test dispersal_probability_animal ... bench:           5 ns/iter (+/- 0)
-test allocate_balanced ... bench:           4 ns/iter (+/- 0)
-test allocate_stressed_root ... bench:           3 ns/iter (+/- 0)
-test height_to_diameter ... bench:           7 ns/iter (+/- 0)
-test height_to_leaf_area ... bench:           7 ns/iter (+/- 0)
-test age_mortality_rate ... bench:           2 ns/iter (+/- 0)
-test self_thinning_mortality ... bench:           9 ns/iter (+/- 0)
-test frost_mortality ... bench:           4 ns/iter (+/- 0)
-test drought_mortality ... bench:           2 ns/iter (+/- 0)
-test competition_growth ... bench:           4 ns/iter (+/- 0)
-test shannon_diversity_4sp ... bench:          14 ns/iter (+/- 0)
-test shannon_diversity_20sp ... bench:          64 ns/iter (+/- 0)
-test net_primary_productivity ... bench:           2 ns/iter (+/- 0)
-test bridge_solar_to_par ... bench:           1 ns/iter (+/- 0)
-test bridge_growing_conditions ... bench:          45 ns/iter (+/- 0)
-test bridge_soil_root_activity ... bench:           4 ns/iter (+/- 0)
-test bridge_frost_risk_mortality ... bench:           7 ns/iter (+/- 0)
-test bridge_canopy_habitat ... bench:           4 ns/iter (+/- 0)
-test bridge_wind_dispersal ... bench:          13 ns/iter (+/- 0)
-test daily_decomposition_rate ... bench:          11 ns/iter (+/- 0)
-test remaining_mass ... bench:           4 ns/iter (+/- 0)
-test nitrogen_release ... bench:           2 ns/iter (+/- 0)
-test growing_degree_days ... bench:           1 ns/iter (+/- 0)
-test accumulated_gdd_365 ... bench:         284 ns/iter (+/- 5)
-test event_reached ... bench:           2 ns/iter (+/- 0)
-test phenological_progress ... bench:           3 ns/iter (+/- 0)
-test ball_berry_conductance ... bench:           4 ns/iter (+/- 0)
-test transpiration_rate ... bench:           2 ns/iter (+/- 0)
-test vapor_pressure_deficit ... bench:           1 ns/iter (+/- 0)
-test total_leaf_conductance ... bench:           2 ns/iter (+/- 0)
-test soil_water_new_loam ... bench:           2 ns/iter (+/- 0)
-test saturated_conductivity ... bench:           1 ns/iter (+/- 0)
-test infiltration_rate ... bench:           5 ns/iter (+/- 0)
-test soil_evaporation ... bench:           3 ns/iter (+/- 0)
-test daily_water_balance ... bench:          22 ns/iter (+/- 0)
-test root_water_uptake_mm ... bench:           3 ns/iter (+/- 0)
-test water_stress_factor ... bench:           0 ns/iter (+/- 0)
-test water_stress_growth_factor ... bench:           0 ns/iter (+/- 0)
-test mineralization_rate ... bench:           9 ns/iter (+/- 0)
-test nitrogen_uptake ... bench:           2 ns/iter (+/- 0)
-test nitrogen_stress_factor ... bench:           1 ns/iter (+/- 0)
-test daily_nitrogen_balance ... bench:          28 ns/iter (+/- 0)
-test biomass_removal_grazing ... bench:          14 ns/iter (+/- 0)
-test compensatory_growth_factor ... bench:           1 ns/iter (+/- 0)
-test herbivory_mortality ... bench:           1 ns/iter (+/- 0)
-test establishment_probability ... bench:           2 ns/iter (+/- 0)
-test effective_growth_multiplier ... bench:           3 ns/iter (+/- 0)
-test resource_limited_ramets ... bench:           3 ns/iter (+/- 0)
-test clonal_area_m2 ... bench:           2 ns/iter (+/- 0)
-test fire_mortality ... bench:           1 ns/iter (+/- 0)
-test bark_protection ... bench:           1 ns/iter (+/- 0)
-test resprout_vigor ... bench:           2 ns/iter (+/- 0)
-test serotinous_release ... bench:           2 ns/iter (+/- 0)
-test enhanced_n_uptake ... bench:           3 ns/iter (+/- 0)
-test colonization_rate ... bench:           2 ns/iter (+/- 0)
-test soil_concentration ... bench:          14 ns/iter (+/- 0)
-test growth_inhibition ... bench:           3 ns/iter (+/- 0)
-test disease_mortality ... bench:           1 ns/iter (+/- 0)
-test windthrow_mortality ... bench:           3 ns/iter (+/- 0)
-test maintenance_respiration ... bench:           5 ns/iter (+/- 0)
-test growth_respiration ... bench:           0 ns/iter (+/- 0)
-test net_primary_productivity_carbon ... bench:           1 ns/iter (+/- 0)
-test lai_from_biomass ... bench:           1 ns/iter (+/- 0)
-test seasonal_lai_multiplier ... bench:           6 ns/iter (+/- 0)
-test effective_lai ... bench:           2 ns/iter (+/- 0)
-test penman_monteith_et ... bench:          14 ns/iter (+/- 0)
-test reference_et ... bench:          13 ns/iter (+/- 0)
-test surface_resistance ... bench:           1 ns/iter (+/- 0)
-test som_turnover_365_days ... bench:       9,234 ns/iter (+/- 114)
-test water_balance_365_days ... bench:       5,092 ns/iter (+/- 36)
-test nitrogen_balance_365_days ... bench:       9,453 ns/iter (+/- 143)
-test partitioned_maintenance_respiration ... bench:           8 ns/iter (+/- 0)
-test light_compensation_point ... bench:           1 ns/iter (+/- 0)
-test co2_factor_c3 ... bench:           2 ns/iter (+/- 0)
-test daily_som_turnover ... bench:          23 ns/iter (+/- 0)
-test pft_from_type ... bench:           5 ns/iter (+/- 0)
-# 2026-12-15T10:38:59Z 91fd148-dirty post-review 1.0.1 final (untraced soil factors, const loam WFPS)
-test growth_oak_height_at_day ... bench:           5 ns/iter (+/- 0)
-test growth_bamboo_height_at_day ... bench:           4 ns/iter (+/- 0)
-test growth_oak_daily_growth ... bench:           1 ns/iter (+/- 0)
-test growth_stage ... bench:           2 ns/iter (+/- 0)
-test photosynthesis_rate ... bench:           5 ns/iter (+/- 0)
-test temperature_factor ... bench:           3 ns/iter (+/- 0)
-test temperature_factor_c4 ... bench:           3 ns/iter (+/- 0)
-test temperature_factor_cam ... bench:           3 ns/iter (+/- 0)
-test pathway_params ... bench:           5 ns/iter (+/- 0)
-test canopy_light_at_depth ... bench:           3 ns/iter (+/- 0)
-test shaded_photosynthesis_rate ... bench:          11 ns/iter (+/- 0)
-test season_from_day ... bench:           1 ns/iter (+/- 0)
-test season_growth_modifier ... bench:           0 ns/iter (+/- 0)
-test season_daylight_hours ... bench:           0 ns/iter (+/- 0)
-test daylight_hours_at_45n ... bench:          31 ns/iter (+/- 0)
-test daylight_hours_at_equator ... bench:          22 ns/iter (+/- 0)
-test growth_modifier_at_45n ... bench:          31 ns/iter (+/- 0)
-test from_day_latitude_south ... bench:           1 ns/iter (+/- 0)
-test root_stabilization_factor ... bench:           1 ns/iter (+/- 0)
-test pollination_probability_insect ... bench:           2 ns/iter (+/- 0)
-test pollination_probability_self ... bench:           1 ns/iter (+/- 0)
-test dispersal_distance_wind ... bench:           9 ns/iter (+/- 0)
-test dispersal_distance_gravity ... bench:           2 ns/iter (+/- 0)
-test dispersal_probability_wind ... bench:           4 ns/iter (+/- 0)
-test dispersal_probability_animal ... bench:           4 ns/iter (+/- 0)
-test allocate_balanced ... bench:           3 ns/iter (+/- 0)
-test allocate_stressed_root ... bench:           4 ns/iter (+/- 0)
-test height_to_diameter ... bench:           7 ns/iter (+/- 0)
-test height_to_leaf_area ... bench:           7 ns/iter (+/- 0)
-test age_mortality_rate ... bench:           2 ns/iter (+/- 0)
-test self_thinning_mortality ... bench:           8 ns/iter (+/- 0)
-test frost_mortality ... bench:           4 ns/iter (+/- 0)
-test drought_mortality ... bench:           2 ns/iter (+/- 0)
-test competition_growth ... bench:           3 ns/iter (+/- 0)
-test shannon_diversity_4sp ... bench:          13 ns/iter (+/- 0)
-test shannon_diversity_20sp ... bench:          61 ns/iter (+/- 0)
-test net_primary_productivity ... bench:           2 ns/iter (+/- 0)
-test bridge_solar_to_par ... bench:           0 ns/iter (+/- 0)
-test bridge_growing_conditions ... bench:          43 ns/iter (+/- 0)
-test bridge_soil_root_activity ... bench:           4 ns/iter (+/- 0)
-test bridge_frost_risk_mortality ... bench:           7 ns/iter (+/- 0)
-test bridge_canopy_habitat ... bench:           4 ns/iter (+/- 0)
-test bridge_wind_dispersal ... bench:          12 ns/iter (+/- 0)
-test daily_decomposition_rate ... bench:           9 ns/iter (+/- 0)
-test remaining_mass ... bench:           3 ns/iter (+/- 0)
-test nitrogen_release ... bench:           2 ns/iter (+/- 0)
-test growing_degree_days ... bench:           1 ns/iter (+/- 0)
-test accumulated_gdd_365 ... bench:         262 ns/iter (+/- 1)
-test event_reached ... bench:           2 ns/iter (+/- 0)
-test phenological_progress ... bench:           3 ns/iter (+/- 0)
-test ball_berry_conductance ... bench:           3 ns/iter (+/- 0)
-test transpiration_rate ... bench:           2 ns/iter (+/- 0)
-test vapor_pressure_deficit ... bench:           1 ns/iter (+/- 0)
-test total_leaf_conductance ... bench:           2 ns/iter (+/- 0)
-test soil_water_new_loam ... bench:           1 ns/iter (+/- 0)
-test saturated_conductivity ... bench:           1 ns/iter (+/- 0)
-test infiltration_rate ... bench:           5 ns/iter (+/- 0)
-test soil_evaporation ... bench:           3 ns/iter (+/- 0)
-test daily_water_balance ... bench:          24 ns/iter (+/- 0)
-test root_water_uptake_mm ... bench:           3 ns/iter (+/- 0)
-test water_stress_factor ... bench:           0 ns/iter (+/- 0)
-test water_stress_growth_factor ... bench:           0 ns/iter (+/- 0)
-test mineralization_rate ... bench:           9 ns/iter (+/- 0)
-test nitrogen_uptake ... bench:           3 ns/iter (+/- 0)
-test nitrogen_stress_factor ... bench:           1 ns/iter (+/- 0)
-test daily_nitrogen_balance ... bench:          27 ns/iter (+/- 0)
-test biomass_removal_grazing ... bench:          15 ns/iter (+/- 0)
-test compensatory_growth_factor ... bench:           1 ns/iter (+/- 0)
-test herbivory_mortality ... bench:           1 ns/iter (+/- 0)
-test establishment_probability ... bench:           3 ns/iter (+/- 0)
-test effective_growth_multiplier ... bench:           3 ns/iter (+/- 0)
-test resource_limited_ramets ... bench:           4 ns/iter (+/- 0)
-test clonal_area_m2 ... bench:           2 ns/iter (+/- 0)
-test fire_mortality ... bench:           1 ns/iter (+/- 0)
-test bark_protection ... bench:           1 ns/iter (+/- 0)
-test resprout_vigor ... bench:           2 ns/iter (+/- 0)
-test serotinous_release ... bench:           2 ns/iter (+/- 0)
-test enhanced_n_uptake ... bench:           4 ns/iter (+/- 0)
-test colonization_rate ... bench:           2 ns/iter (+/- 0)
-test soil_concentration ... bench:          16 ns/iter (+/- 0)
-test growth_inhibition ... bench:           3 ns/iter (+/- 0)
-test disease_mortality ... bench:           1 ns/iter (+/- 0)
-test windthrow_mortality ... bench:           4 ns/iter (+/- 0)
-test maintenance_respiration ... bench:           6 ns/iter (+/- 0)
-test growth_respiration ... bench:           1 ns/iter (+/- 0)
-test net_primary_productivity_carbon ... bench:           1 ns/iter (+/- 0)
-test lai_from_biomass ... bench:           2 ns/iter (+/- 0)
-test seasonal_lai_multiplier ... bench:           7 ns/iter (+/- 0)
-test effective_lai ... bench:           2 ns/iter (+/- 0)
-test penman_monteith_et ... bench:          14 ns/iter (+/- 0)
-test reference_et ... bench:          13 ns/iter (+/- 0)
-test surface_resistance ... bench:           1 ns/iter (+/- 0)
-test som_turnover_365_days ... bench:       9,394 ns/iter (+/- 63)
-test water_balance_365_days ... bench:       5,416 ns/iter (+/- 49)
-test nitrogen_balance_365_days ... bench:       9,106 ns/iter (+/- 93)
-test partitioned_maintenance_respiration ... bench:           8 ns/iter (+/- 0)
-test light_compensation_point ... bench:           2 ns/iter (+/- 0)
-test co2_factor_c3 ... bench:           2 ns/iter (+/- 0)
-test daily_som_turnover ... bench:          24 ns/iter (+/- 0)
-test pft_from_type ... bench:           5 ns/iter (+/- 0)
+bench,least_ns,mean_ns
+# 2026-12-23T07:11:06Z 8f80464-dirty first port run
+floor,5,5
+growth_oak_height_at_day,13041,20102
+growth_bamboo_height_at_day,10066,14426
+growth_oak_daily_growth,666,712
+growth_stage,293,324
+photosynthesis_rate,8189,8519
+temperature_factor,528,548
+temperature_factor_c4,521,563
+temperature_factor_cam,544,565
+pathway_params,10,10
+canopy_light_at_depth,8361,8582
+shaded_photosynthesis_rate,16608,20732
+season_from_day,13,13
+season_growth_modifier,8,8
+season_daylight_hours,7,7
+daylight_hours_at_45n,67429,86864
+daylight_hours_at_equator,67059,75464
+growth_modifier_at_45n,97596,111054
+from_day_latitude_south,23,23
+root_stabilization_factor,50,50
+pollination_probability_insect,547,573
+pollination_probability_self,14,14
+dispersal_distance_wind,20919,22461
+dispersal_distance_gravity,213,213
+dispersal_probability_wind,7655,7863
+dispersal_probability_animal,13171,19454
+allocate_balanced,1547,4780
+allocate_stressed_root,1544,2402
+height_to_diameter,1039,3342
+height_to_leaf_area,301,322
+age_mortality_rate,1082,3232
+self_thinning_mortality,15269,19240
+frost_mortality,14517,19260
+drought_mortality,663,1494
+competition_growth,1643,2952
+net_primary_productivity,428,833
+bridge_solar_to_par,530,1364
+bridge_growing_conditions,69967,123748
+bridge_soil_root_activity,8163,8396
+bridge_frost_risk_mortality,9616,10161
+bridge_canopy_habitat,7531,7574
+bridge_wind_dispersal,19914,28024
+daily_decomposition_rate,18650,28041
+remaining_mass,9006,9085
+nitrogen_release,597,603
+growing_degree_days,496,504
+event_reached,16,16
+phenological_progress,540,545
+ball_berry_conductance,1040,1046
+transpiration_rate,1650,1664
+vapor_pressure_deficit,497,501
+total_leaf_conductance,3168,3257
+soil_water_new_loam,569,578
+saturated_conductivity,299,318
+infiltration_rate,1315,1351
+soil_evaporation,1994,2018
+root_water_uptake_mm,2075,2113
+water_stress_factor,650,669
+water_stress_growth_factor,657,666
+mineralization_rate,10858,11093
+nitrogen_uptake,1076,1092
+nitrogen_stress_factor,1716,1785
+biomass_removal_grazing,1997,2106
+compensatory_growth_factor,1738,1833
+herbivory_mortality,1639,1808
+establishment_probability,964,1073
+effective_growth_multiplier,1658,1787
+resource_limited_ramets,865,882
+clonal_area_m2,343,395
+fire_mortality,873,936
+bark_protection,11,11
+resprout_vigor,1290,1411
+serotinous_release,618,661
+enhanced_n_uptake,834,912
+colonization_rate,829,932
+soil_concentration,19116,28105
+growth_inhibition,14886,17812
+disease_mortality,817,1452
+windthrow_mortality,3027,6799
+maintenance_respiration,8281,14815
+growth_respiration,115,115
+net_primary_productivity_carbon,316,329
+lai_from_biomass,359,503
+seasonal_lai_multiplier,3457,6206
+effective_lai,1324,2685
+penman_monteith_et,16585,26142
+reference_et,15204,26593
+surface_resistance,413,423
+co2_factor_c3,627,939
+partitioned_maintenance_respiration,8319,9409
+light_compensation_point,1141,1213
+pft_from_type,49,49
+shannon_diversity_4sp,2487,2927
+shannon_diversity_20sp,222941,259883
+accumulated_gdd_365,210415,293157
+daily_water_balance,6973,7618
+daily_nitrogen_balance,23846,39293
+daily_som_turnover,24483,42510
+som_turnover_365_days,8257000,14135000
+water_balance_365_days,2047000,3681000
+nitrogen_balance_365_days,9325000,12630000
+# 2026-12-23T07:28:07Z 8f80464-dirty port complete
+floor,3,3
+growth_oak_height_at_day,5591,5619
+growth_bamboo_height_at_day,5907,6002
+growth_oak_daily_growth,390,392
+growth_stage,178,180
+photosynthesis_rate,4879,4898
+temperature_factor,307,310
+temperature_factor_c4,309,316
+temperature_factor_cam,307,309
+pathway_params,5,5
+canopy_light_at_depth,4787,4822
+shaded_photosynthesis_rate,9621,9659
+season_from_day,7,7
+season_growth_modifier,5,5
+season_daylight_hours,6,6
+daylight_hours_at_45n,40489,40612
+daylight_hours_at_equator,28863,28999
+growth_modifier_at_45n,40772,41039
+from_day_latitude_south,9,9
+root_stabilization_factor,29,29
+pollination_probability_insect,289,291
+pollination_probability_self,7,7
+dispersal_distance_wind,11798,13973
+dispersal_distance_gravity,195,202
+dispersal_probability_wind,7430,7588
+dispersal_probability_animal,6243,7196
+allocate_balanced,875,1165
+allocate_stressed_root,1492,1519
+height_to_diameter,1283,1297
+height_to_leaf_area,223,269
+age_mortality_rate,789,1161
+self_thinning_mortality,9453,9496
+frost_mortality,7244,8842
+drought_mortality,696,700
+competition_growth,1609,1617
+net_primary_productivity,438,444
+bridge_solar_to_par,547,549
+bridge_growing_conditions,70512,86792
+bridge_soil_root_activity,8863,9399
+bridge_frost_risk_mortality,10346,10739
+bridge_canopy_habitat,8013,8080
+bridge_wind_dispersal,20022,20673
+daily_decomposition_rate,15290,17572
+remaining_mass,8497,8616
+nitrogen_release,549,557
+growing_degree_days,451,468
+event_reached,16,16
+phenological_progress,521,527
+ball_berry_conductance,981,1019
+transpiration_rate,1561,1621
+vapor_pressure_deficit,301,327
+total_leaf_conductance,995,1102
+soil_water_new_loam,519,524
+saturated_conductivity,280,284
+infiltration_rate,1122,1179
+soil_evaporation,1898,1977
+root_water_uptake_mm,1939,2033
+water_stress_factor,609,614
+water_stress_growth_factor,616,657
+mineralization_rate,10508,10735
+nitrogen_uptake,995,1033
+nitrogen_stress_factor,1760,1791
+biomass_removal_grazing,2072,2136
+compensatory_growth_factor,1173,1420
+herbivory_mortality,1517,1551
+establishment_probability,1076,1086
+effective_growth_multiplier,1725,1739
+resource_limited_ramets,786,795
+clonal_area_m2,390,392
+fire_mortality,894,904
+bark_protection,12,12
+resprout_vigor,1351,1364
+serotinous_release,603,607
+enhanced_n_uptake,868,878
+colonization_rate,924,931
+soil_concentration,17267,18667
+growth_inhibition,7840,7918
+disease_mortality,694,715
+windthrow_mortality,2739,2839
+maintenance_respiration,5782,6900
+growth_respiration,75,75
+net_primary_productivity_carbon,198,199
+lai_from_biomass,226,226
+seasonal_lai_multiplier,2788,2807
+effective_lai,989,995
+penman_monteith_et,10423,11035
+reference_et,9756,11445
+surface_resistance,264,268
+co2_factor_c3,349,352
+partitioned_maintenance_respiration,5876,5907
+light_compensation_point,749,757
+pft_from_type,27,27
+shannon_diversity_4sp,1620,1629
+shannon_diversity_20sp,131286,133861
+accumulated_gdd_365,111020,123542
+daily_water_balance,4306,4342
+daily_nitrogen_balance,13665,13748
+daily_som_turnover,14554,14589
+som_turnover_365_days,4862000,5282000
+water_balance_365_days,1407000,1424000
+nitrogen_balance_365_days,3122000,4138000

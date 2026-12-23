@@ -1,0 +1,124 @@
+# dispersal.tcyr — the scenarios of 1.0.1's dispersal tests.
+
+include "src/vanaspati.cyr"
+include "tests/checks.cyr"
+
+fn test_wind_dispersal_increases_with_wind_speed(): i64 {
+    var low: f64 = vanaspati_dispersal_distance(VANASPATI_DISPERSAL_METHOD_WIND, 0.001, 10.0, 2.0);
+    var high: f64 = vanaspati_dispersal_distance(VANASPATI_DISPERSAL_METHOD_WIND, 0.001, 10.0, 10.0);
+    less(low, high, "wind dispersal increases with wind speed");
+    return 0;
+}
+
+fn test_gravity_dispersal_increases_with_height(): i64 {
+    var low: f64 = vanaspati_dispersal_distance(VANASPATI_DISPERSAL_METHOD_GRAVITY, 6.0, 5.0, 0.0);
+    var high: f64 = vanaspati_dispersal_distance(VANASPATI_DISPERSAL_METHOD_GRAVITY, 6.0, 25.0, 0.0);
+    less(low, high, "gravity dispersal increases with height");
+    return 0;
+}
+
+fn test_probability_decreases_with_distance(): i64 {
+    var near_: f64 = vanaspati_dispersal_probability(VANASPATI_DISPERSAL_METHOD_WIND, 10.0);
+    var far: f64 = vanaspati_dispersal_probability(VANASPATI_DISPERSAL_METHOD_WIND, 500.0);
+    less(far, near_, "probability decreases with distance");
+    return 0;
+}
+
+fn test_probability_at_zero_is_one(): i64 {
+    var p: f64 = vanaspati_dispersal_probability(VANASPATI_DISPERSAL_METHOD_WIND, 0.0);
+    near(p, 1.0, 0.001, "probability at zero is one");
+    return 0;
+}
+
+fn test_negative_distance_returns_zero(): i64 {
+    same(vanaspati_dispersal_probability(VANASPATI_DISPERSAL_METHOD_WIND, -10.0), 0.0,
+      "negative distance returns zero");
+    return 0;
+}
+
+fn test_zero_mass_returns_zero(): i64 {
+    same(vanaspati_dispersal_distance(VANASPATI_DISPERSAL_METHOD_WIND, 0.0, 10.0, 5.0), 0.0, "zero mass returns zero");
+    return 0;
+}
+
+fn test_zero_height_wind_returns_zero(): i64 {
+    same(vanaspati_dispersal_distance(VANASPATI_DISPERSAL_METHOD_WIND, 0.1, 0.0, 5.0), 0.0,
+      "zero height wind returns zero");
+    return 0;
+}
+
+fn test_zero_wind_returns_zero(): i64 {
+    same(vanaspati_dispersal_distance(VANASPATI_DISPERSAL_METHOD_WIND, 0.1, 10.0, 0.0), 0.0, "zero wind returns zero");
+    return 0;
+}
+
+fn test_dandelion_travels_further_than_acorn(): i64 {
+    var dand: f64 = vanaspati_dispersal_distance(VANASPATI_DISPERSAL_METHOD_WIND, 0.001, 10.0, 5.0);
+    var acorn: f64 = vanaspati_dispersal_distance(VANASPATI_DISPERSAL_METHOD_GRAVITY, 6.0, 10.0, 5.0);
+    less(acorn, dand, "dandelion travels further than acorn: dandelion should disperse further than acorn");
+    return 0;
+}
+
+fn test_explosive_short_range(): i64 {
+    var d: f64 = vanaspati_dispersal_distance(VANASPATI_DISPERSAL_METHOD_EXPLOSIVE, 0.01, 0.5, 0.0);
+    less(d, 200.0, "explosive short range: explosive dispersal should be short-range");
+    less(0.0, d, "explosive short range");
+    return 0;
+}
+
+fn test_probability_exponential_not_linear(): i64 {
+    # At half the characteristic distance, probability should be > 0.5 (exponential)
+    var p: f64 = vanaspati_dispersal_probability(VANASPATI_DISPERSAL_METHOD_WIND, 50.0);
+    # lambda=100
+    less(0.5, p, "probability exponential not linear: exponential decay at half-lambda should be ~0.607");
+    return 0;
+}
+
+fn test_water_dispersal_long_range(): i64 {
+    var d: f64 = vanaspati_dispersal_distance(VANASPATI_DISPERSAL_METHOD_WATER, 1400.0, 10.0, 0.0);
+    same(d, 10000.0, "water dispersal long range");
+    return 0;
+}
+
+fn test_preset_masses_positive(): i64 {
+    var t1: VanaspatiSeedProfile = vanaspati_seed_profile_dandelion();
+    less(0.0, t1.mass_g, "preset masses positive");
+    var t2: VanaspatiSeedProfile = vanaspati_seed_profile_maple();
+    less(0.0, t2.mass_g, "preset masses positive");
+    var t3: VanaspatiSeedProfile = vanaspati_seed_profile_acorn();
+    less(0.0, t3.mass_g, "preset masses positive");
+    var t4: VanaspatiSeedProfile = vanaspati_seed_profile_coconut();
+    less(0.0, t4.mass_g, "preset masses positive");
+    return 0;
+}
+
+fn test_animal_dispersal_constant(): i64 {
+    var d1: f64 = vanaspati_dispersal_distance(VANASPATI_DISPERSAL_METHOD_ANIMAL, 0.1, 5.0, 0.0);
+    var d2: f64 = vanaspati_dispersal_distance(VANASPATI_DISPERSAL_METHOD_ANIMAL, 10.0, 25.0, 10.0);
+    same(d1, d2, "animal dispersal constant: animal dispersal is mass/height independent");
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    test_group("dispersal");
+    test_wind_dispersal_increases_with_wind_speed();
+    test_gravity_dispersal_increases_with_height();
+    test_probability_decreases_with_distance();
+    test_probability_at_zero_is_one();
+    test_negative_distance_returns_zero();
+    test_zero_mass_returns_zero();
+    test_zero_height_wind_returns_zero();
+    test_zero_wind_returns_zero();
+    test_dandelion_travels_further_than_acorn();
+    test_explosive_short_range();
+    test_probability_exponential_not_linear();
+    test_water_dispersal_long_range();
+    test_preset_masses_positive();
+    test_animal_dispersal_constant();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

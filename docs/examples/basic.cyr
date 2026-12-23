@@ -1,0 +1,118 @@
+# basic.cyr — a tour of vanaspati, 1.0.1's examples/basic.rs: growth, photosynthesis, seasons, roots, reproduction,
+# biomass, mortality and the ecosystem. From the repository's root:
+#
+#     cyrius build docs/examples/basic.cyr build/basic && ./build/basic
+#
+# It prints basic.expected, which scripts/truth/example.py writes from the exact model.
+
+include "dist/vanaspati.cyr"
+include "lib/fmt.cyr"
+
+fn say(s: cstring): i64 {
+    return print(s, strlen(s));
+}
+
+# Prints x with `places` decimals, then `after`.
+fn show(x: f64, places, after: cstring): i64 {
+    fmt_float(load64(&x), places);
+    return say(after);
+}
+
+fn season_name(s): cstring {
+    match s {
+        VANASPATI_SEASON_SPRING => { return "Spring"; }
+        VANASPATI_SEASON_SUMMER => { return "Summer"; }
+        VANASPATI_SEASON_AUTUMN => { return "Autumn"; }
+        _ => { return "Winter"; }
+    }
+    return "";
+}
+
+fn daylight(latitude: f64): i64 {
+    var hours: f64 = vanaspati_daylight_hours_at(172, latitude);
+    var modifier: f64 = vanaspati_growth_modifier_at(172, latitude);
+    say("  ");
+    show(latitude, 1, " N: ");
+    show(hours, 1, " h daylight, growth modifier ");
+    return show(modifier, 2, "\n");
+}
+
+fn main() {
+    alloc_init();
+    var oak: VanaspatiGrowthModel = vanaspati_growth_model_oak();
+    var bamboo: VanaspatiGrowthModel = vanaspati_growth_model_bamboo();
+    var height: f64 = vanaspati_growth_model_height_at_day(&oak, 365.0);
+    var cane: f64 = vanaspati_growth_model_height_at_day(&bamboo, 365.0);
+    say("Growth in a year\n  Oak: ");
+    show(height, 2, " m\n  Bamboo: ");
+    show(cane, 2, " m\n");
+
+    var c3_k, c3_a, c3_p = vanaspati_pathway_params(VANASPATI_PHOTOSYNTHESIS_PATHWAY_C3);
+    var c4_k, c4_a, c4_p = vanaspati_pathway_params(VANASPATI_PHOTOSYNTHESIS_PATHWAY_C4);
+    var c3: f64 = vanaspati_photosynthesis_rate(c3_p, c3_a, 1000.0) * vanaspati_temperature_factor(35.0, 25.0);
+    var c4: f64 = vanaspati_photosynthesis_rate(c4_p, c4_a, 1000.0) * vanaspati_temperature_factor_c4(35.0);
+    say("Photosynthesis at 35 C and 1000 umol photons/m2/s\n  C3: ");
+    show(c3, 2, " umol CO2/m2/s\n  C4: ");
+    show(c4, 2, " umol CO2/m2/s\n");
+
+    say("Day 172, in the north\n");
+    daylight(0.0);
+    daylight(30.0);
+    daylight(45.0);
+    daylight(60.0);
+    say("January 15\n  35 N: ");
+    say(season_name(vanaspati_season_from_day_latitude(15, 35.0)));
+    say("\n  35 S: ");
+    say(season_name(vanaspati_season_from_day_latitude(15, -35.0)));
+
+    var roots: VanaspatiRootSystem = vanaspati_root_system_oak();
+    var hold: f64 = vanaspati_root_system_stabilization_factor(&roots);
+    say("\nOak roots\n  ");
+    show(roots.max_depth_m, 1, " m deep, stabilization ");
+    show(hold, 1, "\n");
+
+    var visited: f64 = vanaspati_pollination_probability(VANASPATI_POLLINATION_METHOD_INSECT, 100.0);
+    var far: f64 = vanaspati_dispersal_distance(VANASPATI_DISPERSAL_METHOD_WIND, 0.001, 10.0, 5.0);
+    var lands: f64 = vanaspati_dispersal_probability(VANASPATI_DISPERSAL_METHOD_WIND, far * 0.5);
+    say("Reproduction\n  Pollination by insects at 100 m: ");
+    show(visited, 2, "\n  Farthest seed on the wind: ");
+    show(far, 1, " m\n  A seed at half of that: ");
+    show(lands, 3, "\n");
+
+    var pool: VanaspatiBiomassPool = vanaspati_allocate(1000.0, VANASPATI_ALLOCATION_STRATEGY_BALANCED);
+    var trunk: f64 = vanaspati_height_to_diameter(height, 0.0048);
+    var leaves: f64 = vanaspati_height_to_leaf_area(height, 0.04);
+    say("1000 g of carbon, balanced\n  Leaf ");
+    show(pool.leaf_kg, 3, " kg, stem ");
+    show(pool.stem_kg, 3, " kg, root ");
+    show(pool.root_kg, 3, " kg\n  The oak: diameter ");
+    show(trunk, 6, " m, leaf area ");
+    show(leaves, 3, " m2\n");
+
+    var old: f64 = vanaspati_age_mortality_rate(30000.0, 36500.0);
+    var frost: f64 = vanaspati_frost_mortality(-15.0, -10.0);
+    var drought: f64 = vanaspati_drought_mortality(30.0, 100.0);
+    var crowd: f64 = vanaspati_self_thinning_mortality(10.0, 1.0);
+    say("Mortality\n  Age, an oak of 82 years: ");
+    show(old, 6, " a day\n  Frost, -15 C for hardiness -10 C: ");
+    show(frost, 3, "\n  Drought, 30 of 100 mm: ");
+    show(drought, 3, "\n  Self-thinning, 10 plants/m2 of 1 kg: ");
+    show(crowd, 3, "\n");
+
+    var share: f64[4];
+    share[0] = 0.4;
+    share[1] = 0.3;
+    share[2] = 0.2;
+    share[3] = 0.1;
+    var diversity: f64 = vanaspati_shannon_diversity(&share, 4);
+    var npp: f64 = vanaspati_net_primary_productivity(1200.0, 500.0);
+    var growth: f64 = vanaspati_competition_growth(100.0, 0.1, 1000.0, 50.0, 0.5);
+    say("Ecosystem\n  Shannon diversity of four species: ");
+    show(diversity, 3, "\n  Net primary productivity: ");
+    show(npp, 1, " g C/m2/year\n  Growth under competition: ");
+    show(growth, 2, "\n");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

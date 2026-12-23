@@ -1,0 +1,149 @@
+# dispersal.cyr — how far seeds travel, and how many land at a distance.
+#
+# spec: dispersal.rs
+
+# What carries a seed.
+enum VanaspatiDispersalMethod {
+    VANASPATI_DISPERSAL_METHOD_WIND = 0;
+    VANASPATI_DISPERSAL_METHOD_ANIMAL = 1;
+    VANASPATI_DISPERSAL_METHOD_GRAVITY = 2;
+    VANASPATI_DISPERSAL_METHOD_WATER = 3;
+    VANASPATI_DISPERSAL_METHOD_EXPLOSIVE = 4;
+}
+
+# The variant's name, as Rust's `{:?}` and serde write it; "" for a value that is none.
+#must_use
+#pure
+fn vanaspati_dispersal_method_name(k): cstring {
+    match k {
+        VANASPATI_DISPERSAL_METHOD_WIND => { return "Wind"; }
+        VANASPATI_DISPERSAL_METHOD_ANIMAL => { return "Animal"; }
+        VANASPATI_DISPERSAL_METHOD_GRAVITY => { return "Gravity"; }
+        VANASPATI_DISPERSAL_METHOD_WATER => { return "Water"; }
+        VANASPATI_DISPERSAL_METHOD_EXPLOSIVE => { return "Explosive"; }
+        _ => { return ""; }
+    }
+    return "";
+}
+
+# Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+fn vanaspati_dispersal_method_to_json(k, out: *VanaspatiBuf): i64 {
+    return _vanaspati_json_write_variant(k, &vanaspati_dispersal_method_name, 5, out);
+}
+
+# Reads the `n` bytes at `p` as a variant into the word at `out`.
+fn vanaspati_dispersal_method_from_json(out, p, n, err: *VanaspatiError): i64 {
+    return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_dispersal_method_name, 5);
+}
+
+# A seed: its VANASPATI_DISPERSAL_METHOD_*, its mass (g) and the speed it falls at (m/s).
+struct VanaspatiSeedProfile { method; mass_g: f64; terminal_velocity: f64; }
+
+#must_use
+fn _vanaspati_seed(method, mass_g: f64, terminal_velocity: f64): VanaspatiSeedProfile {
+    var s: VanaspatiSeedProfile;
+    s.method = method;
+    s.mass_g = mass_g;
+    s.terminal_velocity = terminal_velocity;
+    return s;
+}
+
+# A dandelion's: next to weightless, under its pappus.
+#must_use
+fn vanaspati_seed_profile_dandelion(): VanaspatiSeedProfile {
+    return _vanaspati_seed(VANASPATI_DISPERSAL_METHOD_WIND, 0.001, 0.3);
+}
+
+# A maple's winged samara.
+#must_use
+fn vanaspati_seed_profile_maple(): VanaspatiSeedProfile {
+    return _vanaspati_seed(VANASPATI_DISPERSAL_METHOD_WIND, 0.1, 0.9);
+}
+
+# An acorn: heavy, and falls where it hangs.
+#must_use
+fn vanaspati_seed_profile_acorn(): VanaspatiSeedProfile {
+    return _vanaspati_seed(VANASPATI_DISPERSAL_METHOD_GRAVITY, 6.0, 8.0);
+}
+
+# A coconut: large, and floats.
+#must_use
+fn vanaspati_seed_profile_coconut(): VanaspatiSeedProfile {
+    return _vanaspati_seed(VANASPATI_DISPERSAL_METHOD_WATER, 1400.0, 12.0);
+}
+
+# Appends `m` as JSON.
+fn vanaspati_seed_profile_to_json(m: *VanaspatiSeedProfile, out: *VanaspatiBuf): i64 {
+    var before = out.len;
+    var e = _vanaspati_buf_cstr(out, "{");
+    e = e | _vanaspati_json_put_key(out, "method") | vanaspati_dispersal_method_to_json(m.method, out);
+    e = e | _vanaspati_json_put_key(out, "mass_g") | _vanaspati_json_put_f64(out, m.mass_g);
+    e = e | _vanaspati_json_put_key(out, "terminal_velocity") | _vanaspati_json_put_f64(out, m.terminal_velocity);
+    e = e | _vanaspati_buf_cstr(out, "}");
+    if (e != VANASPATI_ERR_NONE) { out.len = before; }
+    return e;
+}
+
+# Reads the `n` bytes at `p` as such a JSON document into `m`, which a failure leaves as it was.
+fn vanaspati_seed_profile_from_json(m: *VanaspatiSeedProfile, p, n, err: *VanaspatiError): i64 {
+    var t: VanaspatiSeedProfile;
+    var r: VanaspatiJson;
+    var v = _vanaspati_json_struct(&r, _vanaspati_json_open(&r, p, n, err), 3);
+    t.method = _vanaspati_json_variant(&r, _vanaspati_json_field(&r, v, 0, "method"),
+      &vanaspati_dispersal_method_name, 5);
+    t.mass_g = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 1, "mass_g"));
+    t.terminal_velocity = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 2, "terminal_velocity"));
+    var e = _vanaspati_json_close(&r);
+    if (e == VANASPATI_ERR_NONE) { memcpy(m, &t, sizeof(VanaspatiSeedProfile)); }
+    return e;
+}
+
+# The farthest a seed of `seed_mass_g` (g) travels (m), let go at `release_height_m` (m):
+# - by wind, the time it falls times `wind_speed_m_s` (m/s), at a speed taken from the mass alone, 4 mass^0.3 m/s (a
+#   profile's terminal_velocity is not used); 0 without wind;
+# - by gravity, half the height; by animals 5,000 m, by water 10,000 m;
+# - thrown, 12 / sqrt(mass).
+# 0 when the mass is 0 or below or the height is negative.
+#must_use
+fn vanaspati_dispersal_distance(method, seed_mass_g: f64, release_height_m: f64, wind_speed_m_s: f64): f64 {
+    if (seed_mass_g <= 0.0 || release_height_m < 0.0) { return 0.0; }
+    var mass = _vanaspati_n(seed_mass_g);
+    var height = _vanaspati_n(release_height_m);
+    var far = _vanaspati_nan();
+    match method {
+        VANASPATI_DISPERSAL_METHOD_WIND => {
+            if (wind_speed_m_s <= 0.0) { return 0.0; }
+            var fall = _vanaspati_i(4) * _vanaspati_pow(mass, _vanaspati_q(3, 10));
+            far = height / fall * _vanaspati_n(wind_speed_m_s);
+        }
+        VANASPATI_DISPERSAL_METHOD_ANIMAL => { far = _vanaspati_i(5000); }
+        VANASPATI_DISPERSAL_METHOD_GRAVITY => { far = _vanaspati_scale(height, -1); }
+        VANASPATI_DISPERSAL_METHOD_WATER => { far = _vanaspati_i(10000); }
+        VANASPATI_DISPERSAL_METHOD_EXPLOSIVE => { far = _vanaspati_i(12) / _vanaspati_sqrt(mass); }
+        _ => { return F64_NAN; }
+    }
+    var distance: f64 = _vanaspati_f(far);
+    _vanaspati_trace_of("dispersal: dispersal_distance", "method", vanaspati_dispersal_method_name(method),
+      "seed_mass_g release_height_m wind_speed_m_s distance", seed_mass_g, release_height_m, wind_speed_m_s, distance);
+    return distance;
+}
+
+# The probability that a seed lands `distance_m` (m) from its parent: e^(-distance / l), with l 100 m for wind, 500 for
+# animals, 3 for gravity, 1,000 for water and 2 for a thrown seed. 0 for a negative distance.
+#must_use
+fn vanaspati_dispersal_probability(method, distance_m: f64): f64 {
+    if (distance_m < 0.0) { return 0.0; }
+    var scale = 0;
+    match method {
+        VANASPATI_DISPERSAL_METHOD_WIND => { scale = 100; }
+        VANASPATI_DISPERSAL_METHOD_ANIMAL => { scale = 500; }
+        VANASPATI_DISPERSAL_METHOD_GRAVITY => { scale = 3; }
+        VANASPATI_DISPERSAL_METHOD_WATER => { scale = 1000; }
+        VANASPATI_DISPERSAL_METHOD_EXPLOSIVE => { scale = 2; }
+        _ => { return F64_NAN; }
+    }
+    var prob: f64 = _vanaspati_f(_vanaspati_exp(_vanaspati_neg(_vanaspati_n(distance_m) / _vanaspati_i(scale))));
+    _vanaspati_trace_of("dispersal: dispersal_probability", "method", vanaspati_dispersal_method_name(method),
+      "distance_m prob", distance_m, prob);
+    return prob;
+}

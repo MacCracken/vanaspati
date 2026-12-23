@@ -1,0 +1,147 @@
+# presets.tcyr — every preset and every plant functional type, against the numbers in 1.0.1's source.
+
+include "src/vanaspati.cyr"
+
+# The struct at `m`, written by `to`, is `want`: its fields in their order, each to its last digit.
+fn is(to, m, what: cstring, want: cstring): i64 {
+    var out: VanaspatiBuf;
+    vanaspati_buf_init(&out, 0);
+    assert_eq(fncall2(to, m, &out), VANASPATI_ERR_NONE, what);
+    assert(out.len == strlen(want) && memeq(out.ptr, want, out.len) == 1, what);
+    vanaspati_buf_drop(&out);
+    return 0;
+}
+
+fn test_presets(): i64 {
+    var oak_growth: VanaspatiGrowthModel = vanaspati_growth_model_oak();
+    is(&vanaspati_growth_model_to_json, &oak_growth, "growth_model_oak",
+      "{\"max_height\":25.0,\"growth_rate\":0.005,\"initial_height\":0.1}");
+    var bamboo_growth: VanaspatiGrowthModel = vanaspati_growth_model_bamboo();
+    is(&vanaspati_growth_model_to_json, &bamboo_growth, "growth_model_bamboo",
+      "{\"max_height\":20.0,\"growth_rate\":0.05,\"initial_height\":0.1}");
+    var grass_growth: VanaspatiGrowthModel = vanaspati_growth_model_grass();
+    is(&vanaspati_growth_model_to_json, &grass_growth, "growth_model_grass",
+      "{\"max_height\":0.5,\"growth_rate\":0.1,\"initial_height\":0.01}");
+    var oak_root: VanaspatiRootSystem = vanaspati_root_system_oak();
+    is(&vanaspati_root_system_to_json, &oak_root, "root_system_oak",
+      "{\"root_type\":\"Taproot\",\"max_depth_m\":5.0,\"spread_radius_m\":15.0,"
+      + "\"water_uptake_rate\":200.0}");
+    var grass_root: VanaspatiRootSystem = vanaspati_root_system_grass();
+    is(&vanaspati_root_system_to_json, &grass_root, "root_system_grass",
+      "{\"root_type\":\"Fibrous\",\"max_depth_m\":0.3,\"spread_radius_m\":0.2,"
+      + "\"water_uptake_rate\":0.5}");
+    var mangrove_root: VanaspatiRootSystem = vanaspati_root_system_mangrove();
+    is(&vanaspati_root_system_to_json, &mangrove_root, "root_system_mangrove",
+      "{\"root_type\":\"Adventitious\",\"max_depth_m\":1.5,\"spread_radius_m\":5.0,"
+      + "\"water_uptake_rate\":50.0}");
+    var dandelion_dispersal: VanaspatiSeedProfile = vanaspati_seed_profile_dandelion();
+    is(&vanaspati_seed_profile_to_json, &dandelion_dispersal, "seed_profile_dandelion",
+      "{\"method\":\"Wind\",\"mass_g\":0.001,\"terminal_velocity\":0.3}");
+    var maple_dispersal: VanaspatiSeedProfile = vanaspati_seed_profile_maple();
+    is(&vanaspati_seed_profile_to_json, &maple_dispersal, "seed_profile_maple",
+      "{\"method\":\"Wind\",\"mass_g\":0.1,\"terminal_velocity\":0.9}");
+    var acorn_dispersal: VanaspatiSeedProfile = vanaspati_seed_profile_acorn();
+    is(&vanaspati_seed_profile_to_json, &acorn_dispersal, "seed_profile_acorn",
+      "{\"method\":\"Gravity\",\"mass_g\":6.0,\"terminal_velocity\":8.0}");
+    var coconut_dispersal: VanaspatiSeedProfile = vanaspati_seed_profile_coconut();
+    is(&vanaspati_seed_profile_to_json, &coconut_dispersal, "seed_profile_coconut",
+      "{\"method\":\"Water\",\"mass_g\":1400.0,\"terminal_velocity\":12.0}");
+    var oak_biomass: VanaspatiBiomassPool = vanaspati_biomass_pool_oak();
+    is(&vanaspati_biomass_pool_to_json, &oak_biomass, "biomass_pool_oak",
+      "{\"leaf_kg\":50.0,\"stem_kg\":2000.0,\"root_kg\":500.0,\"reproductive_kg\":20.0}");
+    var bamboo_biomass: VanaspatiBiomassPool = vanaspati_biomass_pool_bamboo();
+    is(&vanaspati_biomass_pool_to_json, &bamboo_biomass, "biomass_pool_bamboo",
+      "{\"leaf_kg\":15.0,\"stem_kg\":100.0,\"root_kg\":30.0,\"reproductive_kg\":5.0}");
+    var grass_biomass: VanaspatiBiomassPool = vanaspati_biomass_pool_grass();
+    is(&vanaspati_biomass_pool_to_json, &grass_biomass, "biomass_pool_grass",
+      "{\"leaf_kg\":0.02,\"stem_kg\":0.01,\"root_kg\":0.015,\"reproductive_kg\":0.005}");
+    var temperate_forest_decomposition: VanaspatiSoilCarbon = vanaspati_soil_carbon_temperate_forest();
+    is(&vanaspati_soil_carbon_to_json, &temperate_forest_decomposition, "soil_carbon_temperate_forest",
+      "{\"active\":0.5,\"slow\":3.0,\"passive\":8.0}");
+    var grassland_decomposition: VanaspatiSoilCarbon = vanaspati_soil_carbon_grassland();
+    is(&vanaspati_soil_carbon_to_json, &grassland_decomposition, "soil_carbon_grassland",
+      "{\"active\":0.3,\"slow\":2.0,\"passive\":5.0}");
+    var fertile_nitrogen: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_fertile();
+    is(&vanaspati_soil_nitrogen_to_json, &fertile_nitrogen, "soil_nitrogen_fertile",
+      "{\"available_n\":0.008,\"organic_n\":0.4}");
+    var forest_nitrogen: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_forest();
+    is(&vanaspati_soil_nitrogen_to_json, &forest_nitrogen, "soil_nitrogen_forest",
+      "{\"available_n\":0.004,\"organic_n\":0.5}");
+    var poor_nitrogen: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_poor();
+    is(&vanaspati_soil_nitrogen_to_json, &poor_nitrogen, "soil_nitrogen_poor",
+      "{\"available_n\":0.001,\"organic_n\":0.1}");
+    return 0;
+}
+
+fn test_plant_functional_types(): i64 {
+    var p: VanaspatiPftParams;
+    p = vanaspati_pft_params_from_type(0);
+    is(&vanaspati_pft_params_to_json, &p, "TropicalBroadleafEvergreen",
+      "{\"pft_type\":\"TropicalBroadleafEvergreen\",\"pathway\":\"C3\",\"pmax\":18.0,"
+      + "\"quantum_yield\":0.05,\"temp_optimum\":28.0,\"max_height\":40.0,\"growth_rate\":0.008,"
+      + "\"successional_stage\":\"Climax\",\"leaf_habit\":\"Evergreen\",\"sla\":18.0,\"lai_max\":8.0,"
+      + "\"leaf_n\":0.02,\"alloc_leaf\":0.25,\"alloc_stem\":0.45,\"alloc_root\":0.25,\"root_depth\":3.0,"
+      + "\"lifespan_years\":500.0,\"leaf_turnover\":0.5,\"root_turnover\":0.5,\"wood_n\":0.003,"
+      + "\"frost_threshold\":2.0,\"critical_n\":0.012}");
+    p = vanaspati_pft_params_from_type(1);
+    is(&vanaspati_pft_params_to_json, &p, "TemperateBroadleafDeciduous",
+      "{\"pft_type\":\"TemperateBroadleafDeciduous\",\"pathway\":\"C3\",\"pmax\":20.0,"
+      + "\"quantum_yield\":0.05,\"temp_optimum\":25.0,\"max_height\":25.0,\"growth_rate\":0.005,"
+      + "\"successional_stage\":\"MidSuccessional\",\"leaf_habit\":\"Deciduous\",\"sla\":25.0,"
+      + "\"lai_max\":7.0,\"leaf_n\":0.025,\"alloc_leaf\":0.3,\"alloc_stem\":0.35,\"alloc_root\":0.3,"
+      + "\"root_depth\":2.5,\"lifespan_years\":200.0,\"leaf_turnover\":1.0,\"root_turnover\":0.6,"
+      + "\"wood_n\":0.004,\"frost_threshold\":-15.0,\"critical_n\":0.012}");
+    p = vanaspati_pft_params_from_type(2);
+    is(&vanaspati_pft_params_to_json, &p, "TemperateNeedleleafEvergreen",
+      "{\"pft_type\":\"TemperateNeedleleafEvergreen\",\"pathway\":\"C3\",\"pmax\":12.0,"
+      + "\"quantum_yield\":0.04,\"temp_optimum\":22.0,\"max_height\":30.0,\"growth_rate\":0.004,"
+      + "\"successional_stage\":\"Climax\",\"leaf_habit\":\"Evergreen\",\"sla\":8.0,\"lai_max\":10.0,"
+      + "\"leaf_n\":0.012,\"alloc_leaf\":0.2,\"alloc_stem\":0.45,\"alloc_root\":0.3,\"root_depth\":2.0,"
+      + "\"lifespan_years\":400.0,\"leaf_turnover\":0.25,\"root_turnover\":0.5,\"wood_n\":0.003,"
+      + "\"frost_threshold\":-30.0,\"critical_n\":0.008}");
+    p = vanaspati_pft_params_from_type(3);
+    is(&vanaspati_pft_params_to_json, &p, "BorealNeedleleafEvergreen",
+      "{\"pft_type\":\"BorealNeedleleafEvergreen\",\"pathway\":\"C3\",\"pmax\":8.0,"
+      + "\"quantum_yield\":0.04,\"temp_optimum\":18.0,\"max_height\":20.0,\"growth_rate\":0.003,"
+      + "\"successional_stage\":\"Climax\",\"leaf_habit\":\"Evergreen\",\"sla\":6.0,\"lai_max\":8.0,"
+      + "\"leaf_n\":0.01,\"alloc_leaf\":0.2,\"alloc_stem\":0.4,\"alloc_root\":0.35,\"root_depth\":1.5,"
+      + "\"lifespan_years\":300.0,\"leaf_turnover\":0.15,\"root_turnover\":0.4,\"wood_n\":0.002,"
+      + "\"frost_threshold\":-45.0,\"critical_n\":0.008}");
+    p = vanaspati_pft_params_from_type(4);
+    is(&vanaspati_pft_params_to_json, &p, "C3Grass",
+      "{\"pft_type\":\"C3Grass\",\"pathway\":\"C3\",\"pmax\":20.0,\"quantum_yield\":0.05,"
+      + "\"temp_optimum\":22.0,\"max_height\":0.8,\"growth_rate\":0.08,"
+      + "\"successional_stage\":\"Pioneer\",\"leaf_habit\":\"Deciduous\",\"sla\":30.0,\"lai_max\":4.0,"
+      + "\"leaf_n\":0.025,\"alloc_leaf\":0.45,\"alloc_stem\":0.1,\"alloc_root\":0.4,\"root_depth\":0.5,"
+      + "\"lifespan_years\":5.0,\"leaf_turnover\":1.0,\"root_turnover\":0.8,\"wood_n\":0.005,"
+      + "\"frost_threshold\":-10.0,\"critical_n\":0.015}");
+    p = vanaspati_pft_params_from_type(5);
+    is(&vanaspati_pft_params_to_json, &p, "C4Grass",
+      "{\"pft_type\":\"C4Grass\",\"pathway\":\"C4\",\"pmax\":40.0,\"quantum_yield\":0.06,"
+      + "\"temp_optimum\":32.0,\"max_height\":1.5,\"growth_rate\":0.1,\"successional_stage\":\"Pioneer\","
+      + "\"leaf_habit\":\"Deciduous\",\"sla\":28.0,\"lai_max\":5.0,\"leaf_n\":0.015,\"alloc_leaf\":0.4,"
+      + "\"alloc_stem\":0.15,\"alloc_root\":0.4,\"root_depth\":1.0,\"lifespan_years\":3.0,"
+      + "\"leaf_turnover\":1.0,\"root_turnover\":0.8,\"wood_n\":0.004,\"frost_threshold\":-2.0,"
+      + "\"critical_n\":0.01}");
+    p = vanaspati_pft_params_from_type(6);
+    is(&vanaspati_pft_params_to_json, &p, "Shrub",
+      "{\"pft_type\":\"Shrub\",\"pathway\":\"C3\",\"pmax\":15.0,\"quantum_yield\":0.05,"
+      + "\"temp_optimum\":25.0,\"max_height\":3.0,\"growth_rate\":0.02,"
+      + "\"successional_stage\":\"Pioneer\",\"leaf_habit\":\"Evergreen\",\"sla\":12.0,\"lai_max\":4.0,"
+      + "\"leaf_n\":0.018,\"alloc_leaf\":0.3,\"alloc_stem\":0.3,\"alloc_root\":0.35,\"root_depth\":2.0,"
+      + "\"lifespan_years\":50.0,\"leaf_turnover\":0.4,\"root_turnover\":0.5,\"wood_n\":0.004,"
+      + "\"frost_threshold\":-10.0,\"critical_n\":0.01}");
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    test_group("presets");
+    test_presets();
+    test_plant_functional_types();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

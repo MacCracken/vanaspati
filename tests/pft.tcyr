@@ -1,0 +1,163 @@
+# pft.tcyr — the scenarios of 1.0.1's pft tests.
+
+include "src/vanaspati.cyr"
+include "tests/checks.cyr"
+
+fn test_all_pfts_construct(): i64 {
+    var list1: i64[7];
+    list1[0] = VANASPATI_PFT_TYPE_TROPICAL_BROADLEAF_EVERGREEN;
+    list1[1] = VANASPATI_PFT_TYPE_TEMPERATE_BROADLEAF_DECIDUOUS;
+    list1[2] = VANASPATI_PFT_TYPE_TEMPERATE_NEEDLELEAF_EVERGREEN;
+    list1[3] = VANASPATI_PFT_TYPE_BOREAL_NEEDLELEAF_EVERGREEN;
+    list1[4] = VANASPATI_PFT_TYPE_C3_GRASS;
+    list1[5] = VANASPATI_PFT_TYPE_C4_GRASS;
+    list1[6] = VANASPATI_PFT_TYPE_SHRUB;
+    var k2_2 = 0;
+    while (k2_2 < 7) {
+        var pft = list1[k2_2];
+        var p: VanaspatiPftParams = vanaspati_pft_params_from_type(pft);
+        less(0.0, p.pmax, "all pfts construct");
+        less(0.0, p.max_height, "all pfts construct");
+        less(0.0, p.sla, "all pfts construct");
+        k2_2 = k2_2 + 1;
+    }
+    return 0;
+}
+
+fn test_allocation_sums_to_one(): i64 {
+    var list1: i64[7];
+    list1[0] = VANASPATI_PFT_TYPE_TROPICAL_BROADLEAF_EVERGREEN;
+    list1[1] = VANASPATI_PFT_TYPE_TEMPERATE_BROADLEAF_DECIDUOUS;
+    list1[2] = VANASPATI_PFT_TYPE_TEMPERATE_NEEDLELEAF_EVERGREEN;
+    list1[3] = VANASPATI_PFT_TYPE_BOREAL_NEEDLELEAF_EVERGREEN;
+    list1[4] = VANASPATI_PFT_TYPE_C3_GRASS;
+    list1[5] = VANASPATI_PFT_TYPE_C4_GRASS;
+    list1[6] = VANASPATI_PFT_TYPE_SHRUB;
+    var k2_2 = 0;
+    while (k2_2 < 7) {
+        var pft = list1[k2_2];
+        var p: VanaspatiPftParams = vanaspati_pft_params_from_type(pft);
+        var t3: f64 = vanaspati_pft_params_alloc_reproductive(&p);
+        var sum: f64 = p.alloc_leaf + p.alloc_stem + p.alloc_root + t3;
+        near(sum, 1.0, 0.01, "allocation sums to one");
+        k2_2 = k2_2 + 1;
+    }
+    return 0;
+}
+
+fn test_c4_grass_has_c4_pathway(): i64 {
+    var p: VanaspatiPftParams = vanaspati_pft_params_from_type(VANASPATI_PFT_TYPE_C4_GRASS);
+    assert_eq(p.pathway, VANASPATI_PHOTOSYNTHESIS_PATHWAY_C4, "c4 grass has c4 pathway");
+    return 0;
+}
+
+fn test_c4_higher_pmax_than_c3(): i64 {
+    var c3: VanaspatiPftParams = vanaspati_pft_params_from_type(VANASPATI_PFT_TYPE_C3_GRASS);
+    var c4: VanaspatiPftParams = vanaspati_pft_params_from_type(VANASPATI_PFT_TYPE_C4_GRASS);
+    less(c3.pmax, c4.pmax, "c4 higher pmax than c3");
+    return 0;
+}
+
+fn test_tropical_tallest(): i64 {
+    var trop: VanaspatiPftParams = vanaspati_pft_params_from_type(VANASPATI_PFT_TYPE_TROPICAL_BROADLEAF_EVERGREEN);
+    var temp: VanaspatiPftParams = vanaspati_pft_params_from_type(VANASPATI_PFT_TYPE_TEMPERATE_BROADLEAF_DECIDUOUS);
+    less(temp.max_height, trop.max_height, "tropical tallest");
+    return 0;
+}
+
+fn test_boreal_most_cold_hardy(): i64 {
+    var boreal: VanaspatiPftParams = vanaspati_pft_params_from_type(VANASPATI_PFT_TYPE_BOREAL_NEEDLELEAF_EVERGREEN);
+    var tropical: VanaspatiPftParams = vanaspati_pft_params_from_type(VANASPATI_PFT_TYPE_TROPICAL_BROADLEAF_EVERGREEN);
+    less(boreal.frost_threshold, tropical.frost_threshold, "boreal most cold hardy");
+    return 0;
+}
+
+fn test_conifer_lower_sla(): i64 {
+    var conifer: VanaspatiPftParams = vanaspati_pft_params_from_type(VANASPATI_PFT_TYPE_TEMPERATE_NEEDLELEAF_EVERGREEN);
+    var broadleaf: VanaspatiPftParams =
+    vanaspati_pft_params_from_type(VANASPATI_PFT_TYPE_TEMPERATE_BROADLEAF_DECIDUOUS);
+    less(conifer.sla, broadleaf.sla, "conifer lower sla: needles have lower SLA");
+    return 0;
+}
+
+fn test_grass_short_lived(): i64 {
+    var grass: VanaspatiPftParams = vanaspati_pft_params_from_type(VANASPATI_PFT_TYPE_C3_GRASS);
+    var tree: VanaspatiPftParams = vanaspati_pft_params_from_type(VANASPATI_PFT_TYPE_TEMPERATE_BROADLEAF_DECIDUOUS);
+    less(grass.lifespan_years, tree.lifespan_years, "grass short lived");
+    return 0;
+}
+
+fn test_deciduous_full_leaf_turnover(): i64 {
+    var d: VanaspatiPftParams = vanaspati_pft_params_from_type(VANASPATI_PFT_TYPE_TEMPERATE_BROADLEAF_DECIDUOUS);
+    same(d.leaf_turnover, 1.0, "deciduous full leaf turnover");
+    return 0;
+}
+
+fn test_conifer_low_leaf_turnover(): i64 {
+    var c: VanaspatiPftParams = vanaspati_pft_params_from_type(VANASPATI_PFT_TYPE_BOREAL_NEEDLELEAF_EVERGREEN);
+    less(c.leaf_turnover, 0.3, "conifer low leaf turnover: boreal needles retained for years");
+    return 0;
+}
+
+fn test_is_woody_correct(): i64 {
+    var t1: VanaspatiPftParams = vanaspati_pft_params_from_type(VANASPATI_PFT_TYPE_TEMPERATE_BROADLEAF_DECIDUOUS);
+    assert(vanaspati_pft_params_is_woody(&t1), "is woody correct");
+    var t2: VanaspatiPftParams = vanaspati_pft_params_from_type(VANASPATI_PFT_TYPE_C3_GRASS);
+    var t3 = vanaspati_pft_params_is_woody(&t2);
+    assert(t3 == false, "is woody correct");
+    return 0;
+}
+
+fn test_is_conifer_correct(): i64 {
+    var t1: VanaspatiPftParams = vanaspati_pft_params_from_type(VANASPATI_PFT_TYPE_TEMPERATE_NEEDLELEAF_EVERGREEN);
+    assert(vanaspati_pft_params_is_conifer(&t1), "is conifer correct");
+    var t2: VanaspatiPftParams = vanaspati_pft_params_from_type(VANASPATI_PFT_TYPE_TEMPERATE_BROADLEAF_DECIDUOUS);
+    var t3 = vanaspati_pft_params_is_conifer(&t2);
+    assert(t3 == false, "is conifer correct");
+    return 0;
+}
+
+fn test_alloc_reproductive_positive(): i64 {
+    var list1: i64[3];
+    list1[0] = VANASPATI_PFT_TYPE_TROPICAL_BROADLEAF_EVERGREEN;
+    list1[1] = VANASPATI_PFT_TYPE_TEMPERATE_BROADLEAF_DECIDUOUS;
+    list1[2] = VANASPATI_PFT_TYPE_C3_GRASS;
+    var k2_2 = 0;
+    while (k2_2 < 3) {
+        var pft = list1[k2_2];
+        var p: VanaspatiPftParams = vanaspati_pft_params_from_type(pft);
+        at_most(0.0, vanaspati_pft_params_alloc_reproductive(&p), "alloc reproductive positive");
+        k2_2 = k2_2 + 1;
+    }
+    return 0;
+}
+
+fn test_grass_more_root_allocation(): i64 {
+    var grass: VanaspatiPftParams = vanaspati_pft_params_from_type(VANASPATI_PFT_TYPE_C3_GRASS);
+    at_most(grass.alloc_stem, grass.alloc_root, "grass more root allocation: grass is root-heavy");
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    test_group("pft");
+    test_all_pfts_construct();
+    test_allocation_sums_to_one();
+    test_c4_grass_has_c4_pathway();
+    test_c4_higher_pmax_than_c3();
+    test_tropical_tallest();
+    test_boreal_most_cold_hardy();
+    test_conifer_lower_sla();
+    test_grass_short_lived();
+    test_deciduous_full_leaf_turnover();
+    test_conifer_low_leaf_turnover();
+    test_is_woody_correct();
+    test_is_conifer_correct();
+    test_alloc_reproductive_positive();
+    test_grass_more_root_allocation();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

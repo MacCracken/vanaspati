@@ -1,0 +1,232 @@
+# season.tcyr — the scenarios of 1.0.1's season tests.
+
+include "src/vanaspati.cyr"
+include "tests/checks.cyr"
+
+fn test_summer_solstice_is_summer(): i64 {
+    assert_eq(vanaspati_season_from_day(172), VANASPATI_SEASON_SUMMER, "summer solstice is summer");
+    return 0;
+}
+
+fn test_winter_solstice_is_winter(): i64 {
+    assert_eq(vanaspati_season_from_day(356), VANASPATI_SEASON_WINTER, "winter solstice is winter");
+    return 0;
+}
+
+fn test_jan_1_is_winter(): i64 {
+    assert_eq(vanaspati_season_from_day(1), VANASPATI_SEASON_WINTER, "jan 1 is winter");
+    return 0;
+}
+
+fn test_summer_most_daylight(): i64 {
+    less(vanaspati_season_daylight_hours(VANASPATI_SEASON_WINTER),
+      vanaspati_season_daylight_hours(VANASPATI_SEASON_SUMMER), "summer most daylight");
+    return 0;
+}
+
+fn test_winter_no_growth(): i64 {
+    same(vanaspati_season_growth_modifier(VANASPATI_SEASON_WINTER), 0.0, "winter no growth");
+    return 0;
+}
+
+fn test_summer_max_growth(): i64 {
+    same(vanaspati_season_growth_modifier(VANASPATI_SEASON_SUMMER), 1.0, "summer max growth");
+    return 0;
+}
+
+fn test_day_zero_clamped_to_winter(): i64 {
+    assert_eq(vanaspati_season_from_day(0), VANASPATI_SEASON_WINTER, "day zero clamped to winter");
+    return 0;
+}
+
+fn test_day_above_365_clamped(): i64 {
+    assert_eq(vanaspati_season_from_day(500), VANASPATI_SEASON_WINTER, "day above 365 clamped");
+    return 0;
+}
+
+fn test_season_boundaries(): i64 {
+    assert_eq(vanaspati_season_from_day(79), VANASPATI_SEASON_WINTER, "season boundaries");
+    assert_eq(vanaspati_season_from_day(80), VANASPATI_SEASON_SPRING, "season boundaries");
+    assert_eq(vanaspati_season_from_day(171), VANASPATI_SEASON_SPRING, "season boundaries");
+    assert_eq(vanaspati_season_from_day(172), VANASPATI_SEASON_SUMMER, "season boundaries");
+    assert_eq(vanaspati_season_from_day(264), VANASPATI_SEASON_SUMMER, "season boundaries");
+    assert_eq(vanaspati_season_from_day(265), VANASPATI_SEASON_AUTUMN, "season boundaries");
+    assert_eq(vanaspati_season_from_day(355), VANASPATI_SEASON_AUTUMN, "season boundaries");
+    assert_eq(vanaspati_season_from_day(356), VANASPATI_SEASON_WINTER, "season boundaries");
+    assert_eq(vanaspati_season_from_day(365), VANASPATI_SEASON_WINTER, "season boundaries");
+    return 0;
+}
+
+fn test_daylight_summer_solstice_45n(): i64 {
+    var hours: f64 = vanaspati_daylight_hours_at(172, 45.0);
+    near(hours, 15.4, 0.5, "daylight summer solstice 45n: 45 deg N summer solstice should be ~15.4h");
+    return 0;
+}
+
+fn test_daylight_winter_solstice_45n(): i64 {
+    var hours: f64 = vanaspati_daylight_hours_at(356, 45.0);
+    near(hours, 8.6, 0.5, "daylight winter solstice 45n: 45 deg N winter solstice should be ~8.6h");
+    return 0;
+}
+
+fn test_daylight_equinox_near_12(): i64 {
+    var hours: f64 = vanaspati_daylight_hours_at(80, 45.0);
+    # vernal equinox
+    near(hours, 12.0, 0.5, "daylight equinox near 12: equinox should be ~12h");
+    return 0;
+}
+
+fn test_daylight_equator_always_near_12(): i64 {
+    var list1: i64[5];
+    list1[0] = 1;
+    list1[1] = 80;
+    list1[2] = 172;
+    list1[3] = 265;
+    list1[4] = 356;
+    var k2_2 = 0;
+    while (k2_2 < 5) {
+        var day = list1[k2_2];
+        var hours: f64 = vanaspati_daylight_hours_at(day, 0.0);
+        near(hours, 12.0, 0.3, "daylight equator always near 12: equator day");
+        k2_2 = k2_2 + 1;
+    }
+    return 0;
+}
+
+fn test_daylight_polar_midnight_sun(): i64 {
+    var hours: f64 = vanaspati_daylight_hours_at(172, 70.0);
+    # 70°N, summer solstice
+    same(hours, 24.0, "daylight polar midnight sun: should be midnight sun");
+    return 0;
+}
+
+fn test_daylight_north_pole_summer(): i64 {
+    same(vanaspati_daylight_hours_at(172, 90.0), 24.0, "daylight north pole summer: north pole summer = 24h");
+    return 0;
+}
+
+fn test_daylight_north_pole_winter(): i64 {
+    same(vanaspati_daylight_hours_at(356, 90.0), 0.0, "daylight north pole winter: north pole winter = 0h");
+    return 0;
+}
+
+fn test_daylight_south_pole_summer(): i64 {
+    same(vanaspati_daylight_hours_at(356, -90.0), 24.0, "daylight south pole summer: south pole summer = 24h");
+    return 0;
+}
+
+fn test_daylight_polar_night(): i64 {
+    var hours: f64 = vanaspati_daylight_hours_at(356, 70.0);
+    # 70°N, winter solstice
+    same(hours, 0.0, "daylight polar night: should be polar night");
+    return 0;
+}
+
+fn test_daylight_day_zero_clamped(): i64 {
+    var hours: f64 = vanaspati_daylight_hours_at(0, 45.0);
+    less(0.0, hours, "daylight day zero clamped");
+    # clamped to day 1
+    return 0;
+}
+
+fn test_southern_hemisphere_inverted(): i64 {
+    # January (day 15) in southern hemisphere should be summer
+    var south = vanaspati_season_from_day_latitude(15, -35.0);
+    assert_eq(south, VANASPATI_SEASON_SUMMER, "southern hemisphere inverted: Jan in southern hemisphere = summer");
+    return 0;
+}
+
+fn test_from_day_latitude_north_matches_from_day(): i64 {
+    var list1: i64[5];
+    list1[0] = 1;
+    list1[1] = 80;
+    list1[2] = 172;
+    list1[3] = 265;
+    list1[4] = 356;
+    var k2_2 = 0;
+    while (k2_2 < 5) {
+        var day = list1[k2_2];
+        assert_eq(vanaspati_season_from_day_latitude(day, 45.0), vanaspati_season_from_day(day),
+          "from day latitude north matches from day: northern hemisphere should match standard from_day");
+        k2_2 = k2_2 + 1;
+    }
+    return 0;
+}
+
+fn test_growth_modifier_at_summer_high(): i64 {
+    var m: f64 = vanaspati_growth_modifier_at(172, 45.0);
+    # ~15.4h daylight
+    less(0.8, m, "growth modifier at summer high: summer should have high growth modifier");
+    return 0;
+}
+
+fn test_growth_modifier_at_winter_low(): i64 {
+    var m: f64 = vanaspati_growth_modifier_at(356, 45.0);
+    # ~8.6h daylight
+    less(m, 0.15, "growth modifier at winter low: winter should have low growth modifier");
+    return 0;
+}
+
+fn test_growth_modifier_at_equator_stable(): i64 {
+    var summer: f64 = vanaspati_growth_modifier_at(172, 0.0);
+    var winter: f64 = vanaspati_growth_modifier_at(356, 0.0);
+    near(summer, winter, 0.1, "growth modifier at equator stable: equator should have stable growth year-round");
+    return 0;
+}
+
+fn test_growth_modifier_clamps_zero_one(): i64 {
+    var day = 1;
+    while (day <= 365) {
+        var list1: f64[5];
+        list1[0] = -70.0;
+        list1[1] = -45.0;
+        list1[2] = 0.0;
+        list1[3] = 45.0;
+        list1[4] = 70.0;
+        var k2_2 = 0;
+        while (k2_2 < 5) {
+            var lat: f64 = list1[k2_2];
+            var m: f64 = vanaspati_growth_modifier_at(day, lat);
+            at_most(0.0, m, "growth modifier clamps zero one: modifier must be 0-1");
+            at_most(m, 1.0, "growth modifier clamps zero one: modifier must be 0-1");
+            k2_2 = k2_2 + 1;
+        }
+        day = day + 1;
+    }
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    test_group("season");
+    test_summer_solstice_is_summer();
+    test_winter_solstice_is_winter();
+    test_jan_1_is_winter();
+    test_summer_most_daylight();
+    test_winter_no_growth();
+    test_summer_max_growth();
+    test_day_zero_clamped_to_winter();
+    test_day_above_365_clamped();
+    test_season_boundaries();
+    test_daylight_summer_solstice_45n();
+    test_daylight_winter_solstice_45n();
+    test_daylight_equinox_near_12();
+    test_daylight_equator_always_near_12();
+    test_daylight_polar_midnight_sun();
+    test_daylight_north_pole_summer();
+    test_daylight_north_pole_winter();
+    test_daylight_south_pole_summer();
+    test_daylight_polar_night();
+    test_daylight_day_zero_clamped();
+    test_southern_hemisphere_inverted();
+    test_from_day_latitude_north_matches_from_day();
+    test_growth_modifier_at_summer_high();
+    test_growth_modifier_at_winter_low();
+    test_growth_modifier_at_equator_stable();
+    test_growth_modifier_clamps_zero_one();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

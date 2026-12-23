@@ -1,0 +1,198 @@
+# succession.tcyr — the scenarios of 1.0.1's succession tests.
+
+include "src/vanaspati.cyr"
+include "tests/checks.cyr"
+
+fn test_climax_more_shade_tolerant(): i64 {
+    less(vanaspati_shade_tolerance(VANASPATI_SUCCESSIONAL_STAGE_PIONEER),
+      vanaspati_shade_tolerance(VANASPATI_SUCCESSIONAL_STAGE_CLIMAX), "climax more shade tolerant");
+    return 0;
+}
+
+fn test_shade_tolerance_in_range(): i64 {
+    var list1: i64[3];
+    list1[0] = VANASPATI_SUCCESSIONAL_STAGE_PIONEER;
+    list1[1] = VANASPATI_SUCCESSIONAL_STAGE_MID_SUCCESSIONAL;
+    list1[2] = VANASPATI_SUCCESSIONAL_STAGE_CLIMAX;
+    var k2_2 = 0;
+    while (k2_2 < 3) {
+        var stage = list1[k2_2];
+        var t: f64 = vanaspati_shade_tolerance(stage);
+        at_most(0.0, t, "shade tolerance in range");
+        at_most(t, 1.0, "shade tolerance in range");
+        k2_2 = k2_2 + 1;
+    }
+    return 0;
+}
+
+fn test_pioneer_grows_fastest(): i64 {
+    less(vanaspati_max_growth_rate_multiplier(VANASPATI_SUCCESSIONAL_STAGE_CLIMAX),
+      vanaspati_max_growth_rate_multiplier(VANASPATI_SUCCESSIONAL_STAGE_PIONEER), "pioneer grows fastest");
+    return 0;
+}
+
+fn test_mid_successional_baseline(): i64 {
+    same(vanaspati_max_growth_rate_multiplier(VANASPATI_SUCCESSIONAL_STAGE_MID_SUCCESSIONAL), 1.0,
+      "mid successional baseline");
+    return 0;
+}
+
+fn test_climax_lives_longest(): i64 {
+    less(vanaspati_typical_lifespan_years(VANASPATI_SUCCESSIONAL_STAGE_PIONEER),
+      vanaspati_typical_lifespan_years(VANASPATI_SUCCESSIONAL_STAGE_CLIMAX), "climax lives longest");
+    return 0;
+}
+
+fn test_lifespan_ordering(): i64 {
+    var p: f64 = vanaspati_typical_lifespan_years(VANASPATI_SUCCESSIONAL_STAGE_PIONEER);
+    var m: f64 = vanaspati_typical_lifespan_years(VANASPATI_SUCCESSIONAL_STAGE_MID_SUCCESSIONAL);
+    var c: f64 = vanaspati_typical_lifespan_years(VANASPATI_SUCCESSIONAL_STAGE_CLIMAX);
+    less(p, m, "lifespan ordering");
+    less(m, c, "lifespan ordering");
+    return 0;
+}
+
+fn test_establishment_full_light_all_establish(): i64 {
+    var list1: i64[3];
+    list1[0] = VANASPATI_SUCCESSIONAL_STAGE_PIONEER;
+    list1[1] = VANASPATI_SUCCESSIONAL_STAGE_MID_SUCCESSIONAL;
+    list1[2] = VANASPATI_SUCCESSIONAL_STAGE_CLIMAX;
+    var k2_2 = 0;
+    while (k2_2 < 3) {
+        var stage = list1[k2_2];
+        var p: f64 = vanaspati_establishment_probability(1.0, stage);
+        near(p, 1.0, 0.01, "establishment full light all establish");
+        k2_2 = k2_2 + 1;
+    }
+    return 0;
+}
+
+fn test_establishment_no_light(): i64 {
+    var list1: i64[3];
+    list1[0] = VANASPATI_SUCCESSIONAL_STAGE_PIONEER;
+    list1[1] = VANASPATI_SUCCESSIONAL_STAGE_MID_SUCCESSIONAL;
+    list1[2] = VANASPATI_SUCCESSIONAL_STAGE_CLIMAX;
+    var k2_2 = 0;
+    while (k2_2 < 3) {
+        var stage = list1[k2_2];
+        var p: f64 = vanaspati_establishment_probability(0.0, stage);
+        same(p, 0.0, "establishment no light");
+        k2_2 = k2_2 + 1;
+    }
+    return 0;
+}
+
+fn test_pioneer_needs_more_light_to_establish(): i64 {
+    var light: f64 = 0.3;
+    # 30% full sun
+    var pioneer: f64 = vanaspati_establishment_probability(light, VANASPATI_SUCCESSIONAL_STAGE_PIONEER);
+    var climax: f64 = vanaspati_establishment_probability(light, VANASPATI_SUCCESSIONAL_STAGE_CLIMAX);
+    less(pioneer, climax, "pioneer needs more light to establish: climax should establish better at low light");
+    return 0;
+}
+
+fn test_establishment_below_minimum_is_zero(): i64 {
+    # Pioneer needs >85% light
+    var p: f64 = vanaspati_establishment_probability(0.10, VANASPATI_SUCCESSIONAL_STAGE_PIONEER);
+    same(p, 0.0, "establishment below minimum is zero: pioneer can't establish at 10% light");
+    return 0;
+}
+
+fn test_displacement_full_light_is_zero(): i64 {
+    var d: f64 = vanaspati_competitive_displacement(1.0, VANASPATI_SUCCESSIONAL_STAGE_CLIMAX);
+    same(d, 0.0, "displacement full light is zero: full light gives no displacement");
+    return 0;
+}
+
+fn test_displacement_dark_understory(): i64 {
+    var d: f64 = vanaspati_competitive_displacement(0.1, VANASPATI_SUCCESSIONAL_STAGE_CLIMAX);
+    less(0.5, d, "displacement dark understory: dark understory gives strong climax displacement");
+    return 0;
+}
+
+fn test_climax_displaces_better_than_pioneer(): i64 {
+    var light: f64 = 0.3;
+    var climax: f64 = vanaspati_competitive_displacement(light, VANASPATI_SUCCESSIONAL_STAGE_CLIMAX);
+    var pioneer: f64 = vanaspati_competitive_displacement(light, VANASPATI_SUCCESSIONAL_STAGE_PIONEER);
+    less(pioneer, climax, "climax displaces better than pioneer");
+    return 0;
+}
+
+fn test_pioneer_fastest_in_full_sun(): i64 {
+    var p: f64 = vanaspati_effective_growth_multiplier(1.0, VANASPATI_SUCCESSIONAL_STAGE_PIONEER);
+    var c: f64 = vanaspati_effective_growth_multiplier(1.0, VANASPATI_SUCCESSIONAL_STAGE_CLIMAX);
+    less(c, p, "pioneer fastest in full sun: pioneer should dominate in full sun");
+    return 0;
+}
+
+fn test_climax_better_in_shade(): i64 {
+    var light: f64 = 0.15;
+    var p: f64 = vanaspati_effective_growth_multiplier(light, VANASPATI_SUCCESSIONAL_STAGE_PIONEER);
+    var c: f64 = vanaspati_effective_growth_multiplier(light, VANASPATI_SUCCESSIONAL_STAGE_CLIMAX);
+    less(p, c, "climax better in shade: climax should do better in shade");
+    return 0;
+}
+
+fn test_effective_growth_zero_light(): i64 {
+    var list1: i64[3];
+    list1[0] = VANASPATI_SUCCESSIONAL_STAGE_PIONEER;
+    list1[1] = VANASPATI_SUCCESSIONAL_STAGE_MID_SUCCESSIONAL;
+    list1[2] = VANASPATI_SUCCESSIONAL_STAGE_CLIMAX;
+    var k2_2 = 0;
+    while (k2_2 < 3) {
+        var stage = list1[k2_2];
+        same(vanaspati_effective_growth_multiplier(0.0, stage), 0.0, "effective growth zero light");
+        k2_2 = k2_2 + 1;
+    }
+    return 0;
+}
+
+fn test_crossover_point_exists(): i64 {
+    # There should be a light level where pioneer and climax rates cross
+    var pioneer_better = false;
+    var climax_better = false;
+    var i = 0;
+    while (i <= 10) {
+        var t1: f64 = f64_from(i);
+        var light: f64 = t1 / 10.0;
+        var p: f64 = vanaspati_effective_growth_multiplier(light, VANASPATI_SUCCESSIONAL_STAGE_PIONEER);
+        var c: f64 = vanaspati_effective_growth_multiplier(light, VANASPATI_SUCCESSIONAL_STAGE_CLIMAX);
+        if (p > c) {
+            pioneer_better = true;
+        }
+        if (c > p) {
+            climax_better = true;
+        }
+        i = i + 1;
+    }
+    assert(pioneer_better, "crossover point exists: should have a crossover between pioneer and climax dominance");
+    assert(climax_better, "crossover point exists: should have a crossover between pioneer and climax dominance");
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    test_group("succession");
+    test_climax_more_shade_tolerant();
+    test_shade_tolerance_in_range();
+    test_pioneer_grows_fastest();
+    test_mid_successional_baseline();
+    test_climax_lives_longest();
+    test_lifespan_ordering();
+    test_establishment_full_light_all_establish();
+    test_establishment_no_light();
+    test_pioneer_needs_more_light_to_establish();
+    test_establishment_below_minimum_is_zero();
+    test_displacement_full_light_is_zero();
+    test_displacement_dark_understory();
+    test_climax_displaces_better_than_pioneer();
+    test_pioneer_fastest_in_full_sun();
+    test_climax_better_in_shade();
+    test_effective_growth_zero_light();
+    test_crossover_point_exists();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

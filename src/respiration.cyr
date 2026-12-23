@@ -1,0 +1,124 @@
+# respiration.cyr — the carbon a plant spends on living and on growing.
+#
+# spec: respiration.rs
+
+# What respiration pays for.
+enum VanaspatiRespirationComponent {
+    # Keeping tissue alive.
+    VANASPATI_RESPIRATION_COMPONENT_MAINTENANCE = 0;
+    # Building it.
+    VANASPATI_RESPIRATION_COMPONENT_GROWTH = 1;
+}
+
+# The variant's name, as Rust's `{:?}` and serde write it; "" for a value that is none.
+#must_use
+#pure
+fn vanaspati_respiration_component_name(k): cstring {
+    match k {
+        VANASPATI_RESPIRATION_COMPONENT_MAINTENANCE => { return "Maintenance"; }
+        VANASPATI_RESPIRATION_COMPONENT_GROWTH => { return "Growth"; }
+        _ => { return ""; }
+    }
+    return "";
+}
+
+# Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+fn vanaspati_respiration_component_to_json(k, out: *VanaspatiBuf): i64 {
+    return _vanaspati_json_write_variant(k, &vanaspati_respiration_component_name, 2, out);
+}
+
+# Reads the `n` bytes at `p` as a variant into the word at `out`.
+fn vanaspati_respiration_component_from_json(out, p, n, err: *VanaspatiError): i64 {
+    return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_respiration_component_name, 2);
+}
+
+# What maintenance takes at a temperature, given a thousand times what it takes at 20 degrees C: 2^((T - 20) / 10) of
+# that, and a flat 0.1, a dormant plant's, below 0.
+#must_use
+fn _vanaspati_upkeep_at(thousandths: VanaspatiNum, temp_celsius: f64): VanaspatiNum {
+    if (temp_celsius < 0.0) { return thousandths / _vanaspati_i(10000); }
+    var factor = _vanaspati_exp2((_vanaspati_n(temp_celsius) - _vanaspati_i(20)) / _vanaspati_i(10));
+    return thousandths * factor / _vanaspati_i(1000);
+}
+
+# The maintenance respiration of tissue at 20 degrees C (kg C/kg N/day): 0.218 for live tissue (Ryan 1991: 0.0106 mol C
+# per mol N an hour, the rate of Biome-BGC and CLM too), and 0.010 for whole wood, of which about 5% is alive.
+#must_use
+fn vanaspati_organ_respiration_coefficient(is_woody: bool): f64 {
+    return _vanaspati_entry(_vanaspati_upkeep(is_woody), 1000);
+}
+
+#must_use
+fn _vanaspati_upkeep(is_woody: bool): i64 {
+    if (is_woody) { return 10; }
+    return 218;
+}
+
+# The maintenance respiration of live tissue (kg C/day): mass x N x 0.218 x 2^((T - 20) / 10), a tenth of the 20 degree
+# rate below 0. `biomass_kg` is dry mass (kg), `nitrogen_concentration` its nitrogen (kg N/kg, 0.005 to 0.02) and
+# `temp_celsius` the tissue's temperature (degrees C). For a tree, whose stem is mostly dead, see
+# vanaspati_partitioned_maintenance_respiration. 0 when the mass or the nitrogen is 0 or below.
+#must_use
+fn vanaspati_maintenance_respiration(biomass_kg: f64, nitrogen_concentration: f64, temp_celsius: f64): f64 {
+    if (biomass_kg <= 0.0 || nitrogen_concentration <= 0.0) { return 0.0; }
+    var nitrogen = _vanaspati_n(biomass_kg) * _vanaspati_n(nitrogen_concentration);
+    var each = nitrogen * _vanaspati_i(_vanaspati_upkeep(false));
+    var r_m: f64 = _vanaspati_f(_vanaspati_upkeep_at(each, temp_celsius));
+    _vanaspati_trace("respiration: maintenance_respiration", "biomass_kg nitrogen_concentration temp_celsius r_m",
+      biomass_kg, nitrogen_concentration, temp_celsius, r_m);
+    return r_m;
+}
+
+# The maintenance respiration of a plant by organ (kg C/day): the leaves (`leaf_kg`, with `leaf_n` kg N/kg) at live
+# tissue's rate, the stem and the root (`stem_kg`, `root_kg`, with `wood_n`) at whole wood's. Fine roots go with the
+# leaves. A negative mass or concentration is nothing.
+#must_use
+fn vanaspati_partitioned_maintenance_respiration(leaf_kg: f64, stem_kg: f64, root_kg: f64, leaf_n: f64, wood_n: f64,
+  temp_celsius: f64): f64 {
+    var leaf = _vanaspati_some(leaf_kg) * _vanaspati_some(leaf_n) * _vanaspati_i(_vanaspati_upkeep(false));
+    var wood = (_vanaspati_some(stem_kg) + _vanaspati_some(root_kg)) * _vanaspati_some(wood_n);
+    var each = leaf + wood * _vanaspati_i(_vanaspati_upkeep(true));
+    var total: f64 = _vanaspati_f(_vanaspati_upkeep_at(each, temp_celsius));
+    _vanaspati_trace("respiration: partitioned_maintenance_respiration",
+      "leaf_kg stem_kg root_kg leaf_n wood_n temp_celsius total", leaf_kg, stem_kg, root_kg, leaf_n, wood_n,
+      temp_celsius, total);
+    return total;
+}
+
+# The carbon respired in building tissue from `new_biomass_carbon_kg` (kg C) set aside for it: a quarter. Amthor &
+# Baldocchi 2001 have 0.25 to 0.35 mol of CO2 for a mol of carbon in new tissue, which is 20 to 26% of the carbon set
+# aside. 0 when that is 0 or below.
+#must_use
+fn vanaspati_growth_respiration(new_biomass_carbon_kg: f64): f64 {
+    if (new_biomass_carbon_kg <= 0.0) { return 0.0; }
+    var r_g: f64 = _vanaspati_f(_vanaspati_scale(_vanaspati_n(new_biomass_carbon_kg), -2));
+    _vanaspati_trace("respiration: growth_respiration", "new_biomass_carbon_kg r_g", new_biomass_carbon_kg, r_g);
+    return r_g;
+}
+
+# The fraction of the carbon set aside for growth that building it respires: 0.25, and 0.35 for seeds and fruits, which
+# are rich in fat.
+#must_use
+fn vanaspati_growth_respiration_fraction(is_reproductive: bool): f64 {
+    if (is_reproductive) { return 0.35; }
+    return 0.25;
+}
+
+# All a plant respires: maintenance and growth (kg C/day), a negative one being nothing.
+#must_use
+fn vanaspati_total_autotrophic_respiration(maintenance_kg_c: f64, growth_kg_c: f64): f64 {
+    var ra: f64 = _vanaspati_f(_vanaspati_some(maintenance_kg_c) + _vanaspati_some(growth_kg_c));
+    _vanaspati_trace("respiration: total_autotrophic_respiration", "maintenance_kg_c growth_kg_c ra", maintenance_kg_c,
+      growth_kg_c, ra);
+    return ra;
+}
+
+# What respiration leaves of photosynthesis (kg C/day): negative when a plant lives on its reserves.
+#must_use
+fn vanaspati_net_primary_productivity_carbon(gross_photosynthesis_kg_c: f64, autotrophic_respiration_kg_c: f64): f64 {
+    var npp: f64 = _vanaspati_f(_vanaspati_n(gross_photosynthesis_kg_c) - _vanaspati_n(autotrophic_respiration_kg_c));
+    _vanaspati_trace("respiration: net_primary_productivity_carbon",
+      "gross_photosynthesis_kg_c autotrophic_respiration_kg_c npp", gross_photosynthesis_kg_c,
+      autotrophic_respiration_kg_c, npp);
+    return npp;
+}

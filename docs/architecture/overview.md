@@ -5,106 +5,108 @@
 ```text
 vanaspati/
 ├── Core plant physiology
-│   ├── growth.rs          — logistic growth model, stage enum, presets, water stress factor
-│   ├── photosynthesis.rs  — C3/C4/CAM pathways, light response, canopy competition, water stress
-│   ├── stomata.rs         — Ball-Berry conductance, VPD, transpiration, drought/VPD factors
-│   ├── root.rs            — root types, depth/spread, water uptake, zone fraction, stabilization
-│   ├── biomass.rs         — organ pools, allocation strategies, allometric scaling
-│   ├── respiration.rs     — maintenance (Ryan 1991) and growth respiration, NPP
-│   ├── lai.rs             — leaf area index: seasonal, drought, frost dynamics
-│   ├── evapotranspiration.rs — FAO-56 Penman-Monteith, reference ET₀
-│   ├── pft.rs             — plant functional type parameter sets
-│   └── phenology.rs       — GDD, chilling hours, phenological events, dormancy
+│   ├── growth.cyr         — logistic growth model, stage enum, presets, water stress factor
+│   ├── photosynthesis.cyr — C3/C4/CAM pathways, light response, canopy competition, water stress
+│   ├── stomata.cyr        — Ball-Berry conductance, VPD, transpiration, drought/VPD factors
+│   ├── root.cyr           — root types, depth/spread, water uptake, zone fraction, stabilization
+│   ├── biomass.cyr        — organ pools, allocation strategies, allometric scaling
+│   ├── respiration.cyr    — maintenance (Ryan 1991) and growth respiration, NPP
+│   ├── lai.cyr            — leaf area index: seasonal, drought, frost dynamics
+│   ├── evapotranspiration.cyr — FAO-56 Penman-Monteith, reference ET₀
+│   ├── pft.cyr            — plant functional type parameter sets
+│   └── phenology.cyr      — GDD, chilling hours, phenological events, dormancy
 │
 ├── Soil & resources
-│   ├── water.rs           — soil types, water storage, infiltration, drainage, daily balance
-│   ├── nitrogen.rs        — N pools, mineralization, uptake, leaching, stress factor
-│   └── decomposition.rs   — litter types, Q10 decay, nitrogen release, CENTURY SOM pools
+│   ├── water.cyr          — soil types, water storage, infiltration, drainage, daily balance
+│   ├── nitrogen.cyr       — N pools, mineralization, uptake, leaching, stress factor
+│   └── decomposition.cyr  — litter types, Q10 decay, nitrogen release, CENTURY SOM pools
 │
 ├── Reproduction & dispersal
-│   ├── pollination.rs     — pollination methods, distance-based probability
-│   ├── dispersal.rs       — dispersal methods, seed profiles, exponential kernel
-│   └── reproduction.rs    — vegetative methods, clonal spread, ramet production
+│   ├── pollination.cyr    — pollination methods, distance-based probability
+│   ├── dispersal.cyr      — dispersal methods, seed profiles, exponential kernel
+│   └── reproduction.cyr   — vegetative methods, clonal spread, ramet production
 │
 ├── Disturbance & interactions
-│   ├── mortality.rs       — age, drought, frost, fire, disease, windthrow, self-thinning
-│   ├── herbivory.rs       — grazing/browsing, compensatory growth, herbivory mortality
-│   ├── fire.rs            — fire strategies, bark protection, resprouting, serotiny
-│   ├── allelopathy.rs     — allelochemical production, soil accumulation, dose-response
-│   └── mycorrhiza.rs      — fungal types, nutrient enhancement, colonization, hyphal reach
+│   ├── mortality.cyr      — age, drought, frost, fire, disease, windthrow, self-thinning
+│   ├── herbivory.cyr      — grazing/browsing, compensatory growth, herbivory mortality
+│   ├── fire.cyr           — fire strategies, bark protection, resprouting, serotiny
+│   ├── allelopathy.cyr    — allelochemical production, soil accumulation, dose-response
+│   └── mycorrhiza.cyr     — fungal types, nutrient enhancement, colonization, hyphal reach
 │
 ├── Community dynamics
-│   ├── succession.rs      — pioneer/climax, shade tolerance, establishment, displacement
-│   ├── ecosystem.rs       — competition, diversity, NPP
-│   └── season.rs          — season enum, daylight hours, growth modifiers
+│   ├── succession.cyr     — pioneer/climax, shade tolerance, establishment, displacement
+│   ├── ecosystem.cyr      — competition, diversity, NPP
+│   └── season.cyr         — season enum, daylight hours, growth modifiers
 │
-├── Cross-crate integration
-│   ├── bridge.rs          — 20+ adapter functions for badal, ushma, pravash, jantu
-│   └── integration/
-│       └── soorat.rs      — visualization types (feature-gated: soorat-compat)
+├── Other libraries
+│   ├── bridge.cyr         — 20+ adapter functions for badal, ushma, pravash, jantu
+│   └── soorat.cyr         — records for drawing
 │
 ├── Infrastructure
-│   ├── error.rs           — VanaspatiError enum
-│   └── logging.rs         — optional tracing subscriber (feature-gated: logging)
+│   ├── num.cyr            — 128-bit floating point on integers: what every formula is worked in
+│   ├── owned.cyr          — growable buffers, and the memory a JSON reader uses
+│   ├── json.cyr           — reading and writing JSON as serde_json does
+│   ├── error.cyr          — error codes and their messages
+│   └── logging.cyr        — log events, compiled with VANASPATI_LOGGING
 │
-└── lib.rs                 — public re-exports, module documentation
+└── vanaspati.cyr          — includes them all, in the order of cyrius.cyml
 ```
 
-## Data Flow
+`dist/vanaspati.cyr` is all of `src/` in one file, made by `cyrius distlib`: what a consumer includes.
 
-Vanaspati is a **computation library** — it takes parameters in, returns numbers out. There is no internal state, no ECS, no runtime. Consumers call functions directly.
+## Data flow
+
+Vanaspati is a computation library: parameters go in, numbers come out. It keeps no state but the log level. A consumer
+calls functions, and owns the records it passes.
 
 ```text
 Consumer (kiran, joshua, jantu)
-    │
-    ├─ Growth: GrowthModel::oak().daily_growth(height)
-    ├─ Photosynthesis: photosynthesis_rate(pmax, alpha, par) × water_stress_factor(rwc)
-    ├─ Water: daily_water_balance(&mut soil, rain, transpiration, evaporation)
-    ├─ Nitrogen: daily_nitrogen_balance(&mut soil_n, temp, rwc, demand, roots, drain, water)
-    ├─ Carbon: partitioned_maintenance_respiration(...) → daily_som_turnover(&mut soil_c, litter, temp, wfps)
-    ├─ ET: penman_monteith_et(rn, g, temp, vpd, u2, surface_resistance(gs, lai), pressure)
-    ├─ Stomata: ball_berry_conductance(photo, co2, humidity) → transpiration_rate(gs, vpd)
-    ├─ Phenology: accumulated_gdd(temps, base) → event_reached(gdd, event)
-    ├─ Season: daylight_hours_at(day, latitude) → growth_modifier_at(day, latitude)
-    ├─ Mortality: drought_mortality(avail, demand) + fire_mortality(intensity, bark)
-    ├─ Ecosystem: competition_growth(N, r, K) + shannon_diversity(proportions)
-    ├─ Herbivory: biomass_removal(leaf, stem, root, repro, type, intensity)
-    ├─ Succession: effective_growth_multiplier(light, stage)
-    ├─ Fire: bark_protection(strategy) → resprout_vigor(strategy, intensity)
-    ├─ Mycorrhiza: enhanced_n_uptake(base, type, colonization)
-    ├─ Allelopathy: soil_concentration(old, input, temp, moisture) → growth_inhibition(conc, sens)
-    └─ Bridge: solar_to_par(), humidity_to_vpd(), herbivore_to_biomass_loss(), etc.
+    ├─ Growth: vanaspati_growth_model_daily_growth(&oak, height)
+    ├─ Photosynthesis: vanaspati_photosynthesis_rate(pmax, alpha, par) x vanaspati_water_stress_factor(rwc)
+    ├─ Water: vanaspati_daily_water_balance(&soil, rain, transpiration, evaporation)
+    ├─ Nitrogen: vanaspati_daily_nitrogen_balance(&soil_n, temp, rwc, demand, roots, drain, water)
+    ├─ Carbon: vanaspati_partitioned_maintenance_respiration(..), vanaspati_daily_som_turnover(&soil_c, litter, temp, wfps)
+    ├─ ET: vanaspati_penman_monteith_et(rn, g, temp, vpd, u2, vanaspati_surface_resistance(gs, lai), pressure)
+    └─ Season: vanaspati_growth_modifier_at(day, latitude)
 ```
 
-## Dependency Stack
+Inside a function: the f64 arguments become `VanaspatiNum`s, the formula is worked in those, and the result is rounded to
+an f64 once. A function that needs another's result takes its unrounded form, a private `_vanaspati_` function.
+
+## Truth and tests
 
 ```text
-vanaspati
-├── hisab            — math primitives (inverse_lerp; features transforms + num)
-├── serde + derive   — serialization for save/load
-├── thiserror        — error derive macros
-├── tracing          — structured logging (always available)
-└── tracing-subscriber (optional, feature = "logging")
+scripts/truth/model.py   every formula from its definition, in MPFR; reads neither the port nor the Rust crate
+scripts/truth/gen.py     → tests/golden/rows.bin, tests/golden_calls.cyr   → tests/golden.tcyr   each number returned
+scripts/truth/num.py     → tests/golden/num.bin                            → tests/num.tcyr      the arithmetic
+scripts/truth/example.py → docs/examples/basic.expected                                          the example's text
+tests/<module>.tcyr      1.0.1's scenarios      json, soorat, presets, limits, logging: what is not one number
+tests/vanaspati.fcyr     random and damaged arguments      tests/vanaspati.bcyr   1.0.1's 100 benches
 ```
+
+`tests/golden/` is not in git; the digests in `scripts/truth/` are, and the gates check that the rows still match them.
+
+## Dependencies
+
+The Cyrius standard library: alloc, bayan (JSON), fnptr, freelist, ganita, math, str, string, and sakshi for log events.
+`lib/` holds them at the version pinned in `cyrius.cyml`; `cyrius deps` fills it.
 
 ## Consumers
 
-| Crate     | What it uses                                                |
+| Consumer  | What it uses                                                |
 |-----------|-------------------------------------------------------------|
 | kiran     | Growth, seasons, photosynthesis for vegetation rendering    |
 | joshua    | Full ecosystem: water, nitrogen, succession, fire, herbivory|
 | garjan    | Seasonal state for foliage sound synthesis                  |
 | jantu     | Habitat/food via bridge, herbivory for feeding interactions |
 
-## Design Principles
+## Design principles
 
-- **Pure functions** — no mutable global state, no side effects beyond tracing
-- **f32 throughout** — game/simulation precision, consistent numeric type
-- **Factory presets** — quick start with realistic defaults (oak, bamboo, grass, etc.)
-- **`#[must_use]`** — all pure functions annotated to prevent silent result discard
-- **`#[non_exhaustive]`** — all public enums are extensible without breaking changes
-- **`#[inline]`** — hot-path and small functions hinted for inlining
-- **Feature-gated optionals** — logging and soorat-compat are opt-in
-- **Serializable** — all types derive `Serialize`/`Deserialize` for save/load
-- **Structured logging** — every operation traced with parameters for audit trail
-- **No `unwrap()`** — safe defaults and clamping throughout library code
+- **Accuracy first** — one error limit for every function, below 1 ulp ([ADR 002](../adr/002-one-error-limit.md))
+- **The same bits on every target** — integer arithmetic, no libm
+- **Pure functions** — nothing but the record a daily balance is given changes
+- **f64 throughout**
+- **Presets** — oak, bamboo, grass and others, to start from
+- **`#must_use`** on every pure function
+- **No failing formulas** — out of range is a documented number or NaN; only memory and JSON return error codes
+- **JSON as 1.0.1's** — saved data still reads

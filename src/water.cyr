@@ -1,0 +1,419 @@
+# water.cyr — the water in a column of soil: rain in, drainage, roots and evaporation out.
+#
+# spec: water.rs
+#
+# All water is in mm, which is litres a square metre.
+
+# A soil's texture.
+enum VanaspatiSoilType {
+    # Drains fast and holds little.
+    VANASPATI_SOIL_TYPE_SAND = 0;
+    VANASPATI_SOIL_TYPE_SANDY_LOAM = 1;
+    # Holds and drains in balance.
+    VANASPATI_SOIL_TYPE_LOAM = 2;
+    VANASPATI_SOIL_TYPE_CLAY_LOAM = 3;
+    # Holds much, and drains slowly.
+    VANASPATI_SOIL_TYPE_CLAY = 4;
+}
+
+# The variant's name, as Rust's `{:?}` and serde write it; "" for a value that is none.
+#must_use
+#pure
+fn vanaspati_soil_type_name(k): cstring {
+    match k {
+        VANASPATI_SOIL_TYPE_SAND => { return "Sand"; }
+        VANASPATI_SOIL_TYPE_SANDY_LOAM => { return "SandyLoam"; }
+        VANASPATI_SOIL_TYPE_LOAM => { return "Loam"; }
+        VANASPATI_SOIL_TYPE_CLAY_LOAM => { return "ClayLoam"; }
+        VANASPATI_SOIL_TYPE_CLAY => { return "Clay"; }
+        _ => { return ""; }
+    }
+    return "";
+}
+
+# Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+fn vanaspati_soil_type_to_json(k, out: *VanaspatiBuf): i64 {
+    return _vanaspati_json_write_variant(k, &vanaspati_soil_type_name, 5, out);
+}
+
+# Reads the `n` bytes at `p` as a variant into the word at `out`.
+fn vanaspati_soil_type_from_json(out, p, n, err: *VanaspatiError): i64 {
+    return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_soil_type_name, 5);
+}
+
+# A column of soil: its VANASPATI_SOIL_TYPE_* and depth (m), the water in it, and the water it holds when saturated,
+# once it has drained (field capacity) and when plants can take no more (wilting point), all in mm.
+struct VanaspatiSoilWater {
+    soil_type; depth_m: f64; water_content_mm: f64; saturation_mm: f64; field_capacity_mm: f64; wilting_point_mm: f64;
+}
+
+# A texture's water by volume, in hundredths: saturated, at field capacity (33 kPa) and at wilting point (1500 kPa),
+# from Saxton & Rawls 2006, Table 3, whose texture classes these are.
+#must_use
+#pure
+fn _vanaspati_soil_hundredths(soil_type): (i64, i64, i64) {
+    match soil_type {
+        VANASPATI_SOIL_TYPE_SAND => { return (46, 10, 5); }
+        VANASPATI_SOIL_TYPE_SANDY_LOAM => { return (45, 18, 8); }
+        VANASPATI_SOIL_TYPE_LOAM => { return (46, 28, 14); }
+        VANASPATI_SOIL_TYPE_CLAY_LOAM => { return (48, 36, 22); }
+        VANASPATI_SOIL_TYPE_CLAY => { return (50, 42, 30); }
+        _ => { return (0, 0, 0); }
+    }
+    return (0, 0, 0);
+}
+
+# A column of `soil_type` `depth_m` (m) deep, at field capacity.
+#must_use
+fn vanaspati_soil_water_new(soil_type, depth_m: f64): VanaspatiSoilWater {
+    var full, field, wilting = _vanaspati_soil_hundredths(soil_type);
+    var tens = _vanaspati_n(depth_m) * _vanaspati_i(10);                    # a hundredth of the depth, in mm
+    if (full == 0) { tens = _vanaspati_nan(); }
+    var s: VanaspatiSoilWater;
+    s.soil_type = soil_type;
+    s.depth_m = depth_m;
+    s.saturation_mm = _vanaspati_f(tens * _vanaspati_i(full));
+    s.field_capacity_mm = _vanaspati_f(tens * _vanaspati_i(field));
+    s.wilting_point_mm = _vanaspati_f(tens * _vanaspati_i(wilting));
+    s.water_content_mm = s.field_capacity_mm;
+    return s;
+}
+
+# A metre of sand.
+#must_use
+fn vanaspati_soil_water_sand(): VanaspatiSoilWater {
+    return vanaspati_soil_water_new(VANASPATI_SOIL_TYPE_SAND, 1.0);
+}
+
+# A metre of loam.
+#must_use
+fn vanaspati_soil_water_loam(): VanaspatiSoilWater {
+    return vanaspati_soil_water_new(VANASPATI_SOIL_TYPE_LOAM, 1.0);
+}
+
+# A metre of clay.
+#must_use
+fn vanaspati_soil_water_clay(): VanaspatiSoilWater {
+    return vanaspati_soil_water_new(VANASPATI_SOIL_TYPE_CLAY, 1.0);
+}
+
+# Appends `m` as JSON.
+fn vanaspati_soil_water_to_json(m: *VanaspatiSoilWater, out: *VanaspatiBuf): i64 {
+    var before = out.len;
+    var e = _vanaspati_buf_cstr(out, "{");
+    e = e | _vanaspati_json_put_key(out, "soil_type") | vanaspati_soil_type_to_json(m.soil_type, out);
+    e = e | _vanaspati_json_put_key(out, "depth_m") | _vanaspati_json_put_f64(out, m.depth_m);
+    e = e | _vanaspati_json_put_key(out, "water_content_mm") | _vanaspati_json_put_f64(out, m.water_content_mm);
+    e = e | _vanaspati_json_put_key(out, "saturation_mm") | _vanaspati_json_put_f64(out, m.saturation_mm);
+    e = e | _vanaspati_json_put_key(out, "field_capacity_mm") | _vanaspati_json_put_f64(out, m.field_capacity_mm);
+    e = e | _vanaspati_json_put_key(out, "wilting_point_mm") | _vanaspati_json_put_f64(out, m.wilting_point_mm);
+    e = e | _vanaspati_buf_cstr(out, "}");
+    if (e != VANASPATI_ERR_NONE) { out.len = before; }
+    return e;
+}
+
+# Reads the `n` bytes at `p` as such a JSON document into `m`, which a failure leaves as it was.
+fn vanaspati_soil_water_from_json(m: *VanaspatiSoilWater, p, n, err: *VanaspatiError): i64 {
+    var t: VanaspatiSoilWater;
+    var r: VanaspatiJson;
+    var v = _vanaspati_json_struct(&r, _vanaspati_json_open(&r, p, n, err), 6);
+    t.soil_type = _vanaspati_json_variant(&r, _vanaspati_json_field(&r, v, 0, "soil_type"),
+      &vanaspati_soil_type_name, 5);
+    t.depth_m = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 1, "depth_m"));
+    t.water_content_mm = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 2, "water_content_mm"));
+    t.saturation_mm = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 3, "saturation_mm"));
+    t.field_capacity_mm = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 4, "field_capacity_mm"));
+    t.wilting_point_mm = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 5, "wilting_point_mm"));
+    var e = _vanaspati_json_close(&r);
+    if (e == VANASPATI_ERR_NONE) { memcpy(m, &t, sizeof(VanaspatiSoilWater)); }
+    return e;
+}
+
+# max(a - b, 0), exactly.
+#must_use
+fn _vanaspati_over(a: f64, b: f64): VanaspatiNum {
+    return _vanaspati_max(_vanaspati_n(a) - _vanaspati_n(b), _vanaspati_zero());
+}
+
+# The water plants can still take (mm).
+#must_use
+fn vanaspati_soil_water_available_water_mm(s: *VanaspatiSoilWater): f64 {
+    return _vanaspati_f(_vanaspati_over(s.water_content_mm, s.wilting_point_mm));
+}
+
+# The most they could take, from field capacity to wilting point (mm).
+#must_use
+fn vanaspati_soil_water_available_capacity_mm(s: *VanaspatiSoilWater): f64 {
+    return _vanaspati_f(_vanaspati_over(s.field_capacity_mm, s.wilting_point_mm));
+}
+
+# The relative water content: the first over the second, at most 1. 0 for a soil that holds nothing for plants.
+#must_use
+fn vanaspati_soil_water_relative_water_content(s: *VanaspatiSoilWater): f64 {
+    var most = _vanaspati_over(s.field_capacity_mm, s.wilting_point_mm);
+    if (_vanaspati_none(most)) { return 0.0; }
+    var rwc: f64 = _vanaspati_f(_vanaspati_unit(_vanaspati_over(s.water_content_mm, s.wilting_point_mm) / most));
+    _vanaspati_trace("water: relative_water_content", "water_content_mm rwc", s.water_content_mm, rwc);
+    return rwc;
+}
+
+# The water by volume (m3/m3). 0 for a column with no depth.
+#must_use
+fn vanaspati_soil_water_volumetric_water_content(s: *VanaspatiSoilWater): f64 {
+    if (s.depth_m <= 0.0) { return 0.0; }
+    return _vanaspati_f(_vanaspati_n(s.water_content_mm) / (_vanaspati_n(s.depth_m) * _vanaspati_i(1000)));
+}
+
+# Whether the soil holds all it can.
+#must_use
+fn vanaspati_soil_water_is_saturated(s: *VanaspatiSoilWater): bool {
+    return s.water_content_mm >= s.saturation_mm;
+}
+
+# Whether plants can take nothing more from it.
+#must_use
+fn vanaspati_soil_water_is_wilted(s: *VanaspatiSoilWater): bool {
+    return s.water_content_mm <= s.wilting_point_mm;
+}
+
+# The rain that would bring it back to field capacity (mm).
+#must_use
+fn vanaspati_soil_water_deficit_mm(s: *VanaspatiSoilWater): f64 {
+    return _vanaspati_f(_vanaspati_over(s.field_capacity_mm, s.water_content_mm));
+}
+
+# Adds `water_mm` (mm) up to saturation. Returns what runs off (mm); 0 when it is 0 or below.
+fn vanaspati_soil_water_add_water(s: *VanaspatiSoilWater, water_mm: f64): f64 {
+    if (water_mm <= 0.0) { return 0.0; }
+    var water = _vanaspati_n(water_mm);
+    var content = _vanaspati_n(s.water_content_mm);
+    var over = _vanaspati_zero();
+    if (_vanaspati_lt(water, _vanaspati_over(s.saturation_mm, s.water_content_mm))) {
+        s.water_content_mm = _vanaspati_f(content + water);
+    } elif (s.water_content_mm < s.saturation_mm) {
+        over = _vanaspati_sum(water, content, _vanaspati_neg(_vanaspati_n(s.saturation_mm)), over);
+        s.water_content_mm = s.saturation_mm;
+    } else {
+        over = water;
+    }
+    var runoff: f64 = _vanaspati_f(over);
+    _vanaspati_trace("water: add_water", "water_mm runoff content", water_mm, runoff, s.water_content_mm);
+    return runoff;
+}
+
+# Takes `water_mm` (mm), or all there is. Returns what was taken (mm); 0 when it is 0 or below.
+fn vanaspati_soil_water_remove_water(s: *VanaspatiSoilWater, water_mm: f64): f64 {
+    if (water_mm <= 0.0) { return 0.0; }
+    var content = _vanaspati_n(s.water_content_mm);
+    var taken = _vanaspati_min(_vanaspati_n(water_mm), content);
+    s.water_content_mm = _vanaspati_f(content - taken);
+    var actual: f64 = _vanaspati_f(taken);
+    _vanaspati_trace("water: remove_water", "water_mm actual content", water_mm, actual, s.water_content_mm);
+    return actual;
+}
+
+# The part of the water above field capacity that drains in a day, in hundredths: a rate that goes with the soil's
+# conductivity.
+#must_use
+fn _vanaspati_drainage(soil_type): VanaspatiNum {
+    match soil_type {
+        VANASPATI_SOIL_TYPE_SAND => { return _vanaspati_i(60); }
+        VANASPATI_SOIL_TYPE_SANDY_LOAM => { return _vanaspati_i(40); }
+        VANASPATI_SOIL_TYPE_LOAM => { return _vanaspati_i(25); }
+        VANASPATI_SOIL_TYPE_CLAY_LOAM => { return _vanaspati_i(15); }
+        VANASPATI_SOIL_TYPE_CLAY => { return _vanaspati_i(8); }
+        _ => { return _vanaspati_nan(); }
+    }
+    return _vanaspati_nan();
+}
+
+# Drains the soil toward field capacity for `fraction_of_day` of a day, held to 0 to 1: a day takes 60% of the water
+# above it from sand, 40% from sandy loam, 25% from loam, 15% from clay loam and 8% from clay. Returns what drained
+# (mm).
+fn vanaspati_soil_water_drain(s: *VanaspatiSoilWater, fraction_of_day: f64): f64 {
+    var excess = _vanaspati_over(s.water_content_mm, s.field_capacity_mm);
+    if (_vanaspati_none(excess)) { return 0.0; }
+    var part = _vanaspati_drainage(s.soil_type) * _vanaspati_unit(_vanaspati_n(fraction_of_day));
+    var out = excess * part / _vanaspati_i(100);
+    s.water_content_mm = _vanaspati_f(_vanaspati_n(s.water_content_mm) - out);
+    var drained: f64 = _vanaspati_f(out);
+    _vanaspati_trace("water: drain", "fraction_of_day drained content", fraction_of_day, drained, s.water_content_mm);
+    return drained;
+}
+
+# How fast water moves through the saturated soil (mm/day): the means of Rawls, Brakensiek & Saxton 1982, 21, 2.59,
+# 1.32, 0.23 and 0.06 cm/h from sand to clay, times 240.
+#must_use
+fn vanaspati_saturated_conductivity(soil_type): f64 {
+    return _vanaspati_entry(_vanaspati_conductivity(soil_type), 10);
+}
+
+# vanaspati_saturated_conductivity in tenths, or -1 for no soil.
+#must_use
+#pure
+fn _vanaspati_conductivity(soil_type): i64 {
+    match soil_type {
+        VANASPATI_SOIL_TYPE_SAND => { return 50400; }
+        VANASPATI_SOIL_TYPE_SANDY_LOAM => { return 6216; }
+        VANASPATI_SOIL_TYPE_LOAM => { return 3168; }
+        VANASPATI_SOIL_TYPE_CLAY_LOAM => { return 552; }
+        VANASPATI_SOIL_TYPE_CLAY => { return 144; }
+        _ => { return -1; }
+    }
+    return -1;
+}
+
+# How fast rain soaks in (mm/h), by a simplified Green-Ampt: Ks (1 + deficit / depth), but no faster than it falls.
+# `deficit_mm` (mm) is what the soil lacks of saturation, a negative one being none, `depth_mm` (mm) the wetting front's
+# depth and `rainfall_rate_mm_hr` (mm/h) the rain. 0 when the rain or the depth is 0 or below.
+#must_use
+fn vanaspati_infiltration_rate(soil_type, deficit_mm: f64, depth_mm: f64, rainfall_rate_mm_hr: f64): f64 {
+    if (rainfall_rate_mm_hr <= 0.0 || depth_mm <= 0.0) { return 0.0; }
+    var ks = _vanaspati_conductivity(soil_type);
+    if (ks < 0) { return F64_NAN; }
+    var front = _vanaspati_n(depth_mm);
+    var rate = _vanaspati_q(ks, 240);                             # behind a front already past any depth
+    if (front.e != _VANASPATI_E_INF) {
+        rate = _vanaspati_i(ks) * (front + _vanaspati_some(deficit_mm)) / (front * _vanaspati_i(240));
+    }
+    var effective: f64 = _vanaspati_f(_vanaspati_min(rate, _vanaspati_n(rainfall_rate_mm_hr)));
+    _vanaspati_trace_of("water: infiltration_rate", "soil_type", vanaspati_soil_type_name(soil_type),
+      "deficit_mm depth_mm rainfall_rate_mm_hr effective", deficit_mm, depth_mm, rainfall_rate_mm_hr, effective);
+    return effective;
+}
+
+# The evaporation from bare soil (mm/day): the potential (mm/day) times sqrt(content / field capacity), at most all of
+# it (Philip 1957's second stage). The two contents in mm. 0 when any of them is 0 or below.
+#must_use
+fn vanaspati_soil_evaporation(potential_evaporation_mm_day: f64, water_content_mm: f64, field_capacity_mm: f64): f64 {
+    var evap: f64 = _vanaspati_f(_vanaspati_drying(potential_evaporation_mm_day, _vanaspati_n(water_content_mm),
+        _vanaspati_n(field_capacity_mm)));
+    _vanaspati_trace("water: soil_evaporation", "potential_evaporation_mm_day water_content_mm field_capacity_mm evap",
+      potential_evaporation_mm_day, water_content_mm, field_capacity_mm, evap);
+    return evap;
+}
+
+#must_use
+fn _vanaspati_drying(potential: f64, content: VanaspatiNum, field_capacity: VanaspatiNum): VanaspatiNum {
+    if (potential <= 0.0 || _vanaspati_none(content) || _vanaspati_none(field_capacity)) { return _vanaspati_zero(); }
+    var ratio = _vanaspati_min(content / field_capacity, _vanaspati_i(1));
+    return _vanaspati_n(potential) * _vanaspati_sqrt(ratio);
+}
+
+# A day's water, all in mm: the rain, what of it soaked in and what ran off, what drained below the roots, and what left
+# through stomata and from the soil's surface.
+struct VanaspatiWaterFluxes {
+    rainfall_mm: f64; infiltration_mm: f64; runoff_mm: f64;
+    drainage_mm: f64; transpiration_mm: f64; evaporation_mm: f64;
+}
+
+# Appends `m` as JSON.
+fn vanaspati_water_fluxes_to_json(m: *VanaspatiWaterFluxes, out: *VanaspatiBuf): i64 {
+    var before = out.len;
+    var e = _vanaspati_buf_cstr(out, "{");
+    e = e | _vanaspati_json_put_key(out, "rainfall_mm") | _vanaspati_json_put_f64(out, m.rainfall_mm);
+    e = e | _vanaspati_json_put_key(out, "infiltration_mm") | _vanaspati_json_put_f64(out, m.infiltration_mm);
+    e = e | _vanaspati_json_put_key(out, "runoff_mm") | _vanaspati_json_put_f64(out, m.runoff_mm);
+    e = e | _vanaspati_json_put_key(out, "drainage_mm") | _vanaspati_json_put_f64(out, m.drainage_mm);
+    e = e | _vanaspati_json_put_key(out, "transpiration_mm") | _vanaspati_json_put_f64(out, m.transpiration_mm);
+    e = e | _vanaspati_json_put_key(out, "evaporation_mm") | _vanaspati_json_put_f64(out, m.evaporation_mm);
+    e = e | _vanaspati_buf_cstr(out, "}");
+    if (e != VANASPATI_ERR_NONE) { out.len = before; }
+    return e;
+}
+
+# Reads the `n` bytes at `p` as such a JSON document into `m`, which a failure leaves as it was.
+fn vanaspati_water_fluxes_from_json(m: *VanaspatiWaterFluxes, p, n, err: *VanaspatiError): i64 {
+    var t: VanaspatiWaterFluxes;
+    var r: VanaspatiJson;
+    var v = _vanaspati_json_struct(&r, _vanaspati_json_open(&r, p, n, err), 6);
+    t.rainfall_mm = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 0, "rainfall_mm"));
+    t.infiltration_mm = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 1, "infiltration_mm"));
+    t.runoff_mm = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 2, "runoff_mm"));
+    t.drainage_mm = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 3, "drainage_mm"));
+    t.transpiration_mm = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 4, "transpiration_mm"));
+    t.evaporation_mm = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 5, "evaporation_mm"));
+    var e = _vanaspati_json_close(&r);
+    if (e == VANASPATI_ERR_NONE) { memcpy(m, &t, sizeof(VanaspatiWaterFluxes)); }
+    return e;
+}
+
+# What the soil gained (mm), or lost when it is negative.
+#must_use
+fn vanaspati_water_fluxes_net_change_mm(f: *VanaspatiWaterFluxes): f64 {
+    return _vanaspati_f(_vanaspati_sum(_vanaspati_n(f.infiltration_mm), _vanaspati_neg(_vanaspati_n(f.drainage_mm)),
+        _vanaspati_neg(_vanaspati_n(f.transpiration_mm)), _vanaspati_neg(_vanaspati_n(f.evaporation_mm))));
+}
+
+# One day of `s`: rain soaks in up to saturation, water above field capacity drains, transpiration takes its demand and
+# evaporation what vanaspati_soil_evaporation gives, neither past wilting point. All three demands in mm. Returns the
+# day's fluxes.
+fn vanaspati_daily_water_balance(s: *VanaspatiSoilWater, rainfall_mm: f64, transpiration_mm: f64,
+  potential_evaporation_mm: f64): VanaspatiWaterFluxes {
+    # The water is kept as a level, one of the f64s, and what is above or below it, so that a trace of rain on a soil at
+    # field capacity is not lost in the sum.
+    var zero = _vanaspati_zero();
+    var field = _vanaspati_n(s.field_capacity_mm);
+    var dry = _vanaspati_n(s.wilting_point_mm);
+    if (_vanaspati_lt(dry, zero)) { dry = zero; }
+    var level = _vanaspati_n(s.water_content_mm);
+    var above = zero;
+
+    var rain = _vanaspati_some(rainfall_mm);
+    var absorbed = rain;
+    var runoff = zero;
+    var room = _vanaspati_over(s.saturation_mm, s.water_content_mm);
+    if (_vanaspati_lt(rain, room)) {
+        above = rain;
+    } else {
+        absorbed = room;
+        runoff = rain;
+        if (_vanaspati_is_zero(room) == 0) {
+            runoff = _vanaspati_sum(rain, level, _vanaspati_neg(_vanaspati_n(s.saturation_mm)), zero);
+            level = _vanaspati_n(s.saturation_mm);
+        }
+    }
+
+    var excess = _vanaspati_sum(level, above, _vanaspati_neg(field), zero);
+    var drained = zero;
+    if (_vanaspati_lt(zero, excess)) {
+        drained = excess * _vanaspati_drainage(s.soil_type) / _vanaspati_i(100);
+        level = field;
+        above = excess - drained;
+    }
+
+    # Neither the plants nor the sun take what is held past wilting point.
+    var transpired = zero;
+    var there = _vanaspati_max(_vanaspati_sum(level, above, _vanaspati_neg(dry), zero), zero);
+    if (transpiration_mm > 0.0 && _vanaspati_is_zero(there) == 0) {
+        transpired = _vanaspati_min(_vanaspati_n(transpiration_mm), there);
+        above = above - transpired;
+        if (_vanaspati_cmp(transpired, there) == 0) {
+            level = dry;
+            above = zero;
+        }
+    }
+    var evaporated = zero;
+    there = _vanaspati_max(_vanaspati_sum(level, above, _vanaspati_neg(dry), zero), zero);
+    if (potential_evaporation_mm > 0.0 && _vanaspati_is_zero(there) == 0) {
+        evaporated = _vanaspati_min(_vanaspati_drying(potential_evaporation_mm, level + above, field), there);
+        above = above - evaporated;
+        if (_vanaspati_cmp(evaporated, there) == 0) {
+            level = dry;
+            above = zero;
+        }
+    }
+
+    s.water_content_mm = _vanaspati_f(level + above);
+    var f: VanaspatiWaterFluxes;
+    f.rainfall_mm = _vanaspati_f(rain);
+    f.infiltration_mm = _vanaspati_f(absorbed);
+    f.runoff_mm = _vanaspati_f(runoff);
+    f.drainage_mm = _vanaspati_f(drained);
+    f.transpiration_mm = _vanaspati_f(transpired);
+    f.evaporation_mm = _vanaspati_f(evaporated);
+    _vanaspati_trace("water: daily_water_balance",
+      "rainfall infiltration runoff drainage transpiration evaporation content", f.rainfall_mm, f.infiltration_mm,
+      f.runoff_mm, f.drainage_mm, f.transpiration_mm, f.evaporation_mm, s.water_content_mm);
+    return f;
+}

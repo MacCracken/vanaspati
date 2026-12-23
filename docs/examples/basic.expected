@@ -1,0 +1,32 @@
+Growth in a year
+  Oak: 0.61 m
+  Bamboo: 20.00 m
+Photosynthesis at 35 C and 1000 umol photons/m2/s
+  C3: 11.13 umol CO2/m2/s
+  C4: 29.27 umol CO2/m2/s
+Day 172, in the north
+  0.0 N: 12.0 h daylight, growth modifier 0.50
+  30.0 N: 13.9 h daylight, growth modifier 0.74
+  45.0 N: 15.4 h daylight, growth modifier 0.93
+  60.0 N: 18.5 h daylight, growth modifier 1.00
+January 15
+  35 N: Winter
+  35 S: Summer
+Oak roots
+  5.0 m deep, stabilization 0.6
+Reproduction
+  Pollination by insects at 100 m: 0.80
+  Farthest seed on the wind: 99.3 m
+  A seed at half of that: 0.609
+1000 g of carbon, balanced
+  Leaf 0.300 kg, stem 0.350 kg, root 0.300 kg
+  The oak: diameter 0.002274 m, leaf area 0.009 m2
+Mortality
+  Age, an oak of 82 years: 0.000108 a day
+  Frost, -15 C for hardiness -10 C: 1.000
+  Drought, 30 of 100 mm: 0.490
+  Self-thinning, 10 plants/m2 of 1 kg: 0.748
+Ecosystem
+  Shannon diversity of four species: 1.280
+  Net primary productivity: 700.0 g C/m2/year
+  Growth under competition: 8.75

@@ -1,0 +1,271 @@
+# herbivory.tcyr — the scenarios of 1.0.1's herbivory tests.
+
+include "src/vanaspati.cyr"
+include "tests/checks.cyr"
+
+fn test_grazing_targets_leaves(): i64 {
+    var taken1: VanaspatiOrgans = vanaspati_organ_vulnerability(VANASPATI_HERBIVORY_TYPE_GRAZING);
+    var l: f64 = taken1.leaf;
+    var s: f64 = taken1.stem;
+    var r: f64 = taken1.root;
+    var rp: f64 = taken1.reproductive;
+    less(s, l, "grazing targets leaves");
+    less(r, l, "grazing targets leaves");
+    less(rp, l, "grazing targets leaves");
+    return 0;
+}
+
+fn test_browsing_targets_leaves_and_stems(): i64 {
+    var taken1: VanaspatiOrgans = vanaspati_organ_vulnerability(VANASPATI_HERBIVORY_TYPE_BROWSING);
+    var l: f64 = taken1.leaf;
+    var s: f64 = taken1.stem;
+    less(0.0, l, "browsing targets leaves and stems");
+    less(0.0, s, "browsing targets leaves and stems");
+    return 0;
+}
+
+fn test_frugivory_targets_reproductive(): i64 {
+    var taken1: VanaspatiOrgans = vanaspati_organ_vulnerability(VANASPATI_HERBIVORY_TYPE_FRUGIVORY);
+    var l: f64 = taken1.leaf;
+    var s: f64 = taken1.stem;
+    var r: f64 = taken1.root;
+    var rp: f64 = taken1.reproductive;
+    same(l, 0.0, "frugivory targets reproductive");
+    same(s, 0.0, "frugivory targets reproductive");
+    same(r, 0.0, "frugivory targets reproductive");
+    same(rp, 1.0, "frugivory targets reproductive");
+    return 0;
+}
+
+fn test_root_feeding_targets_roots(): i64 {
+    var taken1: VanaspatiOrgans = vanaspati_organ_vulnerability(VANASPATI_HERBIVORY_TYPE_ROOT_FEEDING);
+    var l: f64 = taken1.leaf;
+    var s: f64 = taken1.stem;
+    var r: f64 = taken1.root;
+    var rp: f64 = taken1.reproductive;
+    same(l, 0.0, "root feeding targets roots");
+    same(s, 0.0, "root feeding targets roots");
+    same(r, 1.0, "root feeding targets roots");
+    same(rp, 0.0, "root feeding targets roots");
+    return 0;
+}
+
+fn test_vulnerability_fractions_sum_to_one(): i64 {
+    var list1: i64[4];
+    list1[0] = VANASPATI_HERBIVORY_TYPE_GRAZING;
+    list1[1] = VANASPATI_HERBIVORY_TYPE_BROWSING;
+    list1[2] = VANASPATI_HERBIVORY_TYPE_FRUGIVORY;
+    list1[3] = VANASPATI_HERBIVORY_TYPE_ROOT_FEEDING;
+    var k2_2 = 0;
+    while (k2_2 < 4) {
+        var ht = list1[k2_2];
+        var taken3: VanaspatiOrgans = vanaspati_organ_vulnerability(ht);
+        var l: f64 = taken3.leaf;
+        var s: f64 = taken3.stem;
+        var r: f64 = taken3.root;
+        var rp: f64 = taken3.reproductive;
+        near(l + s + r + rp, 1.0, 0.01, "vulnerability fractions sum to one");
+        k2_2 = k2_2 + 1;
+    }
+    return 0;
+}
+
+fn test_removal_zero_intensity(): i64 {
+    var taken1: VanaspatiOrgans = vanaspati_biomass_removal(50.0, 100.0, 30.0, 10.0, VANASPATI_HERBIVORY_TYPE_GRAZING,
+      0.0);
+    var l: f64 = taken1.leaf;
+    var s: f64 = taken1.stem;
+    var r: f64 = taken1.root;
+    var rp: f64 = taken1.reproductive;
+    same(l + s + r + rp, 0.0, "removal zero intensity");
+    return 0;
+}
+
+fn test_removal_grazing_mostly_leaves(): i64 {
+    var taken1: VanaspatiOrgans = vanaspati_biomass_removal(50.0, 100.0, 30.0, 10.0, VANASPATI_HERBIVORY_TYPE_GRAZING,
+      0.5);
+    var l: f64 = taken1.leaf;
+    var s: f64 = taken1.stem;
+    var r: f64 = taken1.root;
+    var _rp: f64 = taken1.reproductive;
+    less(s, l, "removal grazing mostly leaves: grazing should remove more leaf than stem");
+    same(r, 0.0, "removal grazing mostly leaves: grazing doesn't touch roots");
+    return 0;
+}
+
+fn test_removal_full_intensity(): i64 {
+    var taken1: VanaspatiOrgans = vanaspati_biomass_removal(50.0, 100.0, 30.0, 10.0,
+      VANASPATI_HERBIVORY_TYPE_FRUGIVORY, 1.0);
+    var rp: f64 = taken1.reproductive;
+    near(rp, 10.0, 0.01, "removal full intensity: full frugivory should take all repro");
+    return 0;
+}
+
+fn test_total_removal_sums_organs(): i64 {
+    var total: f64 = vanaspati_total_biomass_removed(50.0, 100.0, 30.0, 10.0, VANASPATI_HERBIVORY_TYPE_BROWSING, 0.5);
+    var taken1: VanaspatiOrgans = vanaspati_biomass_removal(50.0, 100.0, 30.0, 10.0,
+      VANASPATI_HERBIVORY_TYPE_BROWSING, 0.5);
+    var l: f64 = taken1.leaf;
+    var s: f64 = taken1.stem;
+    var r: f64 = taken1.root;
+    var rp: f64 = taken1.reproductive;
+    near(total, l + s + r + rp, 0.01, "total removal sums organs");
+    return 0;
+}
+
+fn test_compensatory_no_defoliation(): i64 {
+    # No herbivory → no response (1.0.0 returned 1 + c here)
+    var f: f64 = vanaspati_compensatory_growth_factor(0.0, 0.3);
+    same(f, 1.0, "compensatory no defoliation: no defoliation gives baseline");
+    return 0;
+}
+
+fn test_compensatory_peaks_at_light_defoliation(): i64 {
+    var c: f64 = 0.4;
+    var peak: f64 = vanaspati_compensatory_growth_factor(0.25, c);
+    near(peak, 1.0 + 0.5 * c, 0.000001, "compensatory peaks at light defoliation");
+    var list1: f64[9];
+    list1[0] = 0.0;
+    list1[1] = 0.05;
+    list1[2] = 0.1;
+    list1[3] = 0.2;
+    list1[4] = 0.3;
+    list1[5] = 0.4;
+    list1[6] = 0.5;
+    list1[7] = 0.7;
+    list1[8] = 1.0;
+    var k2_2 = 0;
+    while (k2_2 < 9) {
+        var d: f64 = list1[k2_2];
+        at_most(vanaspati_compensatory_growth_factor(d, c), peak + 0.000001, "compensatory peaks at light defoliation");
+        k2_2 = k2_2 + 1;
+    }
+    # Rises from the undamaged baseline before it falls
+    less(1.0, vanaspati_compensatory_growth_factor(0.1, c), "compensatory peaks at light defoliation");
+    less(vanaspati_compensatory_growth_factor(0.1, c), peak, "compensatory peaks at light defoliation");
+    return 0;
+}
+
+fn test_compensatory_continuous_at_half(): i64 {
+    var c: f64 = 0.3;
+    var below: f64 = vanaspati_compensatory_growth_factor(0.5 - 0.0001, c);
+    var above: f64 = vanaspati_compensatory_growth_factor(0.5 + 0.0001, c);
+    near(below, above, 0.001, "compensatory continuous at half");
+    return 0;
+}
+
+fn test_compensatory_full_defoliation(): i64 {
+    var f: f64 = vanaspati_compensatory_growth_factor(1.0, 0.3);
+    near(f, 0.7, 0.000001, "compensatory full defoliation: 1 c at total defoliation");
+    return 0;
+}
+
+fn test_compensatory_light_grazing(): i64 {
+    var f: f64 = vanaspati_compensatory_growth_factor(0.25, 0.3);
+    less(1.0, f, "compensatory light grazing: light grazing gives overcompensation");
+    return 0;
+}
+
+fn test_compensatory_half_defoliation(): i64 {
+    var f: f64 = vanaspati_compensatory_growth_factor(0.5, 0.3);
+    near(f, 1.0, 0.01, "compensatory half defoliation: 50% defoliation gives neutral");
+    return 0;
+}
+
+fn test_compensatory_heavy_defoliation(): i64 {
+    var f: f64 = vanaspati_compensatory_growth_factor(0.9, 0.3);
+    less(f, 1.0, "compensatory heavy defoliation: heavy defoliation gives suppressed");
+    return 0;
+}
+
+fn test_compensatory_zero_capacity(): i64 {
+    var f: f64 = vanaspati_compensatory_growth_factor(0.25, 0.0);
+    near(f, 1.0, 0.01, "compensatory zero capacity: zero capacity gives always 1.0");
+    return 0;
+}
+
+fn test_grass_compensates_better_than_tree(): i64 {
+    var grass: f64 = vanaspati_compensatory_growth_factor(0.3, 0.4);
+    var tree: f64 = vanaspati_compensatory_growth_factor(0.3, 0.15);
+    less(tree, grass, "grass compensates better than tree: grass should compensate better");
+    return 0;
+}
+
+fn test_mortality_light_defoliation_zero(): i64 {
+    same(vanaspati_herbivory_mortality(0.5, 1.0), 0.0, "mortality light defoliation zero");
+    return 0;
+}
+
+fn test_mortality_at_threshold(): i64 {
+    same(vanaspati_herbivory_mortality(0.7, 1.0), 0.0, "mortality at threshold");
+    return 0;
+}
+
+fn test_mortality_severe_defoliation(): i64 {
+    var m: f64 = vanaspati_herbivory_mortality(0.9, 1.0);
+    less(0.3, m, "mortality severe defoliation: 90% defoliation should cause high mortality");
+    return 0;
+}
+
+fn test_mortality_total_defoliation(): i64 {
+    var m: f64 = vanaspati_herbivory_mortality(1.0, 1.0);
+    near(m, 1.0, 0.01, "mortality total defoliation: 100% defoliation + full vulnerability = death");
+    return 0;
+}
+
+fn test_mortality_low_vulnerability(): i64 {
+    var high_vuln: f64 = vanaspati_herbivory_mortality(0.9, 1.0);
+    var low_vuln: f64 = vanaspati_herbivory_mortality(0.9, 0.1);
+    less(low_vuln, high_vuln, "mortality low vulnerability: grass should survive better than seedling");
+    return 0;
+}
+
+fn test_mortality_zero_vulnerability(): i64 {
+    same(vanaspati_herbivory_mortality(1.0, 0.0), 0.0, "mortality zero vulnerability");
+    return 0;
+}
+
+fn test_removal_clamped_above_one(): i64 {
+    var a: VanaspatiOrgans = vanaspati_biomass_removal(50.0, 100.0, 30.0, 10.0, VANASPATI_HERBIVORY_TYPE_GRAZING, 1.0);
+    var b: VanaspatiOrgans = vanaspati_biomass_removal(50.0, 100.0, 30.0, 10.0, VANASPATI_HERBIVORY_TYPE_GRAZING, 2.0);
+    same(a.leaf, b.leaf, "removal clamped above one: leaf");
+    same(a.stem, b.stem, "removal clamped above one: stem");
+    same(a.root, b.root, "removal clamped above one: root");
+    same(a.reproductive, b.reproductive, "removal clamped above one: reproductive");
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    test_group("herbivory");
+    test_grazing_targets_leaves();
+    test_browsing_targets_leaves_and_stems();
+    test_frugivory_targets_reproductive();
+    test_root_feeding_targets_roots();
+    test_vulnerability_fractions_sum_to_one();
+    test_removal_zero_intensity();
+    test_removal_grazing_mostly_leaves();
+    test_removal_full_intensity();
+    test_total_removal_sums_organs();
+    test_compensatory_no_defoliation();
+    test_compensatory_peaks_at_light_defoliation();
+    test_compensatory_continuous_at_half();
+    test_compensatory_full_defoliation();
+    test_compensatory_light_grazing();
+    test_compensatory_half_defoliation();
+    test_compensatory_heavy_defoliation();
+    test_compensatory_zero_capacity();
+    test_grass_compensates_better_than_tree();
+    test_mortality_light_defoliation_zero();
+    test_mortality_at_threshold();
+    test_mortality_severe_defoliation();
+    test_mortality_total_defoliation();
+    test_mortality_low_vulnerability();
+    test_mortality_zero_vulnerability();
+    test_removal_clamped_above_one();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

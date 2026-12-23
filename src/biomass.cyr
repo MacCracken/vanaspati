@@ -1,0 +1,165 @@
+# biomass.cyr — a plant's carbon by organ, how a gain is shared among them, and stem and leaves from height.
+#
+# spec: biomass.rs
+
+# A plant's biomass by organ, in kg.
+struct VanaspatiBiomassPool { leaf_kg: f64; stem_kg: f64; root_kg: f64; reproductive_kg: f64; }
+
+#must_use
+fn _vanaspati_pool(leaf_kg: f64, stem_kg: f64, root_kg: f64, reproductive_kg: f64): VanaspatiBiomassPool {
+    var p: VanaspatiBiomassPool;
+    p.leaf_kg = leaf_kg;
+    p.stem_kg = stem_kg;
+    p.root_kg = root_kg;
+    p.reproductive_kg = reproductive_kg;
+    return p;
+}
+
+# An oak: large, and most of it stem.
+#must_use
+fn vanaspati_biomass_pool_oak(): VanaspatiBiomassPool {
+    return _vanaspati_pool(50.0, 2000.0, 500.0, 20.0);
+}
+
+# A bamboo.
+#must_use
+fn vanaspati_biomass_pool_bamboo(): VanaspatiBiomassPool {
+    return _vanaspati_pool(15.0, 100.0, 30.0, 5.0);
+}
+
+# A grass: leaves first.
+#must_use
+fn vanaspati_biomass_pool_grass(): VanaspatiBiomassPool {
+    return _vanaspati_pool(0.02, 0.01, 0.015, 0.005);
+}
+
+# All of it, in kg.
+#must_use
+fn vanaspati_biomass_pool_total_kg(p: *VanaspatiBiomassPool): f64 {
+    return _vanaspati_f(_vanaspati_sum(_vanaspati_n(p.leaf_kg), _vanaspati_n(p.stem_kg), _vanaspati_n(p.root_kg),
+        _vanaspati_n(p.reproductive_kg)));
+}
+
+# Appends `m` as JSON.
+fn vanaspati_biomass_pool_to_json(m: *VanaspatiBiomassPool, out: *VanaspatiBuf): i64 {
+    var before = out.len;
+    var e = _vanaspati_buf_cstr(out, "{");
+    e = e | _vanaspati_json_put_key(out, "leaf_kg") | _vanaspati_json_put_f64(out, m.leaf_kg);
+    e = e | _vanaspati_json_put_key(out, "stem_kg") | _vanaspati_json_put_f64(out, m.stem_kg);
+    e = e | _vanaspati_json_put_key(out, "root_kg") | _vanaspati_json_put_f64(out, m.root_kg);
+    e = e | _vanaspati_json_put_key(out, "reproductive_kg") | _vanaspati_json_put_f64(out, m.reproductive_kg);
+    e = e | _vanaspati_buf_cstr(out, "}");
+    if (e != VANASPATI_ERR_NONE) { out.len = before; }
+    return e;
+}
+
+# Reads the `n` bytes at `p` as such a JSON document into `m`, which a failure leaves as it was.
+fn vanaspati_biomass_pool_from_json(m: *VanaspatiBiomassPool, p, n, err: *VanaspatiError): i64 {
+    var t: VanaspatiBiomassPool;
+    var r: VanaspatiJson;
+    var v = _vanaspati_json_struct(&r, _vanaspati_json_open(&r, p, n, err), 4);
+    t.leaf_kg = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 0, "leaf_kg"));
+    t.stem_kg = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 1, "stem_kg"));
+    t.root_kg = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 2, "root_kg"));
+    t.reproductive_kg = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 3, "reproductive_kg"));
+    var e = _vanaspati_json_close(&r);
+    if (e == VANASPATI_ERR_NONE) { memcpy(m, &t, sizeof(VanaspatiBiomassPool)); }
+    return e;
+}
+
+# How a plant shares out the carbon it gains.
+enum VanaspatiAllocationStrategy {
+    # Growth: leaf 0.30, stem 0.35, root 0.30, reproductive 0.05.
+    VANASPATI_ALLOCATION_STRATEGY_BALANCED = 0;
+    # Drought or hunger: leaf 0.15, stem 0.15, root 0.65, reproductive 0.05.
+    VANASPATI_ALLOCATION_STRATEGY_STRESSED_ROOT = 1;
+    # Flowering and fruiting: leaf 0.15, stem 0.15, root 0.10, reproductive 0.60.
+    VANASPATI_ALLOCATION_STRATEGY_REPRODUCTIVE = 2;
+}
+
+# The variant's name, as Rust's `{:?}` and serde write it; "" for a value that is none.
+#must_use
+#pure
+fn vanaspati_allocation_strategy_name(k): cstring {
+    match k {
+        VANASPATI_ALLOCATION_STRATEGY_BALANCED => { return "Balanced"; }
+        VANASPATI_ALLOCATION_STRATEGY_STRESSED_ROOT => { return "StressedRoot"; }
+        VANASPATI_ALLOCATION_STRATEGY_REPRODUCTIVE => { return "Reproductive"; }
+        _ => { return ""; }
+    }
+    return "";
+}
+
+# Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+fn vanaspati_allocation_strategy_to_json(k, out: *VanaspatiBuf): i64 {
+    return _vanaspati_json_write_variant(k, &vanaspati_allocation_strategy_name, 3, out);
+}
+
+# Reads the `n` bytes at `p` as a variant into the word at `out`.
+fn vanaspati_allocation_strategy_from_json(out, p, n, err: *VanaspatiError): i64 {
+    return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_allocation_strategy_name, 3);
+}
+
+# `hundredths` of a hundred of `total_carbon_g` (g), in kg.
+#must_use
+fn _vanaspati_share_kg(total_carbon_g: f64, hundredths): f64 {
+    return _vanaspati_f(_vanaspati_n(total_carbon_g) * _vanaspati_i(hundredths) / _vanaspati_i(100000));
+}
+
+# A carbon gain of `total_carbon_g` (g) shared among the organs, in kg. Nothing when it is 0 or below.
+#must_use
+fn vanaspati_allocate(total_carbon_g: f64, strategy): VanaspatiBiomassPool {
+    if (total_carbon_g <= 0.0) { return _vanaspati_pool(0.0, 0.0, 0.0, 0.0); }
+    var leaf = 0;
+    var stem = 0;
+    var root = 0;
+    match strategy {
+        VANASPATI_ALLOCATION_STRATEGY_BALANCED => { leaf = 30; stem = 35; root = 30; }
+        VANASPATI_ALLOCATION_STRATEGY_STRESSED_ROOT => { leaf = 15; stem = 15; root = 65; }
+        VANASPATI_ALLOCATION_STRATEGY_REPRODUCTIVE => { leaf = 15; stem = 15; root = 10; }
+        _ => { return _vanaspati_pool(F64_NAN, F64_NAN, F64_NAN, F64_NAN); }
+    }
+    var p: VanaspatiBiomassPool;
+    p.leaf_kg = _vanaspati_share_kg(total_carbon_g, leaf);
+    p.stem_kg = _vanaspati_share_kg(total_carbon_g, stem);
+    p.root_kg = _vanaspati_share_kg(total_carbon_g, root);
+    p.reproductive_kg = _vanaspati_share_kg(total_carbon_g, 100 - leaf - stem - root);
+    _vanaspati_trace_of("biomass: allocate", "strategy", vanaspati_allocation_strategy_name(strategy),
+      "total_carbon_g leaf_kg stem_kg root_kg reproductive_kg", total_carbon_g, p.leaf_kg, p.stem_kg, p.root_kg,
+      p.reproductive_kg);
+    return p;
+}
+
+# The diameter (m) of a stem `height_m` (m) tall: coefficient x height^1.5, by elastic similarity, height ~
+# diameter^(2/3) (McMahon 1973). It is for woody stems that hold themselves up. `species_coefficient` (m^-0.5) is 0.0048
+# for an oak and 0.004 for a conifer. 0 when either is 0 or below.
+#must_use
+fn vanaspati_height_to_diameter(height_m: f64, species_coefficient: f64): f64 {
+    var diameter: f64 = _vanaspati_f(_vanaspati_diameter(_vanaspati_n(height_m), _vanaspati_n(species_coefficient)));
+    _vanaspati_trace("biomass: height_to_diameter", "height_m species_coefficient diameter", height_m,
+      species_coefficient, diameter);
+    return diameter;
+}
+
+#must_use
+fn _vanaspati_diameter(height: VanaspatiNum, coefficient: VanaspatiNum): VanaspatiNum {
+    if (_vanaspati_none(height) || _vanaspati_none(coefficient)) { return _vanaspati_zero(); }
+    return coefficient * height * _vanaspati_sqrt(height);
+}
+
+# The leaf area (m2) of a tree `height_m` (m) tall: coefficient x height^3, since leaf area goes as the stem's cross
+# section (the pipe model, Shinozaki et al. 1964) and that as height^3. `species_coefficient` (m^-1) is about 0.04 for a
+# broadleaf and 0.05 to 0.08 for a conifer. 0 when either is 0 or below.
+#must_use
+fn vanaspati_height_to_leaf_area(height_m: f64, species_coefficient: f64): f64 {
+    var area: f64 = _vanaspati_f(_vanaspati_leaf_area(_vanaspati_n(height_m), _vanaspati_n(species_coefficient)));
+    _vanaspati_trace("biomass: height_to_leaf_area", "height_m species_coefficient area", height_m, species_coefficient,
+      area);
+    return area;
+}
+
+#must_use
+fn _vanaspati_leaf_area(height: VanaspatiNum, coefficient: VanaspatiNum): VanaspatiNum {
+    if (_vanaspati_none(height) || _vanaspati_none(coefficient)) { return _vanaspati_zero(); }
+    return coefficient * height * height * height;
+}

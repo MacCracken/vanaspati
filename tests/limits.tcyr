@@ -1,0 +1,163 @@
+# limits.tcyr — what the functions make of what is no number, no variant, or beyond every bound. 1.0.1's guards are its
+# spec: where one of them turned a NaN into a number the same number comes back here. tests/golden.tcyr has the finite
+# arguments, from the least f64 to the greatest.
+
+include "src/vanaspati.cyr"
+include "tests/checks.cyr"
+
+# x is a NaN, the one the library gives.
+fn nan(x: f64, what: cstring): i64 {
+    assert_eq(load64(&x), 0x7FF8000000000000, what);
+    return 0;
+}
+
+# An enum's value that names no variant has no answer.
+fn no_variant(k): i64 {
+    nan(vanaspati_production_rate(k), "production_rate");
+    nan(vanaspati_daily_input(0.5, k), "daily_input");
+    nan(vanaspati_base_decomposition_rate(k), "base_decomposition_rate");
+    nan(vanaspati_daily_decomposition_rate(k, 0.5, 0.5), "daily_decomposition_rate");
+    nan(vanaspati_som_turnover_rate(k), "som_turnover_rate");
+    nan(vanaspati_dispersal_distance(k, 0.5, 0.5, 0.5), "dispersal_distance");
+    nan(vanaspati_dispersal_probability(k, 0.5), "dispersal_probability");
+    nan(vanaspati_bark_protection(k), "bark_protection");
+    nan(vanaspati_resprout_vigor(k, 0.5), "resprout_vigor");
+    nan(vanaspati_serotinous_release(k, 0.5, 0.5), "serotinous_release");
+    nan(vanaspati_post_fire_establishment(k, 0.5), "post_fire_establishment");
+    nan(vanaspati_total_biomass_removed(0.5, 0.5, 0.5, 0.5, k, 0.5), "total_biomass_removed");
+    nan(vanaspati_seasonal_lai_multiplier(k, 100, 0.5), "seasonal_lai_multiplier");
+    nan(vanaspati_drought_leaf_retention(0.5, k), "drought_leaf_retention");
+    nan(vanaspati_carbon_cost_fraction(k), "carbon_cost_fraction");
+    nan(vanaspati_colonization_rate(k, 0.5), "colonization_rate");
+    nan(vanaspati_enhanced_n_uptake(0.5, k, 0.5), "enhanced_n_uptake");
+    nan(vanaspati_net_benefit_ratio(k, 0.5, 0.5), "net_benefit_ratio");
+    nan(vanaspati_hyphal_reach_m(k), "hyphal_reach_m");
+    nan(vanaspati_gdd_threshold(k), "gdd_threshold");
+    nan(vanaspati_phenological_progress(0.5, k), "phenological_progress");
+    nan(vanaspati_co2_factor(0.5, k), "co2_factor");
+    nan(vanaspati_photosynthesis_rate_co2(0.5, 0.5, 0.5, 0.5, k), "photosynthesis_rate_co2");
+    nan(vanaspati_pollination_probability(k, 0.5), "pollination_probability");
+    nan(vanaspati_spread_distance_m(k), "spread_distance_m");
+    nan(vanaspati_base_ramet_rate(k), "base_ramet_rate");
+    nan(vanaspati_ramet_cost_fraction(k), "ramet_cost_fraction");
+    nan(vanaspati_resource_limited_ramets(k, 0.5, 0.5), "resource_limited_ramets");
+    nan(vanaspati_clonal_area_m2(k, 0.5), "clonal_area_m2");
+    nan(vanaspati_parent_cost_kg(0.5, k, 0.5), "parent_cost_kg");
+    nan(vanaspati_season_daylight_hours(k), "season_daylight_hours");
+    nan(vanaspati_season_growth_modifier(k), "season_growth_modifier");
+    nan(vanaspati_drought_stomatal_factor(0.5, 0.5, 0.5, k), "drought_stomatal_factor");
+    nan(vanaspati_shade_tolerance(k), "shade_tolerance");
+    nan(vanaspati_max_growth_rate_multiplier(k), "max_growth_rate_multiplier");
+    nan(vanaspati_typical_lifespan_years(k), "typical_lifespan_years");
+    nan(vanaspati_establishment_probability(0.5, k), "establishment_probability");
+    nan(vanaspati_competitive_displacement(0.5, k), "competitive_displacement");
+    nan(vanaspati_effective_growth_multiplier(0.5, k), "effective_growth_multiplier");
+    nan(vanaspati_saturated_conductivity(k), "saturated_conductivity");
+    nan(vanaspati_infiltration_rate(k, 0.5, 0.5, 0.5), "infiltration_rate");
+    var next, respired = vanaspati_som_transfer_fractions(k);
+    nan(next, "som_transfer_fractions: next");
+    nan(respired, "som_transfer_fractions: respired");
+    var optimum, quantum_yield, max_rate = vanaspati_pathway_params(k);
+    nan(optimum, "pathway_params: optimum");
+    nan(quantum_yield, "pathway_params: quantum yield");
+    nan(max_rate, "pathway_params: max rate");
+    var n_gain, p_gain = vanaspati_nutrient_enhancement(k);
+    nan(n_gain, "nutrient_enhancement: nitrogen");
+    nan(p_gain, "nutrient_enhancement: phosphorus");
+    var pool: VanaspatiBiomassPool = vanaspati_allocate(1000.0, k);
+    nan(pool.leaf_kg, "allocate: leaf");
+    nan(pool.reproductive_kg, "allocate: reproductive");
+    var eaten: VanaspatiOrgans = vanaspati_biomass_removal(1.0, 1.0, 1.0, 1.0, k, 0.5);
+    nan(eaten.leaf, "biomass_removal: leaf");
+    nan(eaten.root, "biomass_removal: root");
+    var part: VanaspatiOrgans = vanaspati_organ_vulnerability(k);
+    nan(part.stem, "organ_vulnerability: stem");
+    var soil: VanaspatiSoilWater = vanaspati_soil_water_new(k, 1.0);
+    nan(soil.saturation_mm, "soil_water_new: saturation");
+    var p: VanaspatiPftParams = vanaspati_pft_params_from_type(k);
+    assert_eq(p.pathway, -1, "pft_params_from_type: pathway");
+    nan(p.pmax, "pft_params_from_type: pmax");
+    nan(p.critical_n, "pft_params_from_type: critical_n");
+    assert_eq(vanaspati_event_to_growth_stage(k), -1, "event_to_growth_stage");
+    assert(vanaspati_event_reached(10000.0, k) == false, "event_reached");
+    return 0;
+}
+
+fn test_guards_of_not_a_number(): i64 {
+    var x: f64 = F64_NAN;
+    assert_eq(vanaspati_growth_stage(x, 10.0), VANASPATI_GROWTH_STAGE_SEED, "growth_stage: a NaN height");
+    assert_eq(vanaspati_growth_stage(5.0, x), VANASPATI_GROWTH_STAGE_SEED, "growth_stage: a NaN greatest height");
+    nan(vanaspati_photosynthesis_rate(20.0, 0.05, x), "photosynthesis_rate: NaN light");
+    nan(vanaspati_temperature_factor(x, 25.0), "temperature_factor: NaN");
+    nan(vanaspati_daylight_hours_at(100, x), "daylight_hours_at: NaN");
+    nan(vanaspati_saturation_vapor_pressure(x), "saturation_vapor_pressure: NaN");
+    nan(vanaspati_height_to_diameter(x, 0.0048), "height_to_diameter: NaN");
+    nan(vanaspati_self_thinning_mortality(x, 1.0), "self_thinning_mortality: NaN");
+    # max, min and clamp pass a NaN by.
+    same(vanaspati_frost_leaf_loss(x, -3.0), 1.0, "frost_leaf_loss: NaN");
+    same(vanaspati_soil_concentration(1.0, 2.0, x, 0.6), 0.0, "soil_concentration: a NaN temperature");
+    same(vanaspati_soil_concentration(x, 2.0, 25.0, 0.6), 2.0, "soil_concentration: a NaN concentration is none");
+    same(vanaspati_ball_berry_conductance(0.05, 9.0, x, 0.6, 400.0), 0.0, "ball_berry_conductance: NaN");
+    same(vanaspati_seed_production_to_food(x, 1.0), 1.0, "seed_production_to_food: NaN");
+    same(vanaspati_effective_growth_multiplier(x, VANASPATI_SUCCESSIONAL_STAGE_PIONEER), 2.0,
+      "effective_growth_multiplier: NaN");
+    var wind: f64 = vanaspati_penman_monteith_et(15.0, 0.0, 25.0, 1.5, x, 70.0, 101.3);
+    same(wind, vanaspati_penman_monteith_et(15.0, 0.0, 25.0, 1.5, 0.5, 70.0, 101.3), "penman_monteith_et: NaN wind");
+    # Rain that is no number is no rain, and a soil of NaN gives up nothing.
+    var soil: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    var f: VanaspatiWaterFluxes = vanaspati_daily_water_balance(&soil, x, 2.0, 0.0);
+    same(f.rainfall_mm, 0.0, "daily_water_balance: NaN rain");
+    same(f.transpiration_mm, 2.0, "daily_water_balance: NaN rain");
+    same(soil.water_content_mm, 278.0, "daily_water_balance: NaN rain");
+    soil.water_content_mm = x;
+    f = vanaspati_daily_water_balance(&soil, 0.0, 2.0, 2.0);
+    same(f.drainage_mm, 0.0, "daily_water_balance: NaN content");
+    same(f.transpiration_mm, 0.0, "daily_water_balance: NaN content");
+    same(f.evaporation_mm, 0.0, "daily_water_balance: NaN content");
+    nan(soil.water_content_mm, "daily_water_balance: NaN content");
+    return 0;
+}
+
+fn test_infinities(): i64 {
+    var most: f64 = F64_INFINITY;
+    same(vanaspati_photosynthesis_rate(20.0, 0.05, most), 20.0, "photosynthesis_rate: endless light");
+    same(vanaspati_height_to_leaf_area(most, 0.04), most, "height_to_leaf_area: endless height");
+    same(vanaspati_remaining_mass(10.0, 0.01, most), 0.0, "remaining_mass: endless time");
+    same(vanaspati_mass_decomposed(10.0, 0.01, most), 10.0, "mass_decomposed: endless time");
+    same(vanaspati_half_life_days(0.0), most, "half_life_days: no decay");
+    var oak: VanaspatiGrowthModel = vanaspati_growth_model_oak();
+    same(vanaspati_growth_model_height_at_day(&oak, most), 25.0, "height_at_day: endless time");
+    # 1.0.1 has e^(-r t) overflow, and gives a NaN for a plant that began full grown.
+    var full: VanaspatiGrowthModel = vanaspati_growth_model_oak();
+    full.initial_height = 25.0;
+    full.growth_rate = -1.0;
+    same(vanaspati_growth_model_height_at_day(&full, 1000.0), 25.0, "height_at_day: full grown at the start");
+    return 0;
+}
+
+# A result of zero is +0.0, whatever the signs of what went in.
+fn test_no_negative_zero(): i64 {
+    var x: f64 = vanaspati_photosynthesis_rate(20.0, 0.05, -0.0);
+    assert_eq(load64(&x), 0, "photosynthesis_rate");
+    x = vanaspati_competition_growth(-0.0, 0.5, 1000.0, 0.0, 0.0);
+    assert_eq(load64(&x), 0, "competition_growth");
+    x = vanaspati_net_primary_productivity(300.0, 300.0);
+    assert_eq(load64(&x), 0, "net_primary_productivity");
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    test_group("limits");
+    no_variant(-1);
+    no_variant(99);
+    no_variant(0x7FFFFFFFFFFFFFFF);
+    test_guards_of_not_a_number();
+    test_infinities();
+    test_no_negative_zero();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -1,0 +1,223 @@
+# growth.tcyr — the scenarios of 1.0.1's growth tests.
+
+include "src/vanaspati.cyr"
+include "tests/checks.cyr"
+
+fn test_growth_stage_nan_is_seed(): i64 {
+    # 1.0.0 returned Senescence for NaN heights
+    assert_eq(vanaspati_growth_stage(F64_NAN, 10.0), VANASPATI_GROWTH_STAGE_SEED, "growth stage nan is seed");
+    assert_eq(vanaspati_growth_stage(5.0, F64_NAN), VANASPATI_GROWTH_STAGE_SEED, "growth stage nan is seed");
+    return 0;
+}
+
+fn test_height_at_day_zero_max_height(): i64 {
+    # 1.0.0 gave 0/0 = NaN at day 0
+    var made1: VanaspatiGrowthModel;
+    made1.max_height = 0.0;
+    made1.growth_rate = 0.01;
+    made1.initial_height = 0.1;
+    same(vanaspati_growth_model_height_at_day(&made1, 0.0), 0.0, "height at day zero max height");
+    same(vanaspati_growth_model_height_at_day(&made1, 100.0), 0.0, "height at day zero max height");
+    return 0;
+}
+
+fn test_logistic_starts_at_initial(): i64 {
+    var m: VanaspatiGrowthModel = vanaspati_growth_model_oak();
+    near(vanaspati_growth_model_height_at_day(&m, 0.0), 0.1, 0.01, "logistic starts at initial");
+    return 0;
+}
+
+fn test_logistic_approaches_max(): i64 {
+    var m: VanaspatiGrowthModel = vanaspati_growth_model_grass();
+    var h: f64 = vanaspati_growth_model_height_at_day(&m, 365.0);
+    near(h, m.max_height, 0.01, "logistic approaches max: should approach max height");
+    return 0;
+}
+
+fn test_bamboo_grows_faster_than_oak(): i64 {
+    var t1: VanaspatiGrowthModel = vanaspati_growth_model_oak();
+    var oak: f64 = vanaspati_growth_model_height_at_day(&t1, 100.0);
+    var t2: VanaspatiGrowthModel = vanaspati_growth_model_bamboo();
+    var bamboo: f64 = vanaspati_growth_model_height_at_day(&t2, 100.0);
+    less(oak, bamboo, "bamboo grows faster than oak: bamboo should be taller at 100 days");
+    return 0;
+}
+
+fn test_daily_growth_zero_at_max(): i64 {
+    var m: VanaspatiGrowthModel = vanaspati_growth_model_oak();
+    var g: f64 = vanaspati_growth_model_daily_growth(&m, m.max_height);
+    less(f64_abs(g), 0.001, "daily growth zero at max: growth should be ~0 at max height");
+    return 0;
+}
+
+fn test_daily_growth_positive_mid(): i64 {
+    var m: VanaspatiGrowthModel = vanaspati_growth_model_oak();
+    var g: f64 = vanaspati_growth_model_daily_growth(&m, 5.0);
+    less(0.0, g, "daily growth positive mid");
+    return 0;
+}
+
+fn test_zero_initial_height_returns_zero(): i64 {
+    var made1: VanaspatiGrowthModel;
+    made1.max_height = 10.0;
+    made1.growth_rate = 0.01;
+    made1.initial_height = 0.0;
+    same(vanaspati_growth_model_height_at_day(&made1, 100.0), 0.0, "zero initial height returns zero");
+    return 0;
+}
+
+fn test_zero_max_height_no_daily_growth(): i64 {
+    var made1: VanaspatiGrowthModel;
+    made1.max_height = 0.0;
+    made1.growth_rate = 0.01;
+    made1.initial_height = 0.1;
+    same(vanaspati_growth_model_daily_growth(&made1, 5.0), 0.0, "zero max height no daily growth");
+    return 0;
+}
+
+fn test_grass_reaches_max_fast(): i64 {
+    var g: VanaspatiGrowthModel = vanaspati_growth_model_grass();
+    var h: f64 = vanaspati_growth_model_height_at_day(&g, 100.0);
+    near(h, g.max_height, 0.01, "grass reaches max fast: grass should reach max well before a year");
+    return 0;
+}
+
+fn test_growth_monotonically_increases(): i64 {
+    var oak: VanaspatiGrowthModel = vanaspati_growth_model_oak();
+    var prev: f64 = 0.0;
+    var day = 0;
+    while (day <= 365) {
+        var h: f64 = vanaspati_growth_model_height_at_day(&oak, f64_from(day));
+        at_most(prev, h, "growth monotonically increases: height should never decrease: day");
+        prev = h;
+        day = day + 10;
+    }
+    return 0;
+}
+
+fn test_stage_seed_at_zero(): i64 {
+    assert_eq(vanaspati_growth_stage(0.0, 25.0), VANASPATI_GROWTH_STAGE_SEED, "stage seed at zero");
+    return 0;
+}
+
+fn test_stage_seed_negative_height(): i64 {
+    assert_eq(vanaspati_growth_stage(-1.0, 25.0), VANASPATI_GROWTH_STAGE_SEED, "stage seed negative height");
+    return 0;
+}
+
+fn test_stage_seed_zero_max(): i64 {
+    assert_eq(vanaspati_growth_stage(5.0, 0.0), VANASPATI_GROWTH_STAGE_SEED, "stage seed zero max");
+    return 0;
+}
+
+fn test_stage_progression(): i64 {
+    var max_: f64 = 100.0;
+    assert_eq(vanaspati_growth_stage(0.5, max_), VANASPATI_GROWTH_STAGE_SEED, "stage progression");
+    # 0.5%
+    assert_eq(vanaspati_growth_stage(2.0, max_), VANASPATI_GROWTH_STAGE_GERMINATION, "stage progression");
+    # 2%
+    assert_eq(vanaspati_growth_stage(10.0, max_), VANASPATI_GROWTH_STAGE_SEEDLING, "stage progression");
+    # 10%
+    assert_eq(vanaspati_growth_stage(40.0, max_), VANASPATI_GROWTH_STAGE_VEGETATIVE, "stage progression");
+    # 40%
+    assert_eq(vanaspati_growth_stage(70.0, max_), VANASPATI_GROWTH_STAGE_FLOWERING, "stage progression");
+    # 70%
+    assert_eq(vanaspati_growth_stage(90.0, max_), VANASPATI_GROWTH_STAGE_FRUITING, "stage progression");
+    # 90%
+    assert_eq(vanaspati_growth_stage(98.0, max_), VANASPATI_GROWTH_STAGE_SENESCENCE, "stage progression");
+    # 98%
+    return 0;
+}
+
+fn test_stage_clamped_above_max(): i64 {
+    # height > max_height still returns Senescence (clamped to 1.0)
+    assert_eq(vanaspati_growth_stage(30.0, 25.0), VANASPATI_GROWTH_STAGE_SENESCENCE, "stage clamped above max");
+    return 0;
+}
+
+fn test_growth_water_stress_full(): i64 {
+    same(vanaspati_water_stress_growth_factor(1.0), 1.0, "growth water stress full");
+    return 0;
+}
+
+fn test_growth_water_stress_above_threshold(): i64 {
+    same(vanaspati_water_stress_growth_factor(0.8), 1.0, "growth water stress above threshold");
+    return 0;
+}
+
+fn test_growth_water_stress_at_threshold(): i64 {
+    near(vanaspati_water_stress_growth_factor(0.6), 1.0, 0.01, "growth water stress at threshold");
+    return 0;
+}
+
+fn test_growth_water_stress_half_threshold(): i64 {
+    near(vanaspati_water_stress_growth_factor(0.3), 0.5, 0.01, "growth water stress half threshold");
+    return 0;
+}
+
+fn test_growth_water_stress_wilted(): i64 {
+    same(vanaspati_water_stress_growth_factor(0.0), 0.0, "growth water stress wilted");
+    return 0;
+}
+
+fn test_growth_water_stress_negative(): i64 {
+    same(vanaspati_water_stress_growth_factor(-0.1), 0.0, "growth water stress negative");
+    return 0;
+}
+
+fn test_growth_more_sensitive_than_photosynthesis(): i64 {
+    # At RWC=0.5, growth should be reduced but photosynthesis should not
+    var growth_f: f64 = vanaspati_water_stress_growth_factor(0.5);
+    less(growth_f, 1.0, "growth more sensitive than photosynthesis: growth should be stressed at RWC=0.5");
+    # Photosynthesis threshold is 0.4, so at 0.5 it's still 1.0
+    var photo_f: f64 = vanaspati_water_stress_factor(0.5);
+    less(growth_f, photo_f, "growth more sensitive than photosynthesis: growth should be more sensitive");
+    return 0;
+}
+
+fn test_stage_integrates_with_growth_model(): i64 {
+    var oak: VanaspatiGrowthModel = vanaspati_growth_model_oak();
+    var h0: f64 = vanaspati_growth_model_height_at_day(&oak, 0.0);
+    var h_mid: f64 = vanaspati_growth_model_height_at_day(&oak, 500.0);
+    var h_late: f64 = vanaspati_growth_model_height_at_day(&oak, 5000.0);
+    assert_eq(vanaspati_growth_stage(h0, oak.max_height), VANASPATI_GROWTH_STAGE_SEED, "stage integrates: day 0");
+    assert(vanaspati_growth_stage(h_mid, oak.max_height) != VANASPATI_GROWTH_STAGE_SEED, "stage integrates: day 500");
+    var late = vanaspati_growth_stage(h_late, oak.max_height);
+    assert(late == VANASPATI_GROWTH_STAGE_FRUITING || late == VANASPATI_GROWTH_STAGE_SENESCENCE,
+      "stage integrates: day 5000");
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    test_group("growth");
+    test_growth_stage_nan_is_seed();
+    test_height_at_day_zero_max_height();
+    test_logistic_starts_at_initial();
+    test_logistic_approaches_max();
+    test_bamboo_grows_faster_than_oak();
+    test_daily_growth_zero_at_max();
+    test_daily_growth_positive_mid();
+    test_zero_initial_height_returns_zero();
+    test_zero_max_height_no_daily_growth();
+    test_grass_reaches_max_fast();
+    test_growth_monotonically_increases();
+    test_stage_seed_at_zero();
+    test_stage_seed_negative_height();
+    test_stage_seed_zero_max();
+    test_stage_progression();
+    test_stage_clamped_above_max();
+    test_growth_water_stress_full();
+    test_growth_water_stress_above_threshold();
+    test_growth_water_stress_at_threshold();
+    test_growth_water_stress_half_threshold();
+    test_growth_water_stress_wilted();
+    test_growth_water_stress_negative();
+    test_growth_more_sensitive_than_photosynthesis();
+    test_stage_integrates_with_growth_model();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

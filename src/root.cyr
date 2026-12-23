@@ -1,0 +1,135 @@
+# root.cyr — root systems: how deep they reach, what they can drink, and how well they hold the soil.
+#
+# spec: root.rs
+
+# A root system's form.
+enum VanaspatiRootType {
+    VANASPATI_ROOT_TYPE_TAPROOT = 0;
+    VANASPATI_ROOT_TYPE_FIBROUS = 1;
+    VANASPATI_ROOT_TYPE_ADVENTITIOUS = 2;
+}
+
+# The variant's name, as Rust's `{:?}` and serde write it; "" for a value that is none.
+#must_use
+#pure
+fn vanaspati_root_type_name(k): cstring {
+    match k {
+        VANASPATI_ROOT_TYPE_TAPROOT => { return "Taproot"; }
+        VANASPATI_ROOT_TYPE_FIBROUS => { return "Fibrous"; }
+        VANASPATI_ROOT_TYPE_ADVENTITIOUS => { return "Adventitious"; }
+        _ => { return ""; }
+    }
+    return "";
+}
+
+# Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+fn vanaspati_root_type_to_json(k, out: *VanaspatiBuf): i64 {
+    return _vanaspati_json_write_variant(k, &vanaspati_root_type_name, 3, out);
+}
+
+# Reads the `n` bytes at `p` as a variant into the word at `out`.
+fn vanaspati_root_type_from_json(out, p, n, err: *VanaspatiError): i64 {
+    return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_root_type_name, 3);
+}
+
+# A root system: its VANASPATI_ROOT_TYPE_*, its depth and spread (m), and the water it can take in a day (litres).
+struct VanaspatiRootSystem { root_type; max_depth_m: f64; spread_radius_m: f64; water_uptake_rate: f64; }
+
+#must_use
+fn _vanaspati_roots(root_type, max_depth_m: f64, spread_radius_m: f64, water_uptake_rate: f64): VanaspatiRootSystem {
+    var r: VanaspatiRootSystem;
+    r.root_type = root_type;
+    r.max_depth_m = max_depth_m;
+    r.spread_radius_m = spread_radius_m;
+    r.water_uptake_rate = water_uptake_rate;
+    return r;
+}
+
+# An oak's.
+#must_use
+fn vanaspati_root_system_oak(): VanaspatiRootSystem {
+    return _vanaspati_roots(VANASPATI_ROOT_TYPE_TAPROOT, 5.0, 15.0, 200.0);
+}
+
+# A grass's.
+#must_use
+fn vanaspati_root_system_grass(): VanaspatiRootSystem {
+    return _vanaspati_roots(VANASPATI_ROOT_TYPE_FIBROUS, 0.3, 0.2, 0.5);
+}
+
+# A mangrove's: prop roots, on the coast.
+#must_use
+fn vanaspati_root_system_mangrove(): VanaspatiRootSystem {
+    return _vanaspati_roots(VANASPATI_ROOT_TYPE_ADVENTITIOUS, 1.5, 5.0, 50.0);
+}
+
+# Appends `m` as JSON.
+fn vanaspati_root_system_to_json(m: *VanaspatiRootSystem, out: *VanaspatiBuf): i64 {
+    var before = out.len;
+    var e = _vanaspati_buf_cstr(out, "{");
+    e = e | _vanaspati_json_put_key(out, "root_type") | vanaspati_root_type_to_json(m.root_type, out);
+    e = e | _vanaspati_json_put_key(out, "max_depth_m") | _vanaspati_json_put_f64(out, m.max_depth_m);
+    e = e | _vanaspati_json_put_key(out, "spread_radius_m") | _vanaspati_json_put_f64(out, m.spread_radius_m);
+    e = e | _vanaspati_json_put_key(out, "water_uptake_rate") | _vanaspati_json_put_f64(out, m.water_uptake_rate);
+    e = e | _vanaspati_buf_cstr(out, "}");
+    if (e != VANASPATI_ERR_NONE) { out.len = before; }
+    return e;
+}
+
+# Reads the `n` bytes at `p` as such a JSON document into `m`, which a failure leaves as it was.
+fn vanaspati_root_system_from_json(m: *VanaspatiRootSystem, p, n, err: *VanaspatiError): i64 {
+    var t: VanaspatiRootSystem;
+    var r: VanaspatiJson;
+    var v = _vanaspati_json_struct(&r, _vanaspati_json_open(&r, p, n, err), 4);
+    t.root_type = _vanaspati_json_variant(&r, _vanaspati_json_field(&r, v, 0, "root_type"),
+      &vanaspati_root_type_name, 3);
+    t.max_depth_m = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 1, "max_depth_m"));
+    t.spread_radius_m = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 2, "spread_radius_m"));
+    t.water_uptake_rate = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 3, "water_uptake_rate"));
+    var e = _vanaspati_json_close(&r);
+    if (e == VANASPATI_ERR_NONE) { memcpy(m, &t, sizeof(VanaspatiRootSystem)); }
+    return e;
+}
+
+# The part of a soil `soil_depth_m` (m) deep that the roots reach: min(1, their depth / the soil's). 0 for no soil.
+#must_use
+fn vanaspati_root_system_root_zone_fraction(r: *VanaspatiRootSystem, soil_depth_m: f64): f64 {
+    var fraction: f64 = _vanaspati_f(_vanaspati_root_zone(r, soil_depth_m));
+    _vanaspati_trace("root: root_zone_fraction", "max_depth_m soil_depth_m fraction", r.max_depth_m, soil_depth_m,
+      fraction);
+    return fraction;
+}
+
+#must_use
+fn _vanaspati_root_zone(r: *VanaspatiRootSystem, soil_depth_m: f64): VanaspatiNum {
+    if (soil_depth_m <= 0.0) { return _vanaspati_zero(); }
+    return _vanaspati_unit(_vanaspati_n(r.max_depth_m) / _vanaspati_n(soil_depth_m));
+}
+
+# The water the roots take from `soil` (mm/day): the least of `transpiration_demand_mm` (mm/day), what they can take,
+# and what plants can use of the water in the soil they reach. Their litres a day count as mm, that is, for one square
+# metre of soil: divide the rate by the area for a plant that drinks from more. 0 when the demand is 0 or below.
+#must_use
+fn vanaspati_root_system_water_uptake_mm(r: *VanaspatiRootSystem, soil: *VanaspatiSoilWater,
+  transpiration_demand_mm: f64): f64 {
+    if (transpiration_demand_mm <= 0.0) { return 0.0; }
+    var there = _vanaspati_over(soil.water_content_mm, soil.wilting_point_mm) * _vanaspati_root_zone(r, soil.depth_m);
+    var least = _vanaspati_min(_vanaspati_n(transpiration_demand_mm), _vanaspati_n(r.water_uptake_rate));
+    least = _vanaspati_min(least, there);
+    var uptake: f64 = _vanaspati_f(_vanaspati_max(least, _vanaspati_zero()));
+    _vanaspati_trace("root: water_uptake_mm", "transpiration_demand_mm root_capacity uptake", transpiration_demand_mm,
+      r.water_uptake_rate, uptake);
+    return uptake;
+}
+
+# How well the roots hold the soil, 0 to 1: fibrous 0.9, taproot 0.6, adventitious 0.7.
+#must_use
+fn vanaspati_root_system_stabilization_factor(r: *VanaspatiRootSystem): f64 {
+    match r.root_type {
+        VANASPATI_ROOT_TYPE_FIBROUS => { return 0.9; }
+        VANASPATI_ROOT_TYPE_TAPROOT => { return 0.6; }
+        VANASPATI_ROOT_TYPE_ADVENTITIOUS => { return 0.7; }
+        _ => { return F64_NAN; }
+    }
+    return F64_NAN;
+}

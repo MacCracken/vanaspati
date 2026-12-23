@@ -1,0 +1,435 @@
+# nitrogen.tcyr — the scenarios of 1.0.1's nitrogen tests.
+
+include "src/vanaspati.cyr"
+include "tests/checks.cyr"
+
+fn test_fertile_has_more_available_than_poor(): i64 {
+    var t1: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_fertile();
+    var t2: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_poor();
+    less(t2.available_n, t1.available_n, "fertile has more available than poor");
+    return 0;
+}
+
+fn test_forest_has_large_organic_pool(): i64 {
+    var f: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_forest();
+    less(f.available_n, f.organic_n, "forest has large organic pool");
+    return 0;
+}
+
+fn test_total_n_sums_pools(): i64 {
+    var sn: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_new(0.005, 0.3);
+    near(vanaspati_soil_nitrogen_total_n(&sn), 0.305, 0.001, "total n sums pools");
+    return 0;
+}
+
+fn test_new_clamps_negative(): i64 {
+    var sn: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_new(-1.0, -2.0);
+    same(sn.available_n, 0.0, "new clamps negative");
+    same(sn.organic_n, 0.0, "new clamps negative");
+    return 0;
+}
+
+fn test_add_available_increases(): i64 {
+    var sn: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_poor();
+    var before: f64 = sn.available_n;
+    var added: f64 = vanaspati_soil_nitrogen_add_available(&sn, 0.002);
+    near(added, 0.002, 0.0001, "add available increases");
+    near(sn.available_n - before, 0.002, 0.0001, "add available increases");
+    return 0;
+}
+
+fn test_add_available_negative_noop(): i64 {
+    var sn: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_poor();
+    var before: f64 = sn.available_n;
+    same(vanaspati_soil_nitrogen_add_available(&sn, -0.001), 0.0, "add available negative noop");
+    same(sn.available_n, before, "add available negative noop");
+    return 0;
+}
+
+fn test_add_organic_increases(): i64 {
+    var sn: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_poor();
+    var before: f64 = sn.organic_n;
+    var added: f64 = vanaspati_soil_nitrogen_add_organic(&sn, 0.01);
+    near(added, 0.01, 0.001, "add organic increases");
+    near(sn.organic_n - before, 0.01, 0.001, "add organic increases");
+    return 0;
+}
+
+fn test_remove_available_basic(): i64 {
+    var sn: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_fertile();
+    var removed: f64 = vanaspati_soil_nitrogen_remove_available(&sn, 0.002);
+    near(removed, 0.002, 0.0001, "remove available basic");
+    return 0;
+}
+
+fn test_remove_available_cant_go_negative(): i64 {
+    var sn: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_new(0.001, 0.1);
+    var removed: f64 = vanaspati_soil_nitrogen_remove_available(&sn, 0.01);
+    near(removed, 0.001, 0.0001, "remove available cant go negative");
+    same(sn.available_n, 0.0, "remove available cant go negative");
+    return 0;
+}
+
+fn test_remove_available_negative_noop(): i64 {
+    var sn: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_fertile();
+    same(vanaspati_soil_nitrogen_remove_available(&sn, -0.001), 0.0, "remove available negative noop");
+    return 0;
+}
+
+fn test_mineralization_at_reference_conditions(): i64 {
+    # 0.5 kg organic N, 25°C, optimal moisture (0.6)
+    # rate = 0.5 × (0.02/365) × 1.0 × 1.0 ≈ 0.0000274
+    var rate: f64 = vanaspati_mineralization_rate(0.5, 25.0, 0.6);
+    var expected: f64 = 0.5 * 0.02 / 365.0;
+    near(rate, expected, 0.00001, "mineralization at reference conditions");
+    return 0;
+}
+
+fn test_mineralization_frozen_is_zero(): i64 {
+    same(vanaspati_mineralization_rate(0.5, -5.0, 0.6), 0.0, "mineralization frozen is zero");
+    return 0;
+}
+
+fn test_mineralization_no_organic_is_zero(): i64 {
+    same(vanaspati_mineralization_rate(0.0, 25.0, 0.6), 0.0, "mineralization no organic is zero");
+    return 0;
+}
+
+fn test_mineralization_warmer_is_faster(): i64 {
+    var cool: f64 = vanaspati_mineralization_rate(0.5, 15.0, 0.6);
+    var warm: f64 = vanaspati_mineralization_rate(0.5, 30.0, 0.6);
+    less(cool, warm, "mineralization warmer is faster");
+    return 0;
+}
+
+fn test_mineralization_dry_is_slower(): i64 {
+    var moist: f64 = vanaspati_mineralization_rate(0.5, 25.0, 0.6);
+    var dry: f64 = vanaspati_mineralization_rate(0.5, 25.0, 0.1);
+    less(dry, moist, "mineralization dry is slower");
+    return 0;
+}
+
+fn test_mineralization_proportional_to_organic_n(): i64 {
+    var low: f64 = vanaspati_mineralization_rate(0.1, 25.0, 0.6);
+    var high: f64 = vanaspati_mineralization_rate(0.5, 25.0, 0.6);
+    near(high / low, 5.0, 0.01, "mineralization proportional to organic n");
+    return 0;
+}
+
+fn test_uptake_limited_by_demand(): i64 {
+    var uptake: f64 = vanaspati_nitrogen_uptake(0.0001, 0.01, 500.0, 1.0);
+    near(uptake, 0.0001, 0.00001, "uptake limited by demand");
+    return 0;
+}
+
+fn test_uptake_limited_by_available(): i64 {
+    var uptake: f64 = vanaspati_nitrogen_uptake(0.1, 0.0005, 500.0, 1.0);
+    near(uptake, 0.0005, 0.00001, "uptake limited by available");
+    return 0;
+}
+
+fn test_uptake_limited_by_root_capacity(): i64 {
+    # 10 kg roots × 0.001 × 1.0 = 0.01 capacity
+    var uptake: f64 = vanaspati_nitrogen_uptake(0.1, 0.1, 10.0, 1.0);
+    near(uptake, 0.01, 0.001, "uptake limited by root capacity");
+    return 0;
+}
+
+fn test_uptake_zero_demand(): i64 {
+    same(vanaspati_nitrogen_uptake(0.0, 0.01, 500.0, 1.0), 0.0, "uptake zero demand");
+    return 0;
+}
+
+fn test_uptake_zero_roots(): i64 {
+    same(vanaspati_nitrogen_uptake(0.001, 0.01, 0.0, 1.0), 0.0, "uptake zero roots");
+    return 0;
+}
+
+fn test_uptake_zero_moisture(): i64 {
+    same(vanaspati_nitrogen_uptake(0.001, 0.01, 500.0, 0.0), 0.0, "uptake zero moisture");
+    return 0;
+}
+
+fn test_uptake_dry_soil_reduces(): i64 {
+    # Use values where root capacity is the binding constraint
+    # 5 kg roots: wet capacity = 0.005, dry capacity = 0.0015
+    var wet: f64 = vanaspati_nitrogen_uptake(0.1, 0.1, 5.0, 1.0);
+    var dry: f64 = vanaspati_nitrogen_uptake(0.1, 0.1, 5.0, 0.3);
+    less(dry, wet, "uptake dry soil reduces: dry soil should reduce N uptake");
+    return 0;
+}
+
+fn test_uptake_more_roots_more_uptake(): i64 {
+    # Small roots limited
+    var small: f64 = vanaspati_nitrogen_uptake(0.1, 0.1, 1.0, 1.0);
+    # capacity = 0.001
+    var large: f64 = vanaspati_nitrogen_uptake(0.1, 0.1, 100.0, 1.0);
+    # capacity = 0.1
+    less(small, large, "uptake more roots more uptake");
+    return 0;
+}
+
+fn test_leaching_with_drainage(): i64 {
+    # 0.01 available, 50mm drainage, 200mm soil water
+    # fraction = 50/(200+50) = 0.2, leached = 0.01 × 0.2 = 0.002
+    var leached: f64 = vanaspati_nitrogen_leaching(0.01, 50.0, 200.0);
+    near(leached, 0.002, 0.0001, "leaching with drainage");
+    return 0;
+}
+
+fn test_leaching_no_drainage(): i64 {
+    same(vanaspati_nitrogen_leaching(0.01, 0.0, 200.0), 0.0, "leaching no drainage");
+    return 0;
+}
+
+fn test_leaching_no_nitrogen(): i64 {
+    same(vanaspati_nitrogen_leaching(0.0, 50.0, 200.0), 0.0, "leaching no nitrogen");
+    return 0;
+}
+
+fn test_leaching_more_drainage_more_loss(): i64 {
+    var low: f64 = vanaspati_nitrogen_leaching(0.01, 10.0, 200.0);
+    var high: f64 = vanaspati_nitrogen_leaching(0.01, 100.0, 200.0);
+    less(low, high, "leaching more drainage more loss");
+    return 0;
+}
+
+fn test_leaching_proportional_to_available(): i64 {
+    var low: f64 = vanaspati_nitrogen_leaching(0.005, 50.0, 200.0);
+    var high: f64 = vanaspati_nitrogen_leaching(0.010, 50.0, 200.0);
+    near(high / low, 2.0, 0.01, "leaching proportional to available");
+    return 0;
+}
+
+fn test_stress_factor_sufficient_n(): i64 {
+    same(vanaspati_nitrogen_stress_factor(0.015, 0.012), 1.0, "stress factor sufficient n");
+    return 0;
+}
+
+fn test_stress_factor_at_critical(): i64 {
+    var f: f64 = vanaspati_nitrogen_stress_factor(0.012, 0.012);
+    near(f, 1.0, 0.01, "stress factor at critical");
+    return 0;
+}
+
+fn test_stress_factor_half_critical(): i64 {
+    var f: f64 = vanaspati_nitrogen_stress_factor(0.006, 0.012);
+    near(f, 0.5, 0.01, "stress factor half critical");
+    return 0;
+}
+
+fn test_stress_factor_zero_n(): i64 {
+    same(vanaspati_nitrogen_stress_factor(0.0, 0.012), 0.0, "stress factor zero n");
+    return 0;
+}
+
+fn test_stress_factor_negative(): i64 {
+    same(vanaspati_nitrogen_stress_factor(-0.001, 0.012), 0.0, "stress factor negative");
+    return 0;
+}
+
+fn test_stress_factor_zero_critical(): i64 {
+    same(vanaspati_nitrogen_stress_factor(0.01, 0.0), 0.0, "stress factor zero critical");
+    return 0;
+}
+
+fn test_stress_factor_clamped_at_one(): i64 {
+    # luxury N (above critical) should still return 1.0
+    same(vanaspati_nitrogen_stress_factor(0.020, 0.012), 1.0, "stress factor clamped at one");
+    return 0;
+}
+
+fn test_conifer_lower_critical_n(): i64 {
+    less(vanaspati_critical_n_concentration(true), vanaspati_critical_n_concentration(false),
+      "conifer lower critical n");
+    return 0;
+}
+
+fn test_critical_n_positive(): i64 {
+    less(0.0, vanaspati_critical_n_concentration(true), "critical n positive");
+    less(0.0, vanaspati_critical_n_concentration(false), "critical n positive");
+    return 0;
+}
+
+fn test_demand_proportional_to_growth(): i64 {
+    var low: f64 = vanaspati_plant_n_demand(0.001, 0.012);
+    var high: f64 = vanaspati_plant_n_demand(0.005, 0.012);
+    near(high / low, 5.0, 0.01, "demand proportional to growth");
+    return 0;
+}
+
+fn test_demand_zero_growth(): i64 {
+    same(vanaspati_plant_n_demand(0.0, 0.012), 0.0, "demand zero growth");
+    return 0;
+}
+
+fn test_demand_zero_target(): i64 {
+    same(vanaspati_plant_n_demand(0.001, 0.0), 0.0, "demand zero target");
+    return 0;
+}
+
+fn test_fluxes_net_change(): i64 {
+    var made1: VanaspatiNitrogenFluxes;
+    made1.mineralization = 0.001;
+    made1.plant_uptake = 0.0005;
+    made1.leaching = 0.0002;
+    var net: f64 = vanaspati_nitrogen_fluxes_net_available_change(&made1);
+    near(net, 0.0003, 0.00001, "fluxes net change");
+    return 0;
+}
+
+fn test_balance_mineralization_transfers(): i64 {
+    var sn: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_forest();
+    var before_available: f64 = sn.available_n;
+    var before_organic: f64 = sn.organic_n;
+    var f: VanaspatiNitrogenFluxes = vanaspati_daily_nitrogen_balance(&sn, 25.0, 0.6, 0.0, 0.0, 0.0, 200.0);
+    less(0.0, f.mineralization, "balance mineralization transfers: should mineralize at warm temps");
+    less(before_available, sn.available_n, "balance mineralization transfers: available should increase");
+    less(sn.organic_n, before_organic, "balance mineralization transfers: organic should decrease");
+    return 0;
+}
+
+fn test_balance_uptake_removes(): i64 {
+    var sn: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_fertile();
+    var before: f64 = sn.available_n;
+    var f: VanaspatiNitrogenFluxes = vanaspati_daily_nitrogen_balance(&sn, 25.0, 0.8, 0.001, 500.0, 0.0, 200.0);
+    less(0.0, f.plant_uptake, "balance uptake removes");
+    # Available may be higher or lower due to mineralization + uptake
+    less(sn.available_n, before + f.mineralization, "balance uptake removes: uptake should reduce available");
+    return 0;
+}
+
+fn test_balance_leaching_with_drainage(): i64 {
+    var sn: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_fertile();
+    var f: VanaspatiNitrogenFluxes = vanaspati_daily_nitrogen_balance(&sn, 25.0, 0.6, 0.0, 0.0, 50.0, 200.0);
+    less(0.0, f.leaching, "balance leaching with drainage: drainage should leach N");
+    return 0;
+}
+
+fn test_balance_mineralization_optimal_at_field_capacity(): i64 {
+    # RWC 1.0 (field capacity) maps to WFPS 0.59 — essentially the
+    # mineralization optimum. 1.0.0 fed RWC 1.0 into the WFPS curve and
+    # got 13.5% of the optimum.
+    var sn: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_forest();
+    var organic: f64 = sn.organic_n;
+    var f: VanaspatiNitrogenFluxes = vanaspati_daily_nitrogen_balance(&sn, 20.0, 1.0, 0.0, 0.0, 0.0, 270.0);
+    var optimum: f64 = vanaspati_mineralization_rate(organic, 20.0, 0.6);
+    less(0.99, f.mineralization / optimum, "balance mineralization optimal at field capacity");
+    # Drier soil mineralizes less, but wilting point does not stop it
+    var dry: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_forest();
+    var fd: VanaspatiNitrogenFluxes = vanaspati_daily_nitrogen_balance(&dry, 20.0, 0.0, 0.0, 0.0, 0.0, 120.0);
+    less(fd.mineralization, f.mineralization, "balance mineralization optimal at field capacity");
+    less(0.1 * f.mineralization, fd.mineralization, "balance mineralization optimal at field capacity");
+    return 0;
+}
+
+fn test_balance_frozen_no_mineralization(): i64 {
+    var sn: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_forest();
+    var f: VanaspatiNitrogenFluxes = vanaspati_daily_nitrogen_balance(&sn, -5.0, 0.6, 0.0, 0.0, 0.0, 200.0);
+    same(f.mineralization, 0.0, "balance frozen no mineralization");
+    return 0;
+}
+
+fn test_balance_conservation(): i64 {
+    var sn: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_forest();
+    var before_total: f64 = vanaspati_soil_nitrogen_total_n(&sn);
+    var f: VanaspatiNitrogenFluxes = vanaspati_daily_nitrogen_balance(&sn, 25.0, 0.6, 0.0005, 200.0, 10.0, 200.0);
+    var after_total: f64 = vanaspati_soil_nitrogen_total_n(&sn);
+    # Total change should equal -(uptake + leaching)
+    var expected_loss: f64 = f.plant_uptake + f.leaching;
+    var actual_loss: f64 = before_total - after_total;
+    near(actual_loss, expected_loss, 0.000001, "balance conservation: N balance");
+    return 0;
+}
+
+fn test_balance_multi_day_depletion(): i64 {
+    var sn: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_poor();
+    # Heavy demand, no replenishment
+    var n1_2 = 0;
+    while (n1_2 < 365) {
+        var _x2: VanaspatiNitrogenFluxes = vanaspati_daily_nitrogen_balance(&sn, 20.0, 0.5, 0.001, 100.0, 5.0, 200.0);
+        n1_2 = n1_2 + 1;
+    }
+    var t3: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_poor();
+    less(sn.available_n, t3.available_n * 0.1,
+      "balance multi day depletion: year of heavy demand should deplete available N");
+    return 0;
+}
+
+fn test_balance_no_inputs_no_outputs(): i64 {
+    var sn: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_new(0.0, 0.0);
+    var f: VanaspatiNitrogenFluxes = vanaspati_daily_nitrogen_balance(&sn, 25.0, 0.6, 0.001, 100.0, 10.0, 200.0);
+    same(f.mineralization, 0.0, "balance no inputs no outputs");
+    same(f.plant_uptake, 0.0, "balance no inputs no outputs");
+    same(f.leaching, 0.0, "balance no inputs no outputs");
+    return 0;
+}
+
+# Loam's own fractions: wilting point 0.14, field capacity 0.28 and saturation 0.46 (Saxton & Rawls 2006, Table 3).
+fn test_loam_wfps_mapping_endpoints(): i64 {
+    near(_vanaspati_f(_vanaspati_loam_pores(0.0)), 0.14 / 0.46, 0.000000000000001, "loam wfps: wilting point");
+    near(_vanaspati_f(_vanaspati_loam_pores(1.0)), 0.28 / 0.46, 0.000000000000001, "loam wfps: field capacity");
+    near(_vanaspati_f(_vanaspati_loam_pores(2.0)), 0.28 / 0.46, 0.000000000000001, "loam wfps: clamped");
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    test_group("nitrogen");
+    test_fertile_has_more_available_than_poor();
+    test_forest_has_large_organic_pool();
+    test_total_n_sums_pools();
+    test_new_clamps_negative();
+    test_add_available_increases();
+    test_add_available_negative_noop();
+    test_add_organic_increases();
+    test_remove_available_basic();
+    test_remove_available_cant_go_negative();
+    test_remove_available_negative_noop();
+    test_mineralization_at_reference_conditions();
+    test_mineralization_frozen_is_zero();
+    test_mineralization_no_organic_is_zero();
+    test_mineralization_warmer_is_faster();
+    test_mineralization_dry_is_slower();
+    test_mineralization_proportional_to_organic_n();
+    test_uptake_limited_by_demand();
+    test_uptake_limited_by_available();
+    test_uptake_limited_by_root_capacity();
+    test_uptake_zero_demand();
+    test_uptake_zero_roots();
+    test_uptake_zero_moisture();
+    test_uptake_dry_soil_reduces();
+    test_uptake_more_roots_more_uptake();
+    test_leaching_with_drainage();
+    test_leaching_no_drainage();
+    test_leaching_no_nitrogen();
+    test_leaching_more_drainage_more_loss();
+    test_leaching_proportional_to_available();
+    test_stress_factor_sufficient_n();
+    test_stress_factor_at_critical();
+    test_stress_factor_half_critical();
+    test_stress_factor_zero_n();
+    test_stress_factor_negative();
+    test_stress_factor_zero_critical();
+    test_stress_factor_clamped_at_one();
+    test_conifer_lower_critical_n();
+    test_critical_n_positive();
+    test_demand_proportional_to_growth();
+    test_demand_zero_growth();
+    test_demand_zero_target();
+    test_fluxes_net_change();
+    test_balance_mineralization_transfers();
+    test_balance_uptake_removes();
+    test_balance_leaching_with_drainage();
+    test_balance_mineralization_optimal_at_field_capacity();
+    test_balance_frozen_no_mineralization();
+    test_balance_conservation();
+    test_balance_multi_day_depletion();
+    test_balance_no_inputs_no_outputs();
+    test_loam_wfps_mapping_endpoints();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

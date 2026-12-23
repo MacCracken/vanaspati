@@ -1,0 +1,153 @@
+# num.tcyr — src/num.cyr's arithmetic at arguments of 128 bits, against MPFR: scripts/truth/num.py writes the rows.
+#
+# An answer passes when it is within 2^k units of the last of its 128 bits of the exact value, with the row's k (10, or
+# 20 where an exponential is raised), and when the f64 it rounds to is the one nearest the exact value. There are two
+# exceptions. An exponential past 2^2097152 stays there, which as an f64 is infinite. And where the exact value is
+# within 2^k units of the middle of two f64s either of them passes, since 128 bits cannot tell.
+
+include "src/vanaspati.cyr"
+
+const NUM_ROWS = "tests/golden/num.bin";
+const NUM_WORDS = 15;
+const NUM_OPS = 17;
+
+fn say(text: cstring): i64 {
+    print(text, strlen(text));
+    return 0;
+}
+
+#must_use
+fn op_name(op): cstring {
+    match op {
+        0 => { return "add"; }
+        1 => { return "sub"; }
+        2 => { return "mul"; }
+        3 => { return "div"; }
+        4 => { return "sqrt"; }
+        5 => { return "exp"; }
+        6 => { return "expm1"; }
+        7 => { return "ln"; }
+        8 => { return "pow"; }
+        9 => { return "sin_deg"; }
+        10 => { return "cos_deg"; }
+        11 => { return "acos"; }
+        12 => { return "f64"; }
+        13 => { return "exp2"; }
+        14 => { return "sin_turn"; }
+        15 => { return "cos_turn"; }
+        16 => { return "sum"; }
+        _ => { return ""; }
+    }
+    return "";
+}
+
+#must_use
+fn work(op, a: VanaspatiNum, b: VanaspatiNum): VanaspatiNum {
+    match op {
+        0 => { return a + b; }
+        1 => { return a - b; }
+        2 => { return a * b; }
+        3 => { return a / b; }
+        4 => { return _vanaspati_sqrt(a); }
+        5 => { return _vanaspati_exp(a); }
+        6 => { return _vanaspati_expm1(a); }
+        7 => { return _vanaspati_ln(a); }
+        8 => { return _vanaspati_pow(a, b); }
+        9 => { return _vanaspati_sin_deg(a); }
+        10 => { return _vanaspati_cos_deg(a); }
+        11 => { return _vanaspati_acos(a); }
+        12 => {
+            var x: f64 = 0.0;
+            store64(&x, a.h);
+            return _vanaspati_n(x);
+        }
+        13 => { return _vanaspati_exp2(a); }
+        14 => { return _vanaspati_sin_turn(f64_to(_vanaspati_f(a)), 365); }
+        15 => { return _vanaspati_cos_turn(f64_to(_vanaspati_f(a)), 365); }
+        16 => { return _vanaspati_sum(a, b, a * b, _vanaspati_neg(b * b)); }
+        _ => { return _vanaspati_nan(); }
+    }
+    return _vanaspati_nan();
+}
+
+# Whether a and b are the same kind of number and, when finite, within 2^k units of the last of 128 bits.
+#must_use
+fn close(a: VanaspatiNum, b: VanaspatiNum, k): bool {
+    if (a.e == _VANASPATI_E_NAN || b.e == _VANASPATI_E_NAN) { return a.e == b.e; }
+    if (a.e == _VANASPATI_E_ZERO || b.e == _VANASPATI_E_ZERO) { return a.e == b.e; }
+    if (a.s != b.s) { return false; }
+    if (b.e == _VANASPATI_E_INF && a.e > 2097152) { return true; }
+    if (a.e == _VANASPATI_E_INF || b.e == _VANASPATI_E_INF) { return a.e == b.e; }
+    var off = _vanaspati_neg(b) + a;
+    if (_vanaspati_is_zero(off)) { return true; }
+    # |off| < 2^(e - 128 + k)
+    return off.e <= b.e - 128 + k;
+}
+
+# Whether the exact value a, of the size of a normal f64, is within 2^20 units of the middle of two of them: whether
+# the 75 bits an f64 has no room for are nearly a one and 74 zeros.
+#must_use
+fn middle(a: VanaspatiNum): bool {
+    if (a.e < -1021 || a.e > 1024) { return false; }
+    if ((a.h & 0x7FF) == 0x400) { return (a.l >> 20) == 0; }
+    if ((a.h & 0x7FF) == 0x3FF) { return ((a.l ^ -1) >> 20) == 0; }
+    return false;
+}
+
+fn main() {
+    alloc_init();
+    test_group("num");
+    var size = 0;
+    var data = file_read_whole(NUM_ROWS, &size);
+    assert(data > 0 && size > 0, "tests/golden/num.bin is there: python3 scripts/truth/num.py writes it");
+    if (data <= 0 || size <= 0) { return assert_summary(); }
+    var rows: i64[NUM_OPS];
+    var wrong: i64[NUM_OPS];
+    var digest: i64[NUM_OPS];
+    memset(&rows, 0, 8 * NUM_OPS);
+    memset(&wrong, 0, 8 * NUM_OPS);
+    memset(&digest, 0, 8 * NUM_OPS);
+    var p = data;
+    while (p < data + size) {
+        var op = load64(p);
+        var a = _vanaspati_make(load64(p + 8), load64(p + 16), load64(p + 24), load64(p + 32));
+        var b = _vanaspati_make(load64(p + 40), load64(p + 48), load64(p + 56), load64(p + 64));
+        var want = _vanaspati_make(load64(p + 80), load64(p + 88), load64(p + 96), load64(p + 104));
+        var got = work(op, a, b);
+        var x: f64 = _vanaspati_f(got);
+        rows[op] = rows[op] + 1;
+        digest[op] = (digest[op] ^ got.e ^ got.h) * 1099511628211;
+        digest[op] = (digest[op] ^ (digest[op] >> 32) ^ got.l ^ got.s) * 1099511628211;
+        var near = load64(&x) - load64(p + 112);
+        var ok = close(got, want, load64(p + 72));
+        if (near != 0 && (middle(want) == false || near > 1 || near < -1)) { ok = false; }
+        if (ok == false) {
+            if (wrong[op] < 3) {
+                say("    ");
+                say(op_name(op));
+                say(" row at word ");
+                print_num((p - data) / 8);
+                println("");
+            }
+            wrong[op] = wrong[op] + 1;
+        }
+        p = p + 8 * NUM_WORDS;
+    }
+    var k = 0;
+    while (k < NUM_OPS) {
+        say(op_name(k));
+        say(": rows ");
+        print_num(rows[k]);
+        say(", digest ");
+        print_num(digest[k]);
+        println("");
+        assert(rows[k] > 0, op_name(k));
+        assert_eq(wrong[k], 0, op_name(k));
+        k = k + 1;
+    }
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

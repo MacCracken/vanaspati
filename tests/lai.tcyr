@@ -1,0 +1,169 @@
+# lai.tcyr — the scenarios of 1.0.1's lai tests.
+
+include "src/vanaspati.cyr"
+include "tests/checks.cyr"
+
+fn test_lai_from_biomass_basic(): i64 {
+    # 50 kg leaves × 25 m²/kg / 100 m² ground = 12.5
+    var lai: f64 = vanaspati_lai_from_biomass(50.0, 25.0, 100.0);
+    near(lai, 12.5, 0.01, "lai from biomass basic");
+    return 0;
+}
+
+fn test_lai_from_biomass_zero_leaves(): i64 {
+    same(vanaspati_lai_from_biomass(0.0, 25.0, 100.0), 0.0, "lai from biomass zero leaves");
+    return 0;
+}
+
+fn test_lai_from_biomass_zero_area(): i64 {
+    same(vanaspati_lai_from_biomass(50.0, 25.0, 0.0), 0.0, "lai from biomass zero area");
+    return 0;
+}
+
+fn test_deciduous_peak_in_summer(): i64 {
+    var summer: f64 = vanaspati_seasonal_lai_multiplier(VANASPATI_LEAF_HABIT_DECIDUOUS, 200, 45.0);
+    less(0.9, summer, "deciduous peak in summer: mid-summer should be near 1.0");
+    return 0;
+}
+
+fn test_deciduous_zero_in_winter(): i64 {
+    var winter: f64 = vanaspati_seasonal_lai_multiplier(VANASPATI_LEAF_HABIT_DECIDUOUS, 15, 45.0);
+    same(winter, 0.0, "deciduous zero in winter: January should be leafless");
+    return 0;
+}
+
+fn test_evergreen_always_above_threshold(): i64 {
+    var day = 1;
+    while (day <= 365) {
+        var m: f64 = vanaspati_seasonal_lai_multiplier(VANASPATI_LEAF_HABIT_EVERGREEN, day, 45.0);
+        at_most(0.69, m, "evergreen always above threshold");
+        day = day + 30;
+    }
+    return 0;
+}
+
+fn test_drought_deciduous_always_one(): i64 {
+    var m: f64 = vanaspati_seasonal_lai_multiplier(VANASPATI_LEAF_HABIT_DROUGHT_DECIDUOUS, 200, 45.0);
+    same(m, 1.0, "drought deciduous always one");
+    return 0;
+}
+
+fn test_southern_hemisphere_shifted(): i64 {
+    # January = summer in SH
+    var sh_jan: f64 = vanaspati_seasonal_lai_multiplier(VANASPATI_LEAF_HABIT_DECIDUOUS, 15, -35.0);
+    var nh_jan: f64 = vanaspati_seasonal_lai_multiplier(VANASPATI_LEAF_HABIT_DECIDUOUS, 15, 45.0);
+    less(nh_jan, sh_jan, "southern hemisphere shifted: SH January should be leafy");
+    return 0;
+}
+
+fn test_drought_retention_full_water(): i64 {
+    var list1: i64[3];
+    list1[0] = VANASPATI_LEAF_HABIT_DECIDUOUS;
+    list1[1] = VANASPATI_LEAF_HABIT_EVERGREEN;
+    list1[2] = VANASPATI_LEAF_HABIT_DROUGHT_DECIDUOUS;
+    var k2_2 = 0;
+    while (k2_2 < 3) {
+        var habit = list1[k2_2];
+        same(vanaspati_drought_leaf_retention(1.0, habit), 1.0, "drought retention full water");
+        k2_2 = k2_2 + 1;
+    }
+    return 0;
+}
+
+fn test_drought_deciduous_sheds_fastest(): i64 {
+    var rwc: f64 = 0.5;
+    var dd: f64 = vanaspati_drought_leaf_retention(rwc, VANASPATI_LEAF_HABIT_DROUGHT_DECIDUOUS);
+    var ev: f64 = vanaspati_drought_leaf_retention(rwc, VANASPATI_LEAF_HABIT_EVERGREEN);
+    less(dd, ev, "drought deciduous sheds fastest: drought-deciduous should shed more");
+    return 0;
+}
+
+fn test_drought_retention_zero_water(): i64 {
+    same(vanaspati_drought_leaf_retention(0.0, VANASPATI_LEAF_HABIT_DECIDUOUS), 0.0, "drought retention zero water");
+    return 0;
+}
+
+fn test_frost_no_damage_above_threshold(): i64 {
+    same(vanaspati_frost_leaf_loss(5.0, -2.0), 0.0, "frost no damage above threshold");
+    return 0;
+}
+
+fn test_frost_damage_below_threshold(): i64 {
+    var killed: f64 = vanaspati_frost_leaf_loss(-5.0, -2.0);
+    less(0.0, killed, "frost damage below threshold: below threshold should cause damage");
+    less(killed, 0.5, "frost damage below threshold: moderate frost shouldn't kill all leaves");
+    return 0;
+}
+
+fn test_frost_severe_high_loss(): i64 {
+    var killed: f64 = vanaspati_frost_leaf_loss(-15.0, -2.0);
+    less(0.8, killed, "frost severe high loss: severe frost should kill most leaves");
+    return 0;
+}
+
+fn test_conifer_highest_max_lai(): i64 {
+    less(vanaspati_max_lai(false, false), vanaspati_max_lai(true, false), "conifer highest max lai");
+    return 0;
+}
+
+fn test_effective_lai_full_conditions(): i64 {
+    var eff: f64 = vanaspati_effective_lai(6.0, 8.0, 1.0, 1.0, 0.0);
+    near(eff, 6.0, 0.01, "effective lai full conditions");
+    return 0;
+}
+
+fn test_effective_lai_capped_at_max(): i64 {
+    var eff: f64 = vanaspati_effective_lai(15.0, 8.0, 1.0, 1.0, 0.0);
+    near(eff, 8.0, 0.01, "effective lai capped at max");
+    return 0;
+}
+
+fn test_effective_lai_winter_deciduous(): i64 {
+    var eff: f64 = vanaspati_effective_lai(6.0, 8.0, 0.0, 1.0, 0.0);
+    same(eff, 0.0, "effective lai winter deciduous: winter deciduous = no LAI");
+    return 0;
+}
+
+fn test_effective_lai_drought_reduces(): i64 {
+    var wet: f64 = vanaspati_effective_lai(6.0, 8.0, 1.0, 1.0, 0.0);
+    var dry: f64 = vanaspati_effective_lai(6.0, 8.0, 1.0, 0.5, 0.0);
+    less(dry, wet, "effective lai drought reduces");
+    return 0;
+}
+
+fn test_effective_lai_frost_reduces(): i64 {
+    var safe: f64 = vanaspati_effective_lai(6.0, 8.0, 1.0, 1.0, 0.0);
+    var frost: f64 = vanaspati_effective_lai(6.0, 8.0, 1.0, 1.0, 0.3);
+    less(frost, safe, "effective lai frost reduces");
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    test_group("lai");
+    test_lai_from_biomass_basic();
+    test_lai_from_biomass_zero_leaves();
+    test_lai_from_biomass_zero_area();
+    test_deciduous_peak_in_summer();
+    test_deciduous_zero_in_winter();
+    test_evergreen_always_above_threshold();
+    test_drought_deciduous_always_one();
+    test_southern_hemisphere_shifted();
+    test_drought_retention_full_water();
+    test_drought_deciduous_sheds_fastest();
+    test_drought_retention_zero_water();
+    test_frost_no_damage_above_threshold();
+    test_frost_damage_below_threshold();
+    test_frost_severe_high_loss();
+    test_conifer_highest_max_lai();
+    test_effective_lai_full_conditions();
+    test_effective_lai_capped_at_max();
+    test_effective_lai_winter_deciduous();
+    test_effective_lai_drought_reduces();
+    test_effective_lai_frost_reduces();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

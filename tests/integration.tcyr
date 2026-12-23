@@ -1,0 +1,822 @@
+# integration.tcyr — the scenarios of 1.0.1's integration tests.
+
+include "src/vanaspati.cyr"
+include "tests/checks.cyr"
+
+fn test_growth_model_oak_preset(): i64 {
+    var oak: VanaspatiGrowthModel = vanaspati_growth_model_oak();
+    var h0: f64 = vanaspati_growth_model_height_at_day(&oak, 0.0);
+    var h365: f64 = vanaspati_growth_model_height_at_day(&oak, 365.0);
+    less(h0, h365, "growth model oak preset: oak should grow over a year");
+    less(h365, oak.max_height, "growth model oak preset: oak should not reach max in one year");
+    return 0;
+}
+
+fn test_photosynthesis_combined_with_temperature(): i64 {
+    var base_rate: f64 = vanaspati_photosynthesis_rate(20.0, 0.05, 800.0);
+    var temp_opt: f64 = vanaspati_temperature_factor(25.0, 25.0);
+    var temp_cold: f64 = vanaspati_temperature_factor(5.0, 25.0);
+    less(base_rate * temp_cold, base_rate * temp_opt, "photosynthesis combined with temperature");
+    return 0;
+}
+
+fn test_ecosystem_dynamics_consistent(): i64 {
+    var list1: f64[4];
+    list1[0] = 0.25;
+    list1[1] = 0.25;
+    list1[2] = 0.25;
+    list1[3] = 0.25;
+    var equal: f64 = vanaspati_shannon_diversity(&list1, 4);
+    var list2: f64[4];
+    list2[0] = 0.91;
+    list2[1] = 0.03;
+    list2[2] = 0.03;
+    list2[3] = 0.03;
+    var dominated: f64 = vanaspati_shannon_diversity(&list2, 4);
+    less(dominated, equal, "ecosystem dynamics consistent");
+    same(vanaspati_net_primary_productivity(800.0, 300.0), 500.0, "ecosystem dynamics consistent");
+    less(0.0, vanaspati_competition_growth(100.0, 0.5, 1000.0, 0.0, 0.0), "ecosystem dynamics consistent");
+    return 0;
+}
+
+fn test_pollination_to_dispersal_pipeline(): i64 {
+    # Plant pollinates, then disperses seeds
+    var poll_prob: f64 = vanaspati_pollination_probability(VANASPATI_POLLINATION_METHOD_INSECT, 100.0);
+    less(0.0, poll_prob, "pollination to dispersal pipeline: pollination should succeed at 100m");
+    # If pollinated, seeds disperse
+    var seed_dist: f64 = vanaspati_dispersal_distance(VANASPATI_DISPERSAL_METHOD_WIND, 0.001, 10.0, 5.0);
+    less(0.0, seed_dist, "pollination to dispersal pipeline: wind dispersal should produce distance");
+    var seed_prob: f64 = vanaspati_dispersal_probability(VANASPATI_DISPERSAL_METHOD_WIND, seed_dist * 0.5);
+    less(0.0, seed_prob, "pollination to dispersal pipeline: some seeds should land at half max distance");
+    return 0;
+}
+
+fn test_growth_to_biomass_pipeline(): i64 {
+    # Grow an oak for a year, then compute allometrics
+    var oak: VanaspatiGrowthModel = vanaspati_growth_model_oak();
+    var height: f64 = vanaspati_growth_model_height_at_day(&oak, 365.0);
+    less(0.0, height, "growth to biomass pipeline");
+    var diameter: f64 = vanaspati_height_to_diameter(height, 0.0048);
+    var leaf_area: f64 = vanaspati_height_to_leaf_area(height, 0.04);
+    less(0.0, diameter, "growth to biomass pipeline");
+    less(0.0, leaf_area, "growth to biomass pipeline");
+    # Allocate daily carbon gain
+    var daily_growth_m: f64 = vanaspati_growth_model_daily_growth(&oak, height);
+    var carbon_g: f64 = daily_growth_m * 500.0;
+    # rough conversion
+    var pool_: VanaspatiBiomassPool = vanaspati_allocate(carbon_g, VANASPATI_ALLOCATION_STRATEGY_BALANCED);
+    less(0.0, vanaspati_biomass_pool_total_kg(&pool_), "growth to biomass pipeline");
+    return 0;
+}
+
+fn test_c4_vs_c3_at_warm_temp(): i64 {
+    var part1, part2, part3 = vanaspati_pathway_params(VANASPATI_PHOTOSYNTHESIS_PATHWAY_C3);
+    var c3_alpha: f64 = part2;
+    var c3_pmax: f64 = part3;
+    var part4, part5, part6 = vanaspati_pathway_params(VANASPATI_PHOTOSYNTHESIS_PATHWAY_C4);
+    var c4_alpha: f64 = part5;
+    var c4_pmax: f64 = part6;
+    var warm_temp: f64 = 35.0;
+    var par: f64 = 1000.0;
+    var t7: f64 = vanaspati_photosynthesis_rate(c3_pmax, c3_alpha, par);
+    var t8: f64 = vanaspati_temperature_factor(warm_temp, 25.0);
+    var c3_rate: f64 = t7 * t8;
+    var t9: f64 = vanaspati_photosynthesis_rate(c4_pmax, c4_alpha, par);
+    var t10: f64 = vanaspati_temperature_factor_c4(warm_temp);
+    var c4_rate: f64 = t9 * t10;
+    less(c3_rate, c4_rate, "c4 vs c3 at warm temp: C4 should outperform C3 at warm temperatures");
+    return 0;
+}
+
+fn test_latitude_daylight_drives_photosynthesis(): i64 {
+    var tropical_daylight: f64 = vanaspati_daylight_hours_at(172, 10.0);
+    # near equator
+    var arctic_daylight: f64 = vanaspati_daylight_hours_at(172, 65.0);
+    # near arctic
+    # Arctic gets more summer daylight (long days)
+    less(tropical_daylight, arctic_daylight, "latitude daylight drives photosynthesis");
+    # But tropical is more consistent year-round
+    var tropical_winter: f64 = vanaspati_daylight_hours_at(356, 10.0);
+    var arctic_winter: f64 = vanaspati_daylight_hours_at(356, 65.0);
+    less(arctic_winter, tropical_winter, "latitude daylight drives photosynthesis");
+    return 0;
+}
+
+fn test_mortality_interacts_with_ecosystem(): i64 {
+    # Dense population should trigger self-thinning
+    var thinning: f64 = vanaspati_self_thinning_mortality(10.0, 1.0);
+    less(0.0, thinning, "mortality interacts with ecosystem: dense stand should thin");
+    # Frost kills frost-sensitive species
+    var tropical_frost: f64 = vanaspati_frost_mortality(-5.0, 0.0);
+    var hardy_frost: f64 = vanaspati_frost_mortality(-5.0, -25.0);
+    less(hardy_frost, tropical_frost, "mortality interacts with ecosystem: tropical plant should die first");
+    return 0;
+}
+
+fn test_bridge_weather_to_photosynthesis_pipeline(): i64 {
+    # badal provides atmospheric state → bridge converts → vanaspati computes
+    var part1, part2 = vanaspati_atmosphere_to_photosynthesis_inputs(298.15, 800.0);
+    var temp_c: f64 = part1;
+    var par: f64 = part2;
+    var rate: f64 = vanaspati_photosynthesis_rate(20.0, 0.05, par);
+    var temp_f: f64 = vanaspati_temperature_factor(temp_c, 25.0);
+    var effective: f64 = rate * temp_f;
+    less(10.0, effective,
+      "bridge weather to photosynthesis pipeline: warm sunny day should produce good photosynthesis");
+    return 0;
+}
+
+fn test_bridge_weather_to_growth_pipeline(): i64 {
+    # Full pipeline: atmospheric conditions → growth multiplier → daily growth
+    var oak: VanaspatiGrowthModel = vanaspati_growth_model_oak();
+    var height: f64 = vanaspati_growth_model_height_at_day(&oak, 365.0);
+    var base_growth: f64 = vanaspati_growth_model_daily_growth(&oak, height);
+    # Summer optimal conditions
+    var summer_mult: f64 = vanaspati_growing_conditions_to_growth_multiplier(25.0, 25.0, 800.0, 172, 45.0);
+    # Winter conditions
+    var winter_mult: f64 = vanaspati_growing_conditions_to_growth_multiplier(0.0, 25.0, 100.0, 356, 45.0);
+    less(base_growth * winter_mult, base_growth * summer_mult, "bridge weather to growth pipeline");
+    return 0;
+}
+
+fn test_bridge_rainfall_to_drought_pipeline(): i64 {
+    # No rain → drought mortality
+    var dry_supply: f64 = vanaspati_rainfall_to_water_supply(0.0, 24.0);
+    var dry_mort: f64 = vanaspati_drought_mortality(dry_supply, 100.0);
+    same(dry_mort, 1.0, "bridge rainfall to drought pipeline");
+    # Good rain → no drought
+    var wet_supply: f64 = vanaspati_rainfall_to_water_supply(5.0, 4.0);
+    # 20 L/m²
+    var wet_mort: f64 = vanaspati_drought_mortality(wet_supply, 15.0);
+    same(wet_mort, 0.0, "bridge rainfall to drought pipeline");
+    return 0;
+}
+
+fn test_bridge_frost_risk_pipeline(): i64 {
+    # badal frost_risk → vanaspati frost mortality
+    var warm: f64 = vanaspati_frost_risk_to_mortality(10.0, 0.0, -10.0);
+    var cold: f64 = vanaspati_frost_risk_to_mortality(-15.0, 0.9, -10.0);
+    same(warm, 0.0, "bridge frost risk pipeline");
+    less(0.5, cold, "bridge frost risk pipeline");
+    return 0;
+}
+
+fn test_bridge_wind_to_seed_dispersal(): i64 {
+    # Wind at reference height → canopy height → dispersal distance
+    var wind_at_canopy: f64 = vanaspati_wind_to_dispersal_speed(8.0, 10.0, 25.0, 1.0);
+    var dist: f64 = vanaspati_dispersal_distance(VANASPATI_DISPERSAL_METHOD_WIND, 0.001, 25.0, wind_at_canopy);
+    less(0.0, dist, "bridge wind to seed dispersal: seeds should disperse with wind");
+    return 0;
+}
+
+fn test_bridge_biomass_to_food_availability(): i64 {
+    # Growth → biomass → reproductive output → food for jantu
+    var pool_: VanaspatiBiomassPool = vanaspati_biomass_pool_oak();
+    var food: f64 = vanaspati_seed_production_to_food(pool_.reproductive_kg, 6.0);
+    # acorn mass
+    less(0.0, food, "bridge biomass to food availability: oak acorns should provide food");
+    return 0;
+}
+
+fn test_bridge_canopy_from_height(): i64 {
+    # Growth → leaf area → LAI → habitat cover for jantu
+    var oak: VanaspatiGrowthModel = vanaspati_growth_model_oak();
+    var height: f64 = vanaspati_growth_model_height_at_day(&oak, 3000.0);
+    # several years
+    var leaf_area: f64 = vanaspati_height_to_leaf_area(height, 0.04);
+    # Assume 100 m² ground area for crown projection
+    var lai: f64 = leaf_area / 100.0;
+    var cover: f64 = vanaspati_canopy_to_habitat_score(lai);
+    less(0.0, cover, "bridge canopy from height: oak canopy should provide habitat cover");
+    return 0;
+}
+
+fn test_bridge_soil_temp_affects_root_uptake(): i64 {
+    # ushma soil temperature → root activity → effective water uptake
+    var root: VanaspatiRootSystem = vanaspati_root_system_oak();
+    var warm_activity: f64 = vanaspati_soil_temperature_to_root_activity(293.15);
+    # 20°C
+    var cold_activity: f64 = vanaspati_soil_temperature_to_root_activity(278.15);
+    # 5°C
+    var warm_uptake: f64 = root.water_uptake_rate * warm_activity;
+    var cold_uptake: f64 = root.water_uptake_rate * cold_activity;
+    less(cold_uptake, warm_uptake, "bridge soil temp affects root uptake: warm soil gives more water uptake");
+    return 0;
+}
+
+fn test_bridge_et_cooling_improves_photosynthesis_in_heat(): i64 {
+    # Hot day: ET cooling reduces effective leaf temperature
+    var air_temp: f64 = 38.0;
+    var et_cool: f64 = vanaspati_evapotranspiration_cooling(4.0);
+    # 10°C cooling
+    var leaf_temp: f64 = air_temp - et_cool;
+    var without_et: f64 = vanaspati_temperature_factor(air_temp, 25.0);
+    var with_et: f64 = vanaspati_temperature_factor(leaf_temp, 25.0);
+    less(without_et, with_et,
+      "bridge et cooling improves photosynthesis in heat: ET cooling should improve photosynthesis in heat");
+    return 0;
+}
+
+fn test_biomass_to_litter_to_nitrogen_pipeline(): i64 {
+    # Oak drops 50 kg of leaves in autumn
+    var t1: VanaspatiBiomassPool = vanaspati_biomass_pool_oak();
+    var leaf_litter_kg: f64 = t1.leaf_kg;
+    # Decompose for a year at warm, moist conditions
+    var k: f64 = vanaspati_daily_decomposition_rate(VANASPATI_LITTER_TYPE_LEAF, 20.0, 0.6);
+    var decomposed: f64 = vanaspati_mass_decomposed(leaf_litter_kg, k, 365.0);
+    less(0.0, decomposed, "biomass to litter to nitrogen pipeline: leaves should decompose");
+    less(decomposed, leaf_litter_kg, "biomass to litter to nitrogen pipeline: not all gone in one year");
+    # Nitrogen released (broadleaf C:N ≈ 40)
+    var n: f64 = vanaspati_nitrogen_release(decomposed, 40.0);
+    less(0.0, n, "biomass to litter to nitrogen pipeline: decomposition should release nitrogen");
+    return 0;
+}
+
+fn test_frozen_soil_stops_decomposition(): i64 {
+    var k: f64 = vanaspati_daily_decomposition_rate(VANASPATI_LITTER_TYPE_LEAF, -5.0, 0.6);
+    same(k, 0.0, "frozen soil stops decomposition");
+    var remaining: f64 = vanaspati_mass_decomposed(100.0, k, 365.0);
+    same(remaining, 0.0, "frozen soil stops decomposition: no decomposition when frozen");
+    return 0;
+}
+
+fn test_wood_persists_longer_than_leaves(): i64 {
+    var leaf_k: f64 = vanaspati_daily_decomposition_rate(VANASPATI_LITTER_TYPE_LEAF, 20.0, 0.5);
+    var wood_k: f64 = vanaspati_daily_decomposition_rate(VANASPATI_LITTER_TYPE_WOOD, 20.0, 0.5);
+    var leaf_half: f64 = vanaspati_half_life_days(leaf_k);
+    var wood_half: f64 = vanaspati_half_life_days(wood_k);
+    less(leaf_half * 5.0, wood_half, "wood persists longer than leaves: wood should persist much longer than leaves");
+    return 0;
+}
+
+fn test_stomata_full_pipeline(): i64 {
+    # Weather → VPD → Ball-Berry → transpiration → WUE
+    var temp: f64 = 25.0;
+    var es: f64 = vanaspati_saturation_vapor_pressure(temp);
+    var ea: f64 = es * 0.6;
+    # 60% RH
+    var vpd: f64 = vanaspati_vapor_pressure_deficit(es, ea);
+    less(0.0, vpd, "stomata full pipeline");
+    # Photosynthesis drives stomatal opening
+    var a: f64 = vanaspati_photosynthesis_rate(20.0, 0.05, 800.0);
+    var gs: f64 = vanaspati_ball_berry_conductance(0.02, 9.0, a, 0.6, 400.0);
+    less(0.02, gs, "stomata full pipeline: stomata should open with photosynthesis");
+    # Transpiration from conductance and VPD
+    var e: f64 = vanaspati_transpiration_rate(gs, vpd, 101.3);
+    less(0.0, e, "stomata full pipeline: should transpire water");
+    # Water use efficiency
+    var wue: f64 = vanaspati_instantaneous_wue(a, e);
+    less(2.0, wue, "stomata full pipeline: WUE should be realistic");
+    less(wue, 10.0, "stomata full pipeline: WUE should be realistic");
+    return 0;
+}
+
+fn test_stomata_drought_reduces_transpiration(): i64 {
+    var gs_wet: f64 = vanaspati_ball_berry_conductance(0.02, 9.0, 15.0, 0.7, 400.0);
+    var drought_factor: f64 = vanaspati_drought_stomatal_factor(0.20, 0.15, 0.35,
+      VANASPATI_STOMATAL_BEHAVIOR_ISOHYDRIC);
+    var gs_dry: f64 = gs_wet * drought_factor;
+    less(gs_dry, gs_wet, "stomata drought reduces transpiration: drought should reduce conductance");
+    var vpd: f64 = 1.5;
+    var e_wet: f64 = vanaspati_transpiration_rate(gs_wet, vpd, 101.3);
+    var e_dry: f64 = vanaspati_transpiration_rate(gs_dry, vpd, 101.3);
+    less(e_dry, e_wet, "stomata drought reduces transpiration: drought should reduce transpiration");
+    return 0;
+}
+
+fn test_bridge_humidity_to_stomatal_pipeline(): i64 {
+    # badal humidity → bridge VPD → stomatal transpiration
+    var vpd: f64 = vanaspati_humidity_to_vpd(30.0, 0.4);
+    # hot dry: 30°C, 40% RH
+    less(2.0, vpd, "bridge humidity to stomatal pipeline: hot dry air should produce high VPD");
+    var gs: f64 = vanaspati_ball_berry_conductance(0.02, 9.0, 15.0, 0.4, 400.0);
+    var e: f64 = vanaspati_transpiration_rate(gs, vpd, 101.3);
+    less(0.0, e, "bridge humidity to stomatal pipeline");
+    return 0;
+}
+
+fn test_water_rainfall_refills_soil(): i64 {
+    var soil: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    # Dry out
+    var n1_2 = 0;
+    while (n1_2 < 30) {
+        var _x2: VanaspatiWaterFluxes = vanaspati_daily_water_balance(&soil, 0.0, 5.0, 2.0);
+        n1_2 = n1_2 + 1;
+    }
+    var dry_rwc: f64 = vanaspati_soil_water_relative_water_content(&soil);
+    less(dry_rwc, 0.5, "water rainfall refills soil");
+    # Rainstorm: badal says 10 mm/hr for 3 hours
+    var rain: f64 = vanaspati_rainfall_to_water_supply(10.0, 3.0);
+    # 30 mm
+    var _x3_2: VanaspatiWaterFluxes = vanaspati_daily_water_balance(&soil, rain, 0.0, 0.0);
+    less(dry_rwc, vanaspati_soil_water_relative_water_content(&soil),
+      "water rainfall refills soil: rain should refill");
+    return 0;
+}
+
+fn test_root_uptake_limits_water_extraction(): i64 {
+    var oak: VanaspatiRootSystem = vanaspati_root_system_oak();
+    # deep roots, 200 L/day
+    var grass: VanaspatiRootSystem = vanaspati_root_system_grass();
+    # shallow roots, 0.5 L/day
+    var soil: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    var demand: f64 = 10.0;
+    # mm/day
+    var oak_uptake: f64 = vanaspati_root_system_water_uptake_mm(&oak, &soil, demand);
+    var grass_uptake: f64 = vanaspati_root_system_water_uptake_mm(&grass, &soil, demand);
+    less(grass_uptake, oak_uptake, "root uptake limits water extraction");
+    # Grass limited by 0.5 capacity
+    near(grass_uptake, 0.5, 0.01, "root uptake limits water extraction");
+    # Oak limited by demand
+    near(oak_uptake, 10.0, 0.01, "root uptake limits water extraction");
+    return 0;
+}
+
+fn test_water_stress_reduces_growth_before_photosynthesis(): i64 {
+    # At moderate drought (RWC=0.5), growth should be stressed but photosynthesis should not
+    var rwc: f64 = 0.5;
+    var growth_f: f64 = vanaspati_water_stress_growth_factor(rwc);
+    var photo_f: f64 = vanaspati_water_stress_factor(rwc);
+    less(growth_f, 1.0, "water stress reduces growth before photosynthesis: growth should be stressed at RWC=0.5");
+    same(photo_f, 1.0, "water stress reduces growth before photosynthesis: photosynthesis should be fine at RWC=0.5");
+    # At severe drought (RWC=0.2), both should be stressed
+    var rwc_2: f64 = 0.2;
+    var growth_f_2: f64 = vanaspati_water_stress_growth_factor(rwc_2);
+    var photo_f_2: f64 = vanaspati_water_stress_factor(rwc_2);
+    less(growth_f_2, photo_f_2, "water stress reduces growth before photosynthesis: growth more sensitive");
+    return 0;
+}
+
+fn test_bridge_water_stress_matches_direct(): i64 {
+    var rwc: f64 = 0.3;
+    var bridge_growth: f64 = vanaspati_soil_water_to_growth_stress(rwc);
+    var direct_growth: f64 = vanaspati_water_stress_growth_factor(rwc);
+    near(bridge_growth, direct_growth, 0.01, "bridge water stress matches direct");
+    var bridge_photo: f64 = vanaspati_soil_water_to_photosynthesis_stress(rwc);
+    var direct_photo: f64 = vanaspati_water_stress_factor(rwc);
+    near(bridge_photo, direct_photo, 0.01, "bridge water stress matches direct");
+    return 0;
+}
+
+fn test_decomposition_feeds_nitrogen_pool(): i64 {
+    var soil_n: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_forest();
+    var initial_available: f64 = soil_n.available_n;
+    # Decompose 10 kg leaf litter for 30 days (warm, moist)
+    var k: f64 = vanaspati_daily_decomposition_rate(VANASPATI_LITTER_TYPE_LEAF, 25.0, 0.6);
+    var decomposed: f64 = vanaspati_mass_decomposed(10.0, k, 30.0);
+    var n_released: f64 = vanaspati_nitrogen_release(decomposed, 40.0);
+    # C:N = 40
+    # Add released N to organic pool (litter N enters organic first)
+    var _x1: f64 = vanaspati_soil_nitrogen_add_organic(&soil_n, n_released);
+    # Run 30 days of mineralization to convert some organic → available
+    var n2_2 = 0;
+    while (n2_2 < 30) {
+        var _x3_2: VanaspatiNitrogenFluxes = vanaspati_daily_nitrogen_balance(&soil_n, 25.0, 0.6, 0.0, 0.0, 0.0, 200.0);
+        n2_2 = n2_2 + 1;
+    }
+    less(initial_available, soil_n.available_n,
+      "decomposition feeds nitrogen pool: litter decomposition should eventually increase available N");
+    return 0;
+}
+
+fn test_nitrogen_leaching_coupled_to_water_drainage(): i64 {
+    var soil_n: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_fertile();
+    var soil_w: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    # Saturate soil first
+    soil_w.water_content_mm = soil_w.saturation_mm;
+    var initial_n: f64 = soil_n.available_n;
+    # Heavy rain day → drainage → leaching
+    var w_fluxes: VanaspatiWaterFluxes = vanaspati_daily_water_balance(&soil_w, 50.0, 0.0, 0.0);
+    var n_fluxes: VanaspatiNitrogenFluxes = vanaspati_daily_nitrogen_balance(&soil_n, 20.0,
+      vanaspati_soil_water_relative_water_content(&soil_w), 0.0, 0.0, w_fluxes.drainage_mm, soil_w.water_content_mm);
+    less(0.0, n_fluxes.leaching, "nitrogen leaching coupled to water drainage: drainage should cause N leaching");
+    less(soil_n.available_n, initial_n,
+      "nitrogen leaching coupled to water drainage: available N should decrease from leaching");
+    return 0;
+}
+
+fn test_bridge_nitrogen_stress_matches_direct(): i64 {
+    var plant_n: f64 = 0.008;
+    var critical: f64 = 0.012;
+    var bridge: f64 = vanaspati_nitrogen_to_growth_stress(plant_n, critical);
+    var direct: f64 = vanaspati_nitrogen_stress_factor(plant_n, critical);
+    near(bridge, direct, 0.01, "bridge nitrogen stress matches direct");
+    return 0;
+}
+
+fn test_herbivory_reduces_biomass_pool(): i64 {
+    var oak: VanaspatiBiomassPool = vanaspati_biomass_pool_oak();
+    var initial_leaf: f64 = oak.leaf_kg;
+    # Moderate grazing
+    var taken1: VanaspatiOrgans = vanaspati_biomass_removal(oak.leaf_kg, oak.stem_kg, oak.root_kg,
+      oak.reproductive_kg, VANASPATI_HERBIVORY_TYPE_GRAZING, 0.4);
+    var dl: f64 = taken1.leaf;
+    var ds: f64 = taken1.stem;
+    var dr: f64 = taken1.root;
+    var drp: f64 = taken1.reproductive;
+    oak.leaf_kg = oak.leaf_kg - dl;
+    oak.stem_kg = oak.stem_kg - ds;
+    oak.root_kg = oak.root_kg - dr;
+    oak.reproductive_kg = oak.reproductive_kg - drp;
+    less(oak.leaf_kg, initial_leaf, "herbivory reduces biomass pool: grazing should reduce leaves");
+    var t2: VanaspatiBiomassPool = vanaspati_biomass_pool_oak();
+    less(vanaspati_biomass_pool_total_kg(&oak), vanaspati_biomass_pool_total_kg(&t2), "herbivory reduces biomass pool");
+    # Check compensatory response
+    var defoliation: f64 = dl / initial_leaf;
+    var comp: f64 = vanaspati_compensatory_growth_factor(defoliation, 0.15);
+    # tree = low compensation
+    less(0.8, comp, "herbivory reduces biomass pool: moderate defoliation should allow some regrowth");
+    return 0;
+}
+
+fn test_herbivory_mortality_pipeline(): i64 {
+    # At severe defoliation (80%), test vulnerability differences
+    var defol_frac: f64 = 0.85;
+    var grass_mort: f64 = vanaspati_herbivory_mortality(defol_frac, 0.1);
+    # grass: low vulnerability
+    var seedling_mort: f64 = vanaspati_herbivory_mortality(defol_frac, 1.0);
+    # seedling: high vulnerability
+    less(grass_mort, seedling_mort, "herbivory mortality pipeline: grass more resilient");
+    less(0.2, seedling_mort, "herbivory mortality pipeline: seedling should face real mortality at 85%");
+    return 0;
+}
+
+fn test_succession_canopy_closure_shifts_advantage(): i64 {
+    # Open field: LAI=0 → full light
+    var open_light: f64 = vanaspati_understory_light_fraction(0.0, 0.5);
+    var pioneer_open: f64 = vanaspati_effective_growth_multiplier(open_light, VANASPATI_SUCCESSIONAL_STAGE_PIONEER);
+    var climax_open: f64 = vanaspati_effective_growth_multiplier(open_light, VANASPATI_SUCCESSIONAL_STAGE_CLIMAX);
+    less(climax_open, pioneer_open, "succession canopy closure shifts advantage: pioneer dominates open field");
+    # Dense forest: LAI=6 → very low light
+    var dense_light: f64 = vanaspati_understory_light_fraction(6.0, 0.5);
+    var pioneer_dense: f64 = vanaspati_effective_growth_multiplier(dense_light, VANASPATI_SUCCESSIONAL_STAGE_PIONEER);
+    var climax_dense: f64 = vanaspati_effective_growth_multiplier(dense_light, VANASPATI_SUCCESSIONAL_STAGE_CLIMAX);
+    less(pioneer_dense, climax_dense, "succession canopy closure shifts advantage: climax dominates dense forest");
+    # Pioneer can't establish in dense shade
+    var pioneer_est: f64 = vanaspati_establishment_probability(dense_light, VANASPATI_SUCCESSIONAL_STAGE_PIONEER);
+    same(pioneer_est, 0.0, "succession canopy closure shifts advantage: pioneer can't establish under dense canopy");
+    # Climax can establish in moderate shade
+    var mid_light: f64 = vanaspati_understory_light_fraction(3.0, 0.5);
+    var climax_est: f64 = vanaspati_establishment_probability(mid_light, VANASPATI_SUCCESSIONAL_STAGE_CLIMAX);
+    less(0.0, climax_est, "succession canopy closure shifts advantage: climax establishes under moderate canopy");
+    return 0;
+}
+
+fn test_vegetative_spread_with_resource_limitation(): i64 {
+    # Well-watered bamboo grove
+    var water_stress: f64 = vanaspati_water_stress_growth_factor(0.9);
+    # well watered
+    var n_stress: f64 = 0.8;
+    # moderate N
+    var ramets: f64 = vanaspati_resource_limited_ramets(VANASPATI_VEGETATIVE_METHOD_RHIZOME, water_stress, n_stress);
+    less(10.0, ramets, "vegetative spread with resource limitation: bamboo should produce many ramets");
+    # After 5 years of spread
+    var area: f64 = vanaspati_clonal_area_m2(VANASPATI_VEGETATIVE_METHOD_RHIZOME, 5.0);
+    less(500.0, area, "vegetative spread with resource limitation: 5-year rhizome spread should cover >500m2");
+    # Cost to parent
+    var bamboo_biomass: f64 = 150.0;
+    # kg
+    var cost: f64 = vanaspati_parent_cost_kg(bamboo_biomass, VANASPATI_VEGETATIVE_METHOD_RHIZOME, ramets);
+    less(cost, bamboo_biomass * 0.5,
+      "vegetative spread with resource limitation: shouldn't cost more than half the parent");
+    # Drought suppresses reproduction
+    var drought_stress: f64 = vanaspati_water_stress_growth_factor(0.2);
+    var drought_ramets: f64 = vanaspati_resource_limited_ramets(VANASPATI_VEGETATIVE_METHOD_RHIZOME, drought_stress,
+      n_stress);
+    less(drought_ramets, ramets, "vegetative spread with resource limitation: drought should reduce ramet production");
+    return 0;
+}
+
+fn test_bridge_herbivore_to_biomass_matches_direct(): i64 {
+    var bridge: f64 = vanaspati_herbivore_to_biomass_loss(50.0, 100.0, 30.0, 10.0, 0.5, false);
+    var direct: f64 = vanaspati_total_biomass_removed(50.0, 100.0, 30.0, 10.0, VANASPATI_HERBIVORY_TYPE_GRAZING, 0.5);
+    near(bridge, direct, 0.01, "bridge herbivore to biomass matches direct");
+    return 0;
+}
+
+fn test_bridge_successional_advantage_crossover(): i64 {
+    var open_: f64 = vanaspati_light_to_successional_advantage(0.9);
+    var shade: f64 = vanaspati_light_to_successional_advantage(0.15);
+    less(open_, 1.0, "bridge successional advantage crossover: open gives pioneer advantage");
+    less(1.0, shade, "bridge successional advantage crossover: shade gives climax advantage");
+    return 0;
+}
+
+fn test_fire_survival_depends_on_strategy(): i64 {
+    var intensity: f64 = 0.6;
+    # Thick-barked tree survives fire
+    var tb_mort: f64 = vanaspati_fire_mortality(intensity,
+      vanaspati_bark_protection(VANASPATI_FIRE_STRATEGY_THICK_BARKED));
+    var tb_resprout: f64 = vanaspati_resprout_vigor(VANASPATI_FIRE_STRATEGY_THICK_BARKED, intensity);
+    less(tb_mort, 0.2, "fire survival depends on strategy: thick bark should protect");
+    # Sensitive tree dies
+    var sens_mort: f64 = vanaspati_fire_mortality(intensity,
+      vanaspati_bark_protection(VANASPATI_FIRE_STRATEGY_SENSITIVE));
+    less(0.5, sens_mort, "fire survival depends on strategy: sensitive should die");
+    # Resprouter regrows vigorously
+    var resp_vigor: f64 = vanaspati_resprout_vigor(VANASPATI_FIRE_STRATEGY_RESPROUTER, intensity);
+    less(tb_resprout, resp_vigor, "fire survival depends on strategy: resprouter should regrow faster");
+    return 0;
+}
+
+fn test_serotinous_release_after_fire(): i64 {
+    var seeds: f64 = vanaspati_serotinous_release(VANASPATI_FIRE_STRATEGY_SEROTINOUS, 5000.0, 0.8);
+    less(3000.0, seeds, "serotinous release after fire: should release most of seed bank");
+    var advantage: f64 = vanaspati_post_fire_establishment(VANASPATI_FIRE_STRATEGY_SEROTINOUS, 0.8);
+    less(2.0, advantage, "serotinous release after fire: serotinous should have strong post-fire advantage");
+    return 0;
+}
+
+fn test_mycorrhiza_enhances_nitrogen_uptake(): i64 {
+    var soil_n: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_forest();
+    var base_uptake: f64 = vanaspati_nitrogen_uptake(0.001, soil_n.available_n, 200.0, 0.8);
+    # ECM colonization at low P
+    var col: f64 = vanaspati_colonization_rate(VANASPATI_MYCORRHIZAL_TYPE_ECTOMYCORRHIZAL, 0.2);
+    var enhanced: f64 = vanaspati_enhanced_n_uptake(base_uptake, VANASPATI_MYCORRHIZAL_TYPE_ECTOMYCORRHIZAL, col);
+    less(base_uptake, enhanced, "mycorrhiza enhances nitrogen uptake: mycorrhiza should enhance uptake");
+    less(enhanced, base_uptake * 2.0,
+      "mycorrhiza enhances nitrogen uptake: enhancement should be reasonable, not doubling");
+    return 0;
+}
+
+fn test_mycorrhiza_net_benefit_nutrient_limited(): i64 {
+    # N-limited forest → beneficial
+    var benefit: f64 = vanaspati_net_benefit_ratio(VANASPATI_MYCORRHIZAL_TYPE_ECTOMYCORRHIZAL, 0.7, 0.8);
+    less(1.0, benefit, "mycorrhiza net benefit nutrient limited: should be beneficial when N-limited");
+    # Fertile soil → costly
+    var cost: f64 = vanaspati_net_benefit_ratio(VANASPATI_MYCORRHIZAL_TYPE_ECTOMYCORRHIZAL, 0.7, 0.1);
+    less(cost, 1.0, "mycorrhiza net benefit nutrient limited: should be costly when N-abundant");
+    return 0;
+}
+
+fn test_mortality_types_compound(): i64 {
+    # Stressed plant: drought + disease + moderate wind
+    var drought_p: f64 = vanaspati_drought_mortality(30.0, 100.0);
+    # 70% deficit
+    var disease_p: f64 = vanaspati_disease_mortality(0.7);
+    # stressed
+    var wind_p: f64 = vanaspati_windthrow_mortality(20.0, 30.0, 0.8);
+    # moderate wind, wet soil
+    # Combined survival probability
+    var survival: f64 = (1.0 - drought_p) * (1.0 - disease_p) * (1.0 - wind_p);
+    less(survival, 1.0, "mortality types compound: combined stressors should reduce survival");
+    # Each factor should contribute
+    less(0.0, drought_p, "mortality types compound: drought should contribute");
+    less(0.0, disease_p, "mortality types compound: disease should contribute");
+    return 0;
+}
+
+fn test_carbon_budget_gpp_to_npp(): i64 {
+    # Oak tree (BiomassPool::oak organs): leaves 2.5% N, wood 0.4% N, 25°C.
+    # Maintenance goes through the partitioned form: most of the 2000 kg
+    # stem is heartwood, which the whole-wood coefficient accounts for.
+    var oak: VanaspatiBiomassPool = vanaspati_biomass_pool_oak();
+    var gpp_umol: f64 = vanaspati_photosynthesis_rate(20.0, 0.05, 800.0);
+    # µmol CO₂/m²/s
+    # Convert: µmol/m²/s × 12e-6 g/µmol × 3600 s/hr × 12 hr × 100 m² crown / 1000 g/kg
+    var gpp_kg_c: f64 = gpp_umol * 0.000012 * 3600.0 * 12.0 * 100.0 / 1000.0;
+    var r_m: f64 = vanaspati_partitioned_maintenance_respiration(oak.leaf_kg, oak.stem_kg, oak.root_kg, 0.025, 0.004,
+      25.0);
+    var r_g: f64 = vanaspati_growth_respiration(gpp_kg_c * 0.5);
+    # assume 50% allocated to growth
+    var ra: f64 = vanaspati_total_autotrophic_respiration(r_m, r_g);
+    var npp: f64 = vanaspati_net_primary_productivity_carbon(gpp_kg_c, ra);
+    # NPP is typically 30-60% of GPP; a hot (25 °C) day sits at the low end
+    var npp_fraction: f64 = npp / gpp_kg_c;
+    at_most(0.2, npp_fraction, "carbon budget gpp to npp: NPP/GPP ratio should be 0.2-0.8");
+    at_most(npp_fraction, 0.8, "carbon budget gpp to npp: NPP/GPP ratio should be 0.2-0.8");
+    return 0;
+}
+
+fn test_som_litter_decomposition_pipeline(): i64 {
+    var soil_c: VanaspatiSoilCarbon = vanaspati_soil_carbon_new(0.0, 0.0, 0.0);
+    # Simulate 1 year: daily leaf litter → decomposition → SOM
+    var n1_2 = 0;
+    while (n1_2 < 365) {
+        var k: f64 = vanaspati_daily_decomposition_rate(VANASPATI_LITTER_TYPE_LEAF, 20.0, 0.5);
+        var decomposed: f64 = vanaspati_mass_decomposed(0.01, k, 1.0);
+        # 10g litter/day
+        var litter_c: f64 = decomposed * 0.45;
+        # 45% carbon
+        var _x2: VanaspatiSomFluxes = vanaspati_daily_som_turnover(&soil_c, litter_c, 20.0, 0.5);
+        n1_2 = n1_2 + 1;
+    }
+    less(0.0, soil_c.active, "som litter decomposition pipeline: active pool should accumulate");
+    less(0.0, soil_c.slow, "som litter decomposition pipeline: slow pool should receive transfers");
+    less(0.0, vanaspati_soil_carbon_total(&soil_c), "som litter decomposition pipeline");
+    return 0;
+}
+
+fn test_lai_drives_photosynthesis_and_et(): i64 {
+    # Summer deciduous tree: 50 kg leaves, SLA=25, 100 m² crown
+    var lai_base: f64 = vanaspati_lai_from_biomass(50.0, 25.0, 100.0);
+    var seasonal: f64 = vanaspati_seasonal_lai_multiplier(VANASPATI_LEAF_HABIT_DECIDUOUS, 200, 45.0);
+    var lai: f64 = vanaspati_effective_lai(lai_base, 7.0, seasonal, 1.0, 0.0);
+    # LAI drives light interception
+    var par_understory: f64 = vanaspati_canopy_light_at_depth(1000.0, lai, 0.5);
+    less(par_understory, 200.0, "lai drives photosynthesis and et: dense canopy should block most light");
+    # LAI drives ET through surface resistance
+    var gs: f64 = vanaspati_ball_berry_conductance(0.02, 9.0, 15.0, 0.7, 400.0);
+    var rs: f64 = vanaspati_surface_resistance(gs, lai);
+    var et: f64 = vanaspati_penman_monteith_et(15.0, 1.0, 25.0, 1.5, 2.0, rs, 101.3);
+    less(0.0, et, "lai drives photosynthesis and et: canopy should transpire");
+    # Winter: no LAI, no ET
+    var winter_seasonal: f64 = vanaspati_seasonal_lai_multiplier(VANASPATI_LEAF_HABIT_DECIDUOUS, 15, 45.0);
+    var winter_lai: f64 = vanaspati_effective_lai(lai_base, 7.0, winter_seasonal, 1.0, 0.0);
+    same(winter_lai, 0.0, "lai drives photosynthesis and et: deciduous winter = no LAI");
+    return 0;
+}
+
+fn test_co2_enrichment_increases_growth(): i64 {
+    var ambient: f64 = vanaspati_photosynthesis_rate_co2(20.0, 0.05, 800.0, 400.0, VANASPATI_PHOTOSYNTHESIS_PATHWAY_C3);
+    var elevated: f64 = vanaspati_photosynthesis_rate_co2(20.0, 0.05, 800.0, 560.0,
+      VANASPATI_PHOTOSYNTHESIS_PATHWAY_C3);
+    var doubled: f64 = vanaspati_photosynthesis_rate_co2(20.0, 0.05, 800.0, 800.0, VANASPATI_PHOTOSYNTHESIS_PATHWAY_C3);
+    less(ambient, elevated, "co2 enrichment increases growth: FACE-level CO2 should increase photosynthesis");
+    less(elevated, doubled, "co2 enrichment increases growth: more CO2 = more photosynthesis (diminishing returns)");
+    # C4 should respond less
+    var c4_ambient: f64 = vanaspati_photosynthesis_rate_co2(40.0, 0.06, 800.0, 400.0,
+      VANASPATI_PHOTOSYNTHESIS_PATHWAY_C4);
+    var c4_doubled: f64 = vanaspati_photosynthesis_rate_co2(40.0, 0.06, 800.0, 800.0,
+      VANASPATI_PHOTOSYNTHESIS_PATHWAY_C4);
+    var c3_gain: f64 = (doubled - ambient) / ambient;
+    var c4_gain: f64 = (c4_doubled - c4_ambient) / c4_ambient;
+    less(c4_gain, c3_gain, "co2 enrichment increases growth: C3 should respond more to CO2 than C4");
+    return 0;
+}
+
+fn test_pft_drives_full_simulation(): i64 {
+    var pft: VanaspatiPftParams = vanaspati_pft_params_from_type(VANASPATI_PFT_TYPE_TEMPERATE_BROADLEAF_DECIDUOUS);
+    # Create growth model from PFT params
+    var made1: VanaspatiGrowthModel;
+    made1.max_height = pft.max_height;
+    made1.growth_rate = pft.growth_rate;
+    made1.initial_height = 0.1;
+    # Simulate summer day
+    var _lai: f64 = vanaspati_lai_from_biomass(50.0, pft.sla, 100.0);
+    var seasonal: f64 = vanaspati_seasonal_lai_multiplier(pft.leaf_habit, 200, 45.0);
+    less(0.9, seasonal, "pft drives full simulation: summer should be near full leaf");
+    var photo: f64 = vanaspati_photosynthesis_rate_co2(pft.pmax, pft.quantum_yield, 800.0, 400.0, pft.pathway);
+    less(0.0, photo, "pft drives full simulation: should photosynthesize");
+    var r_m: f64 = vanaspati_maintenance_respiration(100.0, pft.leaf_n, pft.temp_optimum);
+    less(0.0, r_m, "pft drives full simulation: should respire");
+    var daily: f64 = vanaspati_growth_model_daily_growth(&made1, 5.0);
+    less(0.0, daily, "pft drives full simulation: should grow");
+    return 0;
+}
+
+fn test_seasonal_growth_modifiers_sum_reasonable(): i64 {
+    var total: f64 = 0.0;
+    var k = VANASPATI_SEASON_SPRING;
+    while (k <= VANASPATI_SEASON_WINTER) {
+        var m: f64 = vanaspati_season_growth_modifier(k);
+        total = total + m;
+        k = k + 1;
+    }
+    less(0.0, total, "seasonal growth modifiers sum");
+    less(total, 4.0, "seasonal growth modifiers sum");
+    return 0;
+}
+
+fn test_water_stomata_drought_feedback(): i64 {
+    var soil: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    var first: f64 = 0.0;
+    var gs: f64 = 0.0;
+    var day = 0;
+    # 60 dry days
+    while (day < 60) {
+        var rwc: f64 = vanaspati_soil_water_relative_water_content(&soil);
+        var drought: f64 = vanaspati_drought_stomatal_factor(rwc, 0.0, 1.0, VANASPATI_STOMATAL_BEHAVIOR_ISOHYDRIC);
+        var dry_air: f64 = vanaspati_vpd_stomatal_factor(1.5, 1.5);
+        var wet: f64 = vanaspati_ball_berry_conductance(0.02, 9.0, 15.0, 0.6, 400.0);
+        gs = wet * drought * dry_air;
+        if (day == 0) { first = gs; }
+        # mmol/m2/s for 12 hours, as mm/day
+        var e_mmol: f64 = vanaspati_transpiration_rate(gs, 1.5, 101.3);
+        var f: VanaspatiWaterFluxes = vanaspati_daily_water_balance(&soil, 0.0, e_mmol * 0.7776, 2.0);
+        day = day + 1;
+    }
+    less(gs, first, "water stomata drought feedback: conductance should decrease as soil dries");
+    return 0;
+}
+
+fn test_full_water_growth_pipeline(): i64 {
+    var oak: VanaspatiGrowthModel = vanaspati_growth_model_oak();
+    var roots: VanaspatiRootSystem = vanaspati_root_system_oak();
+    var soil: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    var heights: f64[91];
+    heights[0] = oak.initial_height;
+    var day = 0;
+    # 90 days of drought
+    while (day < 90) {
+        var h: f64 = heights[day];
+        var stress: f64 = vanaspati_water_stress_growth_factor(vanaspati_soil_water_relative_water_content(&soil));
+        var grown: f64 = vanaspati_growth_model_daily_growth(&oak, h);
+        heights[day + 1] = h + grown * stress;
+        var demand: f64 = vanaspati_root_system_water_uptake_mm(&roots, &soil, 5.0);
+        var f: VanaspatiWaterFluxes = vanaspati_daily_water_balance(&soil, 0.0, demand, 2.0);
+        day = day + 1;
+    }
+    var early: f64 = heights[10] - heights[5];
+    var late: f64 = heights[85] - heights[80];
+    less(late, early, "full water growth pipeline: growth should slow under drought");
+    return 0;
+}
+
+fn test_nitrogen_limits_growth_over_time(): i64 {
+    var oak: VanaspatiGrowthModel = vanaspati_growth_model_oak();
+    var soil: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_poor();
+    var height: f64 = oak.initial_height;
+    # slightly below the critical 0.012 of a broadleaf, in 100 kg of plant
+    var plant_n: f64 = 0.01;
+    var day = 0;
+    while (day < 180) {
+        var f: VanaspatiNitrogenFluxes = vanaspati_daily_nitrogen_balance(&soil, 20.0, 0.5, 0.0002, 50.0, 5.0, 200.0);
+        plant_n = plant_n + f.plant_uptake / 100.0;
+        var hunger: f64 = vanaspati_nitrogen_stress_factor(plant_n, 0.012);
+        var wet: f64 = vanaspati_water_stress_growth_factor(1.0);
+        var grown: f64 = vanaspati_growth_model_daily_growth(&oak, height);
+        height = height + grown * hunger * wet;
+        day = day + 1;
+    }
+    less(height, vanaspati_growth_model_height_at_day(&oak, 180.0),
+      "nitrogen limits growth: N-limited growth should be less than potential");
+    return 0;
+}
+
+fn test_allelopathy_suppresses_neighbor_growth(): i64 {
+    # A black walnut of 50 kg, over 30 warm moist days.
+    var input: f64 = vanaspati_daily_input(50.0, VANASPATI_ALLELOPATHIC_POTENCY_STRONG);
+    var conc: f64 = 0.0;
+    var day = 0;
+    while (day < 30) {
+        conc = vanaspati_soil_concentration(conc, input, 25.0, 0.6);
+        day = day + 1;
+    }
+    less(0.0, conc, "allelopathy: should accumulate allelochemicals");
+    var sensitive: f64 = vanaspati_growth_inhibition(conc, 10.0);
+    less(0.1, sensitive, "allelopathy: sensitive neighbor should be inhibited");
+    less(vanaspati_growth_inhibition(conc, 1.0), sensitive, "allelopathy: tolerant should be less affected");
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    test_group("integration");
+    test_growth_model_oak_preset();
+    test_photosynthesis_combined_with_temperature();
+    test_ecosystem_dynamics_consistent();
+    test_pollination_to_dispersal_pipeline();
+    test_growth_to_biomass_pipeline();
+    test_c4_vs_c3_at_warm_temp();
+    test_latitude_daylight_drives_photosynthesis();
+    test_mortality_interacts_with_ecosystem();
+    test_bridge_weather_to_photosynthesis_pipeline();
+    test_bridge_weather_to_growth_pipeline();
+    test_bridge_rainfall_to_drought_pipeline();
+    test_bridge_frost_risk_pipeline();
+    test_bridge_wind_to_seed_dispersal();
+    test_bridge_biomass_to_food_availability();
+    test_bridge_canopy_from_height();
+    test_bridge_soil_temp_affects_root_uptake();
+    test_bridge_et_cooling_improves_photosynthesis_in_heat();
+    test_biomass_to_litter_to_nitrogen_pipeline();
+    test_frozen_soil_stops_decomposition();
+    test_wood_persists_longer_than_leaves();
+    test_stomata_full_pipeline();
+    test_stomata_drought_reduces_transpiration();
+    test_bridge_humidity_to_stomatal_pipeline();
+    test_water_rainfall_refills_soil();
+    test_root_uptake_limits_water_extraction();
+    test_water_stress_reduces_growth_before_photosynthesis();
+    test_bridge_water_stress_matches_direct();
+    test_decomposition_feeds_nitrogen_pool();
+    test_nitrogen_leaching_coupled_to_water_drainage();
+    test_bridge_nitrogen_stress_matches_direct();
+    test_herbivory_reduces_biomass_pool();
+    test_herbivory_mortality_pipeline();
+    test_succession_canopy_closure_shifts_advantage();
+    test_vegetative_spread_with_resource_limitation();
+    test_bridge_herbivore_to_biomass_matches_direct();
+    test_bridge_successional_advantage_crossover();
+    test_fire_survival_depends_on_strategy();
+    test_serotinous_release_after_fire();
+    test_mycorrhiza_enhances_nitrogen_uptake();
+    test_mycorrhiza_net_benefit_nutrient_limited();
+    test_mortality_types_compound();
+    test_carbon_budget_gpp_to_npp();
+    test_som_litter_decomposition_pipeline();
+    test_lai_drives_photosynthesis_and_et();
+    test_co2_enrichment_increases_growth();
+    test_pft_drives_full_simulation();
+    test_seasonal_growth_modifiers_sum_reasonable();
+    test_water_stomata_drought_feedback();
+    test_full_water_growth_pipeline();
+    test_nitrogen_limits_growth_over_time();
+    test_allelopathy_suppresses_neighbor_growth();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

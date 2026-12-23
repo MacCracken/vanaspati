@@ -1,0 +1,100 @@
+# ecosystem.tcyr — the scenarios of 1.0.1's ecosystem tests.
+
+include "src/vanaspati.cyr"
+include "tests/checks.cyr"
+
+fn test_competition_reduces_growth(): i64 {
+    var alone: f64 = vanaspati_competition_growth(50.0, 0.1, 1000.0, 0.0, 0.5);
+    var competing: f64 = vanaspati_competition_growth(50.0, 0.1, 1000.0, 200.0, 0.5);
+    less(competing, alone, "competition reduces growth");
+    return 0;
+}
+
+fn test_shannon_single_species_zero(): i64 {
+    var list1: f64[1];
+    list1[0] = 1.0;
+    var h: f64 = vanaspati_shannon_diversity(&list1, 1);
+    less(f64_abs(h), 0.001, "shannon single species zero");
+    return 0;
+}
+
+fn test_shannon_equal_mix_higher(): i64 {
+    var list1: f64[2];
+    list1[0] = 0.9;
+    list1[1] = 0.1;
+    var unequal: f64 = vanaspati_shannon_diversity(&list1, 2);
+    var list2: f64[2];
+    list2[0] = 0.5;
+    list2[1] = 0.5;
+    var equal: f64 = vanaspati_shannon_diversity(&list2, 2);
+    less(unequal, equal, "shannon equal mix higher");
+    return 0;
+}
+
+fn test_npp_positive(): i64 {
+    less(0.0, vanaspati_net_primary_productivity(1000.0, 400.0), "npp positive");
+    return 0;
+}
+
+fn test_npp_zero_when_respiration_exceeds(): i64 {
+    same(vanaspati_net_primary_productivity(100.0, 200.0), 0.0, "npp zero when respiration exceeds");
+    return 0;
+}
+
+fn test_competition_zero_carrying_capacity(): i64 {
+    same(vanaspati_competition_growth(50.0, 0.1, 0.0, 0.0, 0.5), 0.0, "competition zero carrying capacity");
+    return 0;
+}
+
+fn test_competition_at_carrying_capacity(): i64 {
+    # At K, growth should be ~0
+    var g: f64 = vanaspati_competition_growth(1000.0, 0.1, 1000.0, 0.0, 0.5);
+    less(f64_abs(g), 0.01, "competition at carrying capacity: at capacity, growth should be ~0");
+    return 0;
+}
+
+fn test_shannon_empty_slice(): i64 {
+    var none1: f64[1];
+    same(vanaspati_shannon_diversity(&none1, 0), 0.0, "shannon empty slice");
+    return 0;
+}
+
+fn test_shannon_diversity_increases_with_species(): i64 {
+    var list1: f64[2];
+    list1[0] = 0.5;
+    list1[1] = 0.5;
+    var two: f64 = vanaspati_shannon_diversity(&list1, 2);
+    var list2: f64[4];
+    list2[0] = 0.25;
+    list2[1] = 0.25;
+    list2[2] = 0.25;
+    list2[3] = 0.25;
+    var four: f64 = vanaspati_shannon_diversity(&list2, 4);
+    less(two, four, "shannon diversity increases with species: more equal species = higher diversity");
+    return 0;
+}
+
+fn test_npp_equal_respiration(): i64 {
+    same(vanaspati_net_primary_productivity(500.0, 500.0), 0.0, "npp equal respiration");
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    test_group("ecosystem");
+    test_competition_reduces_growth();
+    test_shannon_single_species_zero();
+    test_shannon_equal_mix_higher();
+    test_npp_positive();
+    test_npp_zero_when_respiration_exceeds();
+    test_competition_zero_carrying_capacity();
+    test_competition_at_carrying_capacity();
+    test_shannon_empty_slice();
+    test_shannon_diversity_increases_with_species();
+    test_npp_equal_respiration();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

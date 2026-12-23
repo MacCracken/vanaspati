@@ -1,0 +1,58 @@
+# pollination.cyr — how likely pollen is to arrive, by its carrier and the distance.
+#
+# spec: pollination.rs
+
+# What carries the pollen.
+enum VanaspatiPollinationMethod {
+    VANASPATI_POLLINATION_METHOD_WIND = 0;
+    VANASPATI_POLLINATION_METHOD_INSECT = 1;
+    VANASPATI_POLLINATION_METHOD_BIRD = 2;
+    VANASPATI_POLLINATION_METHOD_WATER = 3;
+    VANASPATI_POLLINATION_METHOD_SELF_POLLINATING = 4;
+}
+
+# The variant's name, as Rust's `{:?}` and serde write it; "" for a value that is none.
+#must_use
+#pure
+fn vanaspati_pollination_method_name(k): cstring {
+    match k {
+        VANASPATI_POLLINATION_METHOD_WIND => { return "Wind"; }
+        VANASPATI_POLLINATION_METHOD_INSECT => { return "Insect"; }
+        VANASPATI_POLLINATION_METHOD_BIRD => { return "Bird"; }
+        VANASPATI_POLLINATION_METHOD_WATER => { return "Water"; }
+        VANASPATI_POLLINATION_METHOD_SELF_POLLINATING => { return "SelfPollinating"; }
+        _ => { return ""; }
+    }
+    return "";
+}
+
+# Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+fn vanaspati_pollination_method_to_json(k, out: *VanaspatiBuf): i64 {
+    return _vanaspati_json_write_variant(k, &vanaspati_pollination_method_name, 5, out);
+}
+
+# Reads the `n` bytes at `p` as a variant into the word at `out`.
+fn vanaspati_pollination_method_from_json(out, p, n, err: *VanaspatiError): i64 {
+    return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_pollination_method_name, 5);
+}
+
+# The probability that pollination over `distance_m` (m) succeeds: 1 at no distance, falling in a straight line to 0 at
+# the carrier's range, which is 1000 m for wind, 500 for insects, 2000 for birds and 100 for water. 1 at any distance
+# for a plant that pollinates itself, and 0 for a negative one otherwise.
+#must_use
+fn vanaspati_pollination_probability(method, distance_m: f64): f64 {
+    var range = 0;
+    match method {
+        VANASPATI_POLLINATION_METHOD_WIND => { range = 1000; }
+        VANASPATI_POLLINATION_METHOD_INSECT => { range = 500; }
+        VANASPATI_POLLINATION_METHOD_BIRD => { range = 2000; }
+        VANASPATI_POLLINATION_METHOD_WATER => { range = 100; }
+        VANASPATI_POLLINATION_METHOD_SELF_POLLINATING => { return 1.0; }
+        _ => { return F64_NAN; }
+    }
+    if (distance_m >= f64_from(range) || distance_m < 0.0) { return 0.0; }
+    var prob: f64 = _vanaspati_f(_vanaspati_left(_vanaspati_n(distance_m), _vanaspati_i(range)));
+    _vanaspati_trace_of("pollination: pollination_probability", "method", vanaspati_pollination_method_name(method),
+      "distance_m prob", distance_m, prob);
+    return prob;
+}

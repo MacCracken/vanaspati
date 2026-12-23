@@ -1,0 +1,147 @@
+# fire.tcyr — the scenarios of 1.0.1's fire tests.
+
+include "src/vanaspati.cyr"
+include "tests/checks.cyr"
+
+fn test_thick_bark_most_protected(): i64 {
+    less(vanaspati_bark_protection(VANASPATI_FIRE_STRATEGY_SENSITIVE),
+      vanaspati_bark_protection(VANASPATI_FIRE_STRATEGY_THICK_BARKED), "thick bark most protected");
+    less(vanaspati_bark_protection(VANASPATI_FIRE_STRATEGY_RESPROUTER),
+      vanaspati_bark_protection(VANASPATI_FIRE_STRATEGY_THICK_BARKED), "thick bark most protected");
+    less(vanaspati_bark_protection(VANASPATI_FIRE_STRATEGY_SEROTINOUS),
+      vanaspati_bark_protection(VANASPATI_FIRE_STRATEGY_THICK_BARKED), "thick bark most protected");
+    return 0;
+}
+
+fn test_protection_in_range(): i64 {
+    var list1: i64[4];
+    list1[0] = VANASPATI_FIRE_STRATEGY_SENSITIVE;
+    list1[1] = VANASPATI_FIRE_STRATEGY_RESPROUTER;
+    list1[2] = VANASPATI_FIRE_STRATEGY_THICK_BARKED;
+    list1[3] = VANASPATI_FIRE_STRATEGY_SEROTINOUS;
+    var k2_2 = 0;
+    while (k2_2 < 4) {
+        var s = list1[k2_2];
+        var p: f64 = vanaspati_bark_protection(s);
+        at_most(0.0, p, "protection in range");
+        at_most(p, 1.0, "protection in range");
+        k2_2 = k2_2 + 1;
+    }
+    return 0;
+}
+
+fn test_sensitive_cannot_resprout(): i64 {
+    same(vanaspati_resprout_vigor(VANASPATI_FIRE_STRATEGY_SENSITIVE, 0.5), 0.0, "sensitive cannot resprout");
+    return 0;
+}
+
+fn test_resprouter_high_vigor(): i64 {
+    var v: f64 = vanaspati_resprout_vigor(VANASPATI_FIRE_STRATEGY_RESPROUTER, 0.3);
+    less(0.5, v, "resprouter high vigor: resprouter should have high vigor");
+    return 0;
+}
+
+fn test_intense_fire_reduces_vigor(): i64 {
+    var low: f64 = vanaspati_resprout_vigor(VANASPATI_FIRE_STRATEGY_RESPROUTER, 0.2);
+    var high: f64 = vanaspati_resprout_vigor(VANASPATI_FIRE_STRATEGY_RESPROUTER, 0.9);
+    less(high, low, "intense fire reduces vigor: intense fire should reduce resprout vigor");
+    return 0;
+}
+
+fn test_vigor_never_negative(): i64 {
+    var v: f64 = vanaspati_resprout_vigor(VANASPATI_FIRE_STRATEGY_SEROTINOUS, 1.0);
+    at_most(0.0, v, "vigor never negative");
+    return 0;
+}
+
+fn test_only_serotinous_releases(): i64 {
+    same(vanaspati_serotinous_release(VANASPATI_FIRE_STRATEGY_RESPROUTER, 1000.0, 1.0), 0.0,
+      "only serotinous releases");
+    same(vanaspati_serotinous_release(VANASPATI_FIRE_STRATEGY_THICK_BARKED, 1000.0, 1.0), 0.0,
+      "only serotinous releases");
+    return 0;
+}
+
+fn test_serotinous_releases_seeds(): i64 {
+    var released: f64 = vanaspati_serotinous_release(VANASPATI_FIRE_STRATEGY_SEROTINOUS, 1000.0, 0.8);
+    less(500.0, released, "serotinous releases seeds: should release majority of seed bank");
+    return 0;
+}
+
+fn test_hotter_fire_more_seeds(): i64 {
+    var cool: f64 = vanaspati_serotinous_release(VANASPATI_FIRE_STRATEGY_SEROTINOUS, 1000.0, 0.2);
+    var hot: f64 = vanaspati_serotinous_release(VANASPATI_FIRE_STRATEGY_SEROTINOUS, 1000.0, 0.9);
+    less(cool, hot, "hotter fire more seeds");
+    return 0;
+}
+
+fn test_serotinous_zero_bank(): i64 {
+    same(vanaspati_serotinous_release(VANASPATI_FIRE_STRATEGY_SEROTINOUS, 0.0, 1.0), 0.0, "serotinous zero bank");
+    return 0;
+}
+
+fn test_serotinous_best_post_fire(): i64 {
+    var sero: f64 = vanaspati_post_fire_establishment(VANASPATI_FIRE_STRATEGY_SEROTINOUS, 0.5);
+    var sens: f64 = vanaspati_post_fire_establishment(VANASPATI_FIRE_STRATEGY_SENSITIVE, 0.5);
+    less(sens, sero, "serotinous best post fire");
+    return 0;
+}
+
+fn test_establishment_increases_with_intensity(): i64 {
+    var low: f64 = vanaspati_post_fire_establishment(VANASPATI_FIRE_STRATEGY_RESPROUTER, 0.2);
+    var high: f64 = vanaspati_post_fire_establishment(VANASPATI_FIRE_STRATEGY_RESPROUTER, 0.8);
+    less(low, high, "establishment increases with intensity");
+    return 0;
+}
+
+fn test_all_establishments_positive(): i64 {
+    var list1: i64[4];
+    list1[0] = VANASPATI_FIRE_STRATEGY_SENSITIVE;
+    list1[1] = VANASPATI_FIRE_STRATEGY_RESPROUTER;
+    list1[2] = VANASPATI_FIRE_STRATEGY_THICK_BARKED;
+    list1[3] = VANASPATI_FIRE_STRATEGY_SEROTINOUS;
+    var k2_2 = 0;
+    while (k2_2 < 4) {
+        var s = list1[k2_2];
+        less(0.0, vanaspati_post_fire_establishment(s, 0.5), "all establishments positive");
+        k2_2 = k2_2 + 1;
+    }
+    return 0;
+}
+
+fn test_fire_prone_shorter_interval(): i64 {
+    less(vanaspati_fire_return_interval_years(true), vanaspati_fire_return_interval_years(false),
+      "fire prone shorter interval");
+    return 0;
+}
+
+fn test_intervals_positive(): i64 {
+    less(0.0, vanaspati_fire_return_interval_years(true), "intervals positive");
+    less(0.0, vanaspati_fire_return_interval_years(false), "intervals positive");
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    test_group("fire");
+    test_thick_bark_most_protected();
+    test_protection_in_range();
+    test_sensitive_cannot_resprout();
+    test_resprouter_high_vigor();
+    test_intense_fire_reduces_vigor();
+    test_vigor_never_negative();
+    test_only_serotinous_releases();
+    test_serotinous_releases_seeds();
+    test_hotter_fire_more_seeds();
+    test_serotinous_zero_bank();
+    test_serotinous_best_post_fire();
+    test_establishment_increases_with_intensity();
+    test_all_establishments_positive();
+    test_fire_prone_shorter_interval();
+    test_intervals_positive();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

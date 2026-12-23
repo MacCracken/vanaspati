@@ -1,0 +1,172 @@
+# phenology.cyr — the year of a plant, by the warmth and the cold it has counted.
+#
+# spec: phenology.rs
+
+# An event in a plant's year.
+enum VanaspatiPhenologicalEvent {
+    # Enough cold has been counted: buds swell.
+    VANASPATI_PHENOLOGICAL_EVENT_DORMANCY_BREAK = 0;
+    # The first leaves show.
+    VANASPATI_PHENOLOGICAL_EVENT_BUD_BREAK = 1;
+    # The canopy is full.
+    VANASPATI_PHENOLOGICAL_EVENT_LEAF_OUT = 2;
+    VANASPATI_PHENOLOGICAL_EVENT_FLOWERING = 3;
+    VANASPATI_PHENOLOGICAL_EVENT_FRUIT_SET = 4;
+    # Leaves turn and fall.
+    VANASPATI_PHENOLOGICAL_EVENT_LEAF_SENESCENCE = 5;
+    # Growth stops for the winter.
+    VANASPATI_PHENOLOGICAL_EVENT_DORMANCY_ONSET = 6;
+}
+
+# The variant's name, as Rust's `{:?}` and serde write it; "" for a value that is none.
+#must_use
+#pure
+fn vanaspati_phenological_event_name(k): cstring {
+    match k {
+        VANASPATI_PHENOLOGICAL_EVENT_DORMANCY_BREAK => { return "DormancyBreak"; }
+        VANASPATI_PHENOLOGICAL_EVENT_BUD_BREAK => { return "BudBreak"; }
+        VANASPATI_PHENOLOGICAL_EVENT_LEAF_OUT => { return "LeafOut"; }
+        VANASPATI_PHENOLOGICAL_EVENT_FLOWERING => { return "Flowering"; }
+        VANASPATI_PHENOLOGICAL_EVENT_FRUIT_SET => { return "FruitSet"; }
+        VANASPATI_PHENOLOGICAL_EVENT_LEAF_SENESCENCE => { return "LeafSenescence"; }
+        VANASPATI_PHENOLOGICAL_EVENT_DORMANCY_ONSET => { return "DormancyOnset"; }
+        _ => { return ""; }
+    }
+    return "";
+}
+
+# Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+fn vanaspati_phenological_event_to_json(k, out: *VanaspatiBuf): i64 {
+    return _vanaspati_json_write_variant(k, &vanaspati_phenological_event_name, 7, out);
+}
+
+# Reads the `n` bytes at `p` as a variant into the word at `out`.
+fn vanaspati_phenological_event_from_json(out, p, n, err: *VanaspatiError): i64 {
+    return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_phenological_event_name, 7);
+}
+
+# A day's growing degrees (degrees C day): the mean temperature above the base, both in degrees C, and never below 0.
+#must_use
+fn vanaspati_growing_degree_days(daily_mean_temp_c: f64, base_temp_c: f64): f64 {
+    var gdd: f64 = _vanaspati_f(_vanaspati_over(daily_mean_temp_c, base_temp_c));
+    _vanaspati_trace("phenology: growing_degree_days", "daily_mean_temp_c base_temp_c gdd", daily_mean_temp_c,
+      base_temp_c, gdd);
+    return gdd;
+}
+
+# The sum of vanaspati_growing_degree_days over the `n` daily means (f64s, degrees C) at `daily_temps_c`.
+#must_use
+fn vanaspati_accumulated_gdd(daily_temps_c, n, base_temp_c: f64): f64 {
+    var sum = _vanaspati_zero();
+    var i = 0;
+    while (i < n) {
+        sum = sum + _vanaspati_over(_vanaspati_at(daily_temps_c, i), base_temp_c);
+        i = i + 1;
+    }
+    var total: f64 = _vanaspati_f(sum);
+    _vanaspati_trace("phenology: accumulated_gdd", "days base_temp_c total", f64_from(n), base_temp_c, total);
+    return total;
+}
+
+# The growing degrees (degrees C day, above 5 degrees C) an event waits for in a temperate deciduous tree: 150 for bud
+# break, 300 for leaves out, 500 for flowers, 800 for fruit and 1800 for the fall. 0 for the two events of dormancy,
+# which cold and the day's length bring.
+#must_use
+#pure
+fn vanaspati_gdd_threshold(event): f64 {
+    match event {
+        VANASPATI_PHENOLOGICAL_EVENT_DORMANCY_BREAK => { return 0.0; }
+        VANASPATI_PHENOLOGICAL_EVENT_BUD_BREAK => { return 150.0; }
+        VANASPATI_PHENOLOGICAL_EVENT_LEAF_OUT => { return 300.0; }
+        VANASPATI_PHENOLOGICAL_EVENT_FLOWERING => { return 500.0; }
+        VANASPATI_PHENOLOGICAL_EVENT_FRUIT_SET => { return 800.0; }
+        VANASPATI_PHENOLOGICAL_EVENT_LEAF_SENESCENCE => { return 1800.0; }
+        VANASPATI_PHENOLOGICAL_EVENT_DORMANCY_ONSET => { return 0.0; }
+        _ => { return F64_NAN; }
+    }
+    return F64_NAN;
+}
+
+# Whether `accumulated_gdd` (degrees C day) has brought the event on; never for one that growing degrees do not bring.
+#must_use
+fn vanaspati_event_reached(accumulated_gdd: f64, event): bool {
+    var threshold: f64 = vanaspati_gdd_threshold(event);
+    if (threshold <= 0.0) { return false; }
+    return accumulated_gdd >= threshold;
+}
+
+# The chilling an hour at `temp_celsius` (degrees C) counts for, 1 or 0: the chilling hours, those from freezing to 45
+# degrees F, which is 0 to 65/9 (7.22) degrees C. Weinberger 1950 has the upper end, Bennett 1949 both. The upper end
+# here is the f64 nearest 65/9.
+#must_use
+fn vanaspati_chilling_contribution(temp_celsius: f64): f64 {
+    if (temp_celsius >= 0.0 && temp_celsius <= 7.222222222222222) { return 1.0; }
+    return 0.0;
+}
+
+# The hours of the `n` hourly temperatures (f64s, degrees C) at `hourly_temps_c` that count as chilling, by
+# vanaspati_chilling_contribution. Deciduous trees want 400 to 1500 of them.
+#must_use
+fn vanaspati_accumulated_chill(hourly_temps_c, n): f64 {
+    var hours = 0;
+    var i = 0;
+    while (i < n) {
+        var t: f64 = _vanaspati_at(hourly_temps_c, i);
+        if (vanaspati_chilling_contribution(t) > 0.0) { hours = hours + 1; }
+        i = i + 1;
+    }
+    var total: f64 = f64_from(hours);
+    _vanaspati_trace("phenology: accumulated_chill", "hours total", f64_from(n), total);
+    return total;
+}
+
+# Whether the cold counted (hours) meets what the plant requires (hours). Always when it requires none.
+#must_use
+fn vanaspati_dormancy_broken(accumulated_chill_hours: f64, requirement_hours: f64): bool {
+    if (requirement_hours <= 0.0) { return true; }
+    return accumulated_chill_hours >= requirement_hours;
+}
+
+# Whether leaves begin to fall: both the day (hours of light) and the temperature (degrees C) are below their
+# thresholds.
+#must_use
+fn vanaspati_senescence_triggered(daylight_hours: f64, daylight_threshold: f64, temp_celsius: f64,
+  temp_threshold_c: f64): bool {
+    return daylight_hours < daylight_threshold && temp_celsius < temp_threshold_c;
+}
+
+# Whether growth stops for the winter: the day (hours of light) or the temperature (degrees C) is below its threshold.
+#must_use
+fn vanaspati_dormancy_onset_triggered(daylight_hours: f64, daylight_threshold: f64, temp_celsius: f64,
+  frost_threshold_c: f64): bool {
+    return daylight_hours < daylight_threshold || temp_celsius < frost_threshold_c;
+}
+
+# How far `accumulated_gdd` (degrees C day) has come toward the event, 0 to 1; 0 for one that growing degrees do not
+# bring.
+#must_use
+fn vanaspati_phenological_progress(accumulated_gdd: f64, event): f64 {
+    var threshold: f64 = vanaspati_gdd_threshold(event);
+    if (threshold <= 0.0) { return 0.0; }
+    var progress: f64 = _vanaspati_f(_vanaspati_unit(_vanaspati_n(accumulated_gdd) / _vanaspati_n(threshold)));
+    _vanaspati_trace_of("phenology: phenological_progress", "event", vanaspati_phenological_event_name(event),
+      "accumulated_gdd threshold progress", accumulated_gdd, threshold, progress);
+    return progress;
+}
+
+# The growth stage an event brings, a VANASPATI_GROWTH_STAGE_*, or -1 for a value that is no event.
+#must_use
+#pure
+fn vanaspati_event_to_growth_stage(event): i64 {
+    match event {
+        VANASPATI_PHENOLOGICAL_EVENT_DORMANCY_BREAK => { return VANASPATI_GROWTH_STAGE_DORMANT; }
+        VANASPATI_PHENOLOGICAL_EVENT_BUD_BREAK => { return VANASPATI_GROWTH_STAGE_GERMINATION; }
+        VANASPATI_PHENOLOGICAL_EVENT_LEAF_OUT => { return VANASPATI_GROWTH_STAGE_SEEDLING; }
+        VANASPATI_PHENOLOGICAL_EVENT_FLOWERING => { return VANASPATI_GROWTH_STAGE_FLOWERING; }
+        VANASPATI_PHENOLOGICAL_EVENT_FRUIT_SET => { return VANASPATI_GROWTH_STAGE_FRUITING; }
+        VANASPATI_PHENOLOGICAL_EVENT_LEAF_SENESCENCE => { return VANASPATI_GROWTH_STAGE_SENESCENCE; }
+        VANASPATI_PHENOLOGICAL_EVENT_DORMANCY_ONSET => { return VANASPATI_GROWTH_STAGE_DORMANT; }
+        _ => { return -1; }
+    }
+    return -1;
+}

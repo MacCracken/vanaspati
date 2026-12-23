@@ -1,0 +1,296 @@
+# json.cyr — the parts every type's JSON codec is made of. (tara 2.1.2's src/json.cyr.)
+#
+# A `_to_json` function appends what serde_json writes for 1.0.1's type of the same name, with f64s where it has f32s.
+# A `_from_json` function reads what serde_json reads, and so every document 1.0.1 wrote. Both return
+# VANASPATI_ERR_NONE or the code of what went wrong, and change their output only when they succeed.
+
+# ── writing ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+# Each appends to `out` and returns VANASPATI_ERR_NONE or VANASPATI_ERR_OUT_OF_MEMORY, so a codec ORs the results. On a
+# failure it puts `out.len` back.
+
+# Appends `"name":`, with a comma before it unless it is the object's first field.
+#must_use
+fn _vanaspati_json_put_key(out: *VanaspatiBuf, name: cstring): i64 {
+    var e = VANASPATI_ERR_NONE;
+    if (out.len > 0 && load8(out.ptr + out.len - 1) != 123) { e = _vanaspati_buf_cstr(out, ","); }
+    return e | _vanaspati_json_put_name(out, name) | _vanaspati_buf_cstr(out, ":");
+}
+
+# Appends `"name"`: a field's name or a unit variant, which need no escapes.
+#must_use
+fn _vanaspati_json_put_name(out: *VanaspatiBuf, name: cstring): i64 {
+    return _vanaspati_buf_cstr(out, "\"") | _vanaspati_buf_cstr(out, name) | _vanaspati_buf_cstr(out, "\"");
+}
+
+# Appends x in its shortest form that reads back, `null` for a NaN or an infinity.
+#must_use
+fn _vanaspati_json_put_f64(out: *VanaspatiBuf, x: f64): i64 {
+    var text[_VANASPATI_F64_TEXT];
+    return _vanaspati_buf_append(out, &text, bayan_f64_to_json_serde(load64(&x), &text), 1);
+}
+
+# Appends the `n` f64s at `p` as an array.
+#must_use
+fn _vanaspati_json_put_f64_array(out: *VanaspatiBuf, p, n): i64 {
+    var e = _vanaspati_buf_cstr(out, "[");
+    var k = 0;
+    while (k < n) {
+        if (k > 0) { e = e | _vanaspati_buf_cstr(out, ","); }
+        e = e | _vanaspati_json_put_f64(out, load64(p + 8 * k));
+        k = k + 1;
+    }
+    return e | _vanaspati_buf_cstr(out, "]");
+}
+
+# Appends the integer n, which is not negative.
+#must_use
+fn _vanaspati_json_put_int(out: *VanaspatiBuf, n): i64 {
+    var text[24];
+    var at = 23;
+    store8(&text + at, 48 + n % 10);
+    while (n >= 10) {
+        n = n / 10;
+        at = at - 1;
+        store8(&text + at, 48 + n % 10);
+    }
+    return _vanaspati_buf_append(out, &text + at, 24 - at, 1);
+}
+
+# Appends the `n` bytes at `p`, UTF-8 as a Rust String is, as a JSON string: the two-letter escapes, `\u00xx` for the
+# other control characters, everything else as it is.
+#must_use
+fn _vanaspati_json_put_text(out: *VanaspatiBuf, p, n): i64 {
+    var e = _vanaspati_buf_cstr(out, "\"");
+    var from = 0;
+    var k = 0;
+    while (k < n) {
+        var c = load8(p + k);
+        if (c < 32 || c == 34 || c == 92) {
+            e = e | _vanaspati_buf_append(out, p + from, k - from, 1) | _vanaspati_json_put_escape(out, c);
+            from = k + 1;
+        }
+        k = k + 1;
+    }
+    return e | _vanaspati_buf_append(out, p + from, n - from, 1) | _vanaspati_buf_cstr(out, "\"");
+}
+
+# Appends the escape of the byte c, which is below 32, a quote or a backslash.
+#must_use
+fn _vanaspati_json_put_escape(out: *VanaspatiBuf, c): i64 {
+    var short = 0;
+    if (c == 34 || c == 92) { short = c; }
+    if (c == 8) { short = 98; }
+    if (c == 9) { short = 116; }
+    if (c == 10) { short = 110; }
+    if (c == 12) { short = 102; }
+    if (c == 13) { short = 114; }
+    var text[8];
+    store8(&text, 92);
+    if (short != 0) {
+        store8(&text + 1, short);
+        return _vanaspati_buf_append(out, &text, 2, 1);
+    }
+    var hex = "0123456789abcdef";
+    store8(&text + 1, 117);
+    store8(&text + 2, 48);
+    store8(&text + 3, 48);
+    store8(&text + 4, 48 + (c >> 4));
+    store8(&text + 5, load8(hex + (c & 15)));
+    return _vanaspati_buf_append(out, &text, 6, 1);
+}
+
+# ── reading ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+# bayan parses the document into a tree, and these read the tree by serde's rules. The first thing wrong is kept, and
+# every read after it does nothing, so a codec reads its fields in a row and looks at the outcome once:
+#
+#     var r: VanaspatiJson;
+#     var v = _vanaspati_json_struct(&r, _vanaspati_json_open(&r, p, n, err), 2);
+#     var mass: f64 = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 0, "mass_g"));
+#     var depth: f64 = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 1, "depth_m"));
+#     if (_vanaspati_json_close(&r) == VANASPATI_ERR_NONE) { … fill the output … }
+#
+# Text read from the tree lives until _vanaspati_json_close frees it, so a codec with a String copies it first.
+
+# A document being read. `code` is the first failure's, `err` the caller's record for its message, and `name` the field
+# last looked up.
+struct VanaspatiJson { mem: VanaspatiRegion; code; err; name; }
+
+# The region inside `r`, which holds the tree.
+#must_use
+fn _vanaspati_json_mem(r: *VanaspatiJson): *VanaspatiRegion {
+    var p = r;
+    return p + offsetof(VanaspatiJson, mem);
+}
+
+# Parses the `n` bytes at `p`, one JSON value with blanks around it, for `r`. Returns the tree's root, or 0 when the
+# bytes are not that or memory ran out. Pair it with _vanaspati_json_close, whatever it returns.
+fn _vanaspati_json_open(r: *VanaspatiJson, p, n, err: *VanaspatiError): i64 {
+    _vanaspati_region_init(_vanaspati_json_mem(r));
+    r.code = VANASPATI_ERR_NONE;
+    r.err = err;
+    r.name = "";
+    if (p == 0 || n < 0) { return _vanaspati_json_refuse(r, "no document"); }
+    var ps[_JP_STATE_SIZE];
+    var keep = JSON_OPT_KEEP_DUPLICATES | JSON_OPT_KEEP_OUT_OF_RANGE;        # serde minds them only in fields it reads
+    var v = bayan_json_v_parse_opts_a(_vanaspati_json_mem(r), &ps, p, n, keep, 0);
+    if (v != 0) { return v; }
+    _vanaspati_json_refuse(r, bayan_json_state_error(&ps));
+    if (err == 0 || r.code != VANASPATI_ERR_DESERIALIZE) { return 0; }
+    var m: *VanaspatiBuf = _vanaspati_error_msg(err);
+    var e = _vanaspati_buf_cstr(m, " at byte ") | _vanaspati_json_put_int(m, bayan_json_state_error_pos(&ps));
+    if (e != VANASPATI_ERR_NONE) { m.len = 0; }
+    return 0;
+}
+
+# Frees the tree. Returns the read's outcome: VANASPATI_ERR_NONE, VANASPATI_ERR_DESERIALIZE or
+# VANASPATI_ERR_OUT_OF_MEMORY.
+fn _vanaspati_json_close(r: *VanaspatiJson): i64 {
+    _vanaspati_region_drop(_vanaspati_json_mem(r));
+    return r.code;
+}
+
+# Fails the read, unless it has failed already: "<field>: <why>" goes to the caller's record. Returns 0.
+fn _vanaspati_json_refuse(r: *VanaspatiJson, why: cstring): i64 {
+    if (r.code != VANASPATI_ERR_NONE) { return 0; }
+    r.code = VANASPATI_ERR_DESERIALIZE;
+    if (r.mem.refused == 1) { r.code = VANASPATI_ERR_OUT_OF_MEMORY; }
+    vanaspati_error_set(r.err, r.code, r.name, strlen(r.name));
+    if (r.err == 0) { return 0; }
+    var m: *VanaspatiBuf = _vanaspati_error_msg(r.err);
+    var e = VANASPATI_ERR_NONE;
+    if (m.len > 0) { e = _vanaspati_buf_cstr(m, ": "); }
+    e = e | _vanaspati_buf_cstr(m, why);
+    if (e != VANASPATI_ERR_NONE) { m.len = 0; }
+    return 0;
+}
+
+# The node `v` as a struct of `n` fields, which serde reads from an object by name or an array by position: v, or 0 when
+# it is neither.
+fn _vanaspati_json_struct(r: *VanaspatiJson, v, n): i64 {
+    if (bayan_json_v_is_obj(v)) { return v; }
+    if (bayan_json_v_is_arr(v) && bayan_json_v_arr_len(v) <= n) { return v; }
+    return _vanaspati_json_refuse(r, "expected an object with the type's fields");
+}
+
+# Field `i`, named `name`, of the struct node `v`: its node, or 0 when it is absent or the read has failed. An object
+# that names it twice is refused; names the type does not have are passed over.
+fn _vanaspati_json_field(r: *VanaspatiJson, v, i, name: cstring): i64 {
+    if (r.code != VANASPATI_ERR_NONE) { return 0; }
+    r.name = name;
+    if (bayan_json_v_is_arr(v)) { return bayan_json_v_arr_get(v, i); }
+    if (bayan_json_v_obj_count_by_cstr(v, name) > 1) { return _vanaspati_json_refuse(r, "given twice"); }
+    return bayan_json_v_obj_get_by_cstr(v, name);
+}
+
+# Refuses the node `v` as not `what`, or as missing. Returns 0.
+fn _vanaspati_json_not(r: *VanaspatiJson, v, what: cstring): i64 {
+    if (v == 0) { return _vanaspati_json_refuse(r, "missing"); }
+    return _vanaspati_json_refuse(r, what);
+}
+
+# The node `v` as an f64: any JSON number that rounds to a finite one.
+fn _vanaspati_json_f64(r: *VanaspatiJson, v): f64 {
+    var x: f64 = bayan_json_v_float(v);          # 0 for anything but a number
+    if (bayan_json_v_is_float(v) || bayan_json_v_is_int(v) || bayan_json_v_is_uint(v)) {
+        if (f64_is_finite(x) == 0) { _vanaspati_json_refuse(r, "the number is out of range"); }
+    } else {
+        _vanaspati_json_not(r, v, "expected a number");
+    }
+    return x;
+}
+
+# The node `v` as an array, of `n` elements unless n is -1: v, or 0 when it is not one.
+fn _vanaspati_json_array(r: *VanaspatiJson, v, n): i64 {
+    if (bayan_json_v_is_arr(v) && (n < 0 || bayan_json_v_arr_len(v) == n)) { return v; }
+    return _vanaspati_json_not(r, v, "expected an array of its length");
+}
+
+# Fails the read for want of memory.
+fn _vanaspati_json_no_room(r: *VanaspatiJson): i64 {
+    r.mem.refused = 1;
+    return _vanaspati_json_refuse(r, "no room for it");
+}
+
+# Appends the f64s of the array node `v` to `b`, whose elements are f64s.
+fn _vanaspati_json_f64_array(r: *VanaspatiJson, v, b: *VanaspatiBuf): i64 {
+    _vanaspati_json_array(r, v, -1);
+    var n = bayan_json_v_arr_len(v);
+    if (r.code == VANASPATI_ERR_NONE && _vanaspati_buf_reserve(b, b.len + n, 8) != VANASPATI_ERR_NONE) {
+        _vanaspati_json_no_room(r);
+    }
+    var k = 0;
+    while (k < n && r.code == VANASPATI_ERR_NONE) {
+        var x: f64 = _vanaspati_json_f64(r, bayan_json_v_arr_get(v, k));
+        store64(b.ptr + 8 * b.len, load64(&x));
+        b.len = b.len + 1;
+        k = k + 1;
+    }
+    return 0;
+}
+
+# Appends the text of the node `v` to `b`.
+fn _vanaspati_json_text_into(r: *VanaspatiJson, v, b: *VanaspatiBuf): i64 {
+    var s = _vanaspati_json_text(r, v);
+    if (s == 0) { return 0; }
+    if (_vanaspati_buf_append(b, str_data(s), str_len(s), 1) == VANASPATI_ERR_NONE) { return 0; }
+    return _vanaspati_json_no_room(r);
+}
+
+# The node `v` as an integer from `low` to `high`. A number with a point or an exponent is none, whatever its value.
+fn _vanaspati_json_int(r: *VanaspatiJson, v, low, high): i64 {
+    if (bayan_json_v_is_int(v)) {
+        var n = bayan_json_v_int(v);
+        if (n >= low && n <= high) { return n; }
+        return _vanaspati_json_refuse(r, "the integer is out of range");
+    }
+    return _vanaspati_json_not(r, v, "expected an integer");
+}
+
+# The node `v` as text: the `Str` in the tree, or 0.
+fn _vanaspati_json_text(r: *VanaspatiJson, v): i64 {
+    if (bayan_json_v_is_str(v)) { return bayan_json_v_str(v); }
+    return _vanaspati_json_not(r, v, "expected a string");
+}
+
+# The node `v` as a unit variant, `"Name"` or `{"Name":null}`: the k in 0 to `count` - 1 whose name, `name(k)`, it is.
+fn _vanaspati_json_variant(r: *VanaspatiJson, v, name, count): i64 {
+    var s = 0;
+    if (bayan_json_v_is_str(v)) { s = bayan_json_v_str(v); }
+    if (bayan_json_v_obj_len(v) == 1 && bayan_json_v_is_null(bayan_json_v_obj_val(v, 0))) {
+        s = bayan_json_v_obj_key(v, 0);
+    }
+    if (s == 0) { return _vanaspati_json_not(r, v, "expected a variant's name"); }
+    return _vanaspati_json_named(r, s, name, 0, count - 1);
+}
+
+# The k in `first` to `last` whose name, the C string `name(k)`, is the Str `s`.
+fn _vanaspati_json_named(r: *VanaspatiJson, s, name, first, last): i64 {
+    var k = first;
+    while (k <= last) {
+        var w = fncall1(name, k);
+        if (strlen(w) == str_len(s) && memeq(w, str_data(s), str_len(s)) == 1) { return k; }
+        k = k + 1;
+    }
+    return _vanaspati_json_refuse(r, "no variant has that name");
+}
+
+# ── unit enums ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Appends the variant `k` of a unit enum of `count`, named by the function `name`. VANASPATI_ERR_INVALID_PARAMETER, with
+# nothing written, for a k the enum has not.
+fn _vanaspati_json_write_variant(k, name, count, out: *VanaspatiBuf): i64 {
+    if (k < 0 || k >= count) { return VANASPATI_ERR_INVALID_PARAMETER; }
+    var before = out.len;
+    var e = _vanaspati_json_put_name(out, fncall1(name, k));
+    if (e != VANASPATI_ERR_NONE) { out.len = before; }
+    return e;
+}
+
+# Reads the `n` bytes at `p` as a variant of a unit enum of `count` into the word at `out`, as a `_from_json` does.
+fn _vanaspati_json_read_variant(out, p, n, err: *VanaspatiError, name, count): i64 {
+    var r: VanaspatiJson;
+    var k = _vanaspati_json_variant(&r, _vanaspati_json_open(&r, p, n, err), name, count);
+    var e = _vanaspati_json_close(&r);
+    if (e == VANASPATI_ERR_NONE) { store64(out, k); }
+    return e;
+}

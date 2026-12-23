@@ -7,6 +7,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+vanaspati is now written in Cyrius (6.7.24). Every feature of the Rust crate 1.0.1 is here. Each number returned lies
+less than one ulp from the exact value of its documented model, and is the same on x86_64, aarch64 and Windows.
+
+### Breaking
+- **Language**: a Cyrius library, `dist/vanaspati.cyr`, in place of a Rust crate. Names, shapes and how to include it are
+  in [the migration guide](docs/guides/migration-from-rust.md); the decision is
+  [ADR 001](docs/adr/001-cyrius-port.md).
+- **f64 throughout**, where 1.0.1 had f32. Results differ from 1.0.1's in the seventh digit nearly everywhere.
+- `boundary_layer_conductance`, `wind_to_boundary_conductance`: the parameter `leaf_width_m` is `leaf_dimension_m`, the
+  leaf's characteristic dimension, about 0.72 of its width. The formula is unchanged.
+- An enum value that is no variant gives NaN.
+
+### Added
+- **num** — 128-bit floating point on integer instructions, in which every formula is worked before one rounding
+  ([ADR 002](docs/adr/002-one-error-limit.md))
+- **scripts/truth** — every formula stated from its definition and evaluated in MPFR, which the suites are held to
+- **scripts/gates.sh** — every check, on three targets, by hand and in CI
+- **docs/development/conflicts.md** — each place where 1.0.1 and the accurate value differ, with both
+
+### Changed
+Both values for more inputs are in [the conflict register](docs/development/conflicts.md).
+- **water**: soil texture is Saxton & Rawls (2006), Table 3. In hundredths, saturation / field capacity / wilting point:
+  sand 43/10/5 → 46/10/5, sandy loam 45/20/8 → 45/18/8, loam 46/27/12 → 46/28/14, clay loam 48/32/18 → 48/36/22, clay
+  50/38/25 → 50/42/30
+- **water**: `saturated_conductivity` is Rawls et al. (1982), as quoted by Ahuja et al. (2007), in mm/day: sand
+  1500 → 5040, sandy loam 600 → 621.6, loam 250 → 316.8, clay loam 80 → 55.2, clay 20 → 14.4. `infiltration_rate` follows
+- **nitrogen**: `daily_nitrogen_balance` reads loam's pore space from the new table: mineralization at 20 °C and relative
+  water content 0.6, 1.4977e-5 → 1.6513e-5 kg N/m²/day for 0.5 kg N/m²
+- **evapotranspiration**: `reference_et` is FAO-56 Eq. 6, not Eq. 3 with 70 s/m: up to 1% either way (15 MJ, 20 °C,
+  1 kPa, 2 m/s: 5.0335 → 5.0391 mm/day)
+- **evapotranspiration**: `surface_resistance` with nothing open: 3.4028235e38 → infinity
+- **phenology**: the chilling hours' upper limit is 45 °F: 7.2 → 7.2222 °C
+
+### Fixed
+- **allelopathy**: `soil_concentration` decays with the documented half-life of 30 days (a rate of 0.023 → ln 2 / 30)
+- **season**: `daylight_hours_at(81, 90)`: 12.0117 → 12 hours, and `growth_modifier_at` there 0.50146 → 0.5
+- Digits that f32 lost where terms cancel or underflow: `shaded_photosynthesis_rate`, `photosynthesis_rate` in faint light,
+  `growth_inhibition`, `allelopathy_growth_factor`, `establishment_probability` near its threshold, `humidity_to_vpd` in
+  nearly saturated air, `frost_mortality`, `dispersal_probability`, `remaining_mass`, and the daily balances of water and
+  nitrogen
+- **growth**, **bridge**: a logistic curve and a light ratio that overflowed gave NaN; they give their limits
+- Documentation: leaf litter's half-life is 5.5 months (it said about 8), and the psychrometric constant at 101.3 kPa is
+  0.0674 kPa/°C (it said 0.0665). Hsiao (1973) does not give `water_stress_growth_factor`'s threshold
+
+### Removed
+- The Rust sources, kept in `rust-old/` to read; publishing to crates.io; the dependencies hisab, serde, thiserror and
+  tracing. `soorat-compat` is no longer a feature: its records are always there
+
+### Performance
+- Slower by design, for accuracy and equal bits. Least of seven windows, against criterion's figures for 1.0.1:
+  photosynthesis_rate 5 ns → 4.9 µs, reference_et 13 ns → 9.8 µs, daylight_hours_at_45n 31 ns → 40.5 µs,
+  water_balance_365_days 5.4 µs → 1.41 ms, som_turnover_365_days 9.4 µs → 4.86 ms
+
 ## [1.0.1] - 2026-12-15
 
 P(-1) hardening pass: toolchain and dependency refresh, a review of every

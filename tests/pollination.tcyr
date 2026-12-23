@@ -1,0 +1,72 @@
+# pollination.tcyr — the scenarios of 1.0.1's pollination tests.
+
+include "src/vanaspati.cyr"
+include "tests/checks.cyr"
+
+fn test_self_pollinating_always_succeeds(): i64 {
+    same(vanaspati_pollination_probability(VANASPATI_POLLINATION_METHOD_SELF_POLLINATING, 0.0), 1.0,
+      "self pollinating always succeeds");
+    return 0;
+}
+
+fn test_probability_decreases_with_distance(): i64 {
+    var near_: f64 = vanaspati_pollination_probability(VANASPATI_POLLINATION_METHOD_INSECT, 10.0);
+    var far: f64 = vanaspati_pollination_probability(VANASPATI_POLLINATION_METHOD_INSECT, 400.0);
+    less(far, near_, "probability decreases with distance");
+    return 0;
+}
+
+fn test_beyond_range_zero(): i64 {
+    same(vanaspati_pollination_probability(VANASPATI_POLLINATION_METHOD_WIND, 2000.0), 0.0, "beyond range zero");
+    return 0;
+}
+
+fn test_at_zero_distance_full_probability(): i64 {
+    same(vanaspati_pollination_probability(VANASPATI_POLLINATION_METHOD_WIND, 0.0), 1.0,
+      "at zero distance full probability");
+    return 0;
+}
+
+fn test_negative_distance_returns_zero(): i64 {
+    same(vanaspati_pollination_probability(VANASPATI_POLLINATION_METHOD_INSECT, -10.0), 0.0,
+      "negative distance returns zero");
+    return 0;
+}
+
+fn test_at_exact_max_range_returns_zero(): i64 {
+    same(vanaspati_pollination_probability(VANASPATI_POLLINATION_METHOD_WIND, 1000.0), 0.0,
+      "at exact max range returns zero");
+    return 0;
+}
+
+fn test_bird_has_longest_range(): i64 {
+    var bird: f64 = vanaspati_pollination_probability(VANASPATI_POLLINATION_METHOD_BIRD, 1500.0);
+    var wind: f64 = vanaspati_pollination_probability(VANASPATI_POLLINATION_METHOD_WIND, 1500.0);
+    less(0.0, bird, "bird has longest range");
+    same(wind, 0.0, "bird has longest range");
+    return 0;
+}
+
+fn test_self_pollinating_ignores_distance(): i64 {
+    same(vanaspati_pollination_probability(VANASPATI_POLLINATION_METHOD_SELF_POLLINATING, 9999.0), 1.0,
+      "self pollinating ignores distance");
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    test_group("pollination");
+    test_self_pollinating_always_succeeds();
+    test_probability_decreases_with_distance();
+    test_beyond_range_zero();
+    test_at_zero_distance_full_probability();
+    test_negative_distance_returns_zero();
+    test_at_exact_max_range_returns_zero();
+    test_bird_has_longest_range();
+    test_self_pollinating_ignores_distance();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

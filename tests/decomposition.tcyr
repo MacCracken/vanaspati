@@ -1,0 +1,430 @@
+# decomposition.tcyr — the scenarios of 1.0.1's decomposition tests.
+
+include "src/vanaspati.cyr"
+include "tests/checks.cyr"
+
+fn test_leaf_decomposes_faster_than_wood(): i64 {
+    less(vanaspati_base_decomposition_rate(VANASPATI_LITTER_TYPE_WOOD),
+      vanaspati_base_decomposition_rate(VANASPATI_LITTER_TYPE_LEAF), "leaf decomposes faster than wood");
+    return 0;
+}
+
+fn test_reproductive_fastest(): i64 {
+    var repro: f64 = vanaspati_base_decomposition_rate(VANASPATI_LITTER_TYPE_REPRODUCTIVE);
+    less(vanaspati_base_decomposition_rate(VANASPATI_LITTER_TYPE_LEAF), repro, "reproductive fastest");
+    less(vanaspati_base_decomposition_rate(VANASPATI_LITTER_TYPE_FINE_ROOT), repro, "reproductive fastest");
+    less(vanaspati_base_decomposition_rate(VANASPATI_LITTER_TYPE_WOOD), repro, "reproductive fastest");
+    return 0;
+}
+
+fn test_all_base_rates_positive(): i64 {
+    var list1: i64[4];
+    list1[0] = VANASPATI_LITTER_TYPE_LEAF;
+    list1[1] = VANASPATI_LITTER_TYPE_FINE_ROOT;
+    list1[2] = VANASPATI_LITTER_TYPE_WOOD;
+    list1[3] = VANASPATI_LITTER_TYPE_REPRODUCTIVE;
+    var k2_2 = 0;
+    while (k2_2 < 4) {
+        var lt = list1[k2_2];
+        less(0.0, vanaspati_base_decomposition_rate(lt), "all base rates positive");
+        k2_2 = k2_2 + 1;
+    }
+    return 0;
+}
+
+fn test_temp_factor_at_reference(): i64 {
+    var f: f64 = vanaspati_temperature_decomposition_factor(25.0);
+    near(f, 1.0, 0.01, "temp factor at reference: at 25 deg C factor should be 1.0");
+    return 0;
+}
+
+fn test_temp_factor_doubles_at_35(): i64 {
+    var f: f64 = vanaspati_temperature_decomposition_factor(35.0);
+    near(f, 2.0, 0.01, "temp factor doubles at 35: Q10=2 gives factor=2 at 35 deg C");
+    return 0;
+}
+
+fn test_temp_factor_halves_at_15(): i64 {
+    var f: f64 = vanaspati_temperature_decomposition_factor(15.0);
+    near(f, 0.5, 0.01, "temp factor halves at 15: Q10=2 gives factor=0.5 at 15 deg C");
+    return 0;
+}
+
+fn test_temp_factor_frozen(): i64 {
+    same(vanaspati_temperature_decomposition_factor(-5.0), 0.0, "temp factor frozen");
+    return 0;
+}
+
+fn test_temp_factor_increases_with_temperature(): i64 {
+    var cold: f64 = vanaspati_temperature_decomposition_factor(10.0);
+    var warm: f64 = vanaspati_temperature_decomposition_factor(30.0);
+    less(cold, warm, "temp factor increases with temperature");
+    return 0;
+}
+
+fn test_moisture_optimal_near_one(): i64 {
+    var f: f64 = vanaspati_moisture_decomposition_factor(0.6);
+    near(f, 1.0, 0.01, "moisture optimal near one: at field capacity, factor should be ~1.0");
+    return 0;
+}
+
+fn test_moisture_dry_low(): i64 {
+    var f: f64 = vanaspati_moisture_decomposition_factor(0.1);
+    less(f, 0.3, "moisture dry low: very dry should inhibit decomposition");
+    return 0;
+}
+
+fn test_moisture_waterlogged_low(): i64 {
+    var f: f64 = vanaspati_moisture_decomposition_factor(0.95);
+    less(f, 0.3, "moisture waterlogged low: waterlogged should inhibit decomposition");
+    return 0;
+}
+
+fn test_moisture_clamps_input(): i64 {
+    var below: f64 = vanaspati_moisture_decomposition_factor(-0.5);
+    var at_zero: f64 = vanaspati_moisture_decomposition_factor(0.0);
+    same(below, at_zero, "moisture clamps input: negative should clamp to 0");
+    var above: f64 = vanaspati_moisture_decomposition_factor(1.5);
+    var at_one: f64 = vanaspati_moisture_decomposition_factor(1.0);
+    same(above, at_one, "moisture clamps input: >1 should clamp to 1");
+    return 0;
+}
+
+fn test_moisture_symmetric_around_optimum(): i64 {
+    var dry: f64 = vanaspati_moisture_decomposition_factor(0.4);
+    # 0.2 below optimum
+    var wet: f64 = vanaspati_moisture_decomposition_factor(0.8);
+    # 0.2 above optimum
+    near(dry, wet, 0.01, "moisture symmetric around optimum: should be symmetric");
+    return 0;
+}
+
+fn test_daily_rate_leaf_warm_moist(): i64 {
+    var k: f64 = vanaspati_daily_decomposition_rate(VANASPATI_LITTER_TYPE_LEAF, 25.0, 0.6);
+    # k_annual=1.5, temp=1.0, moist=1.0 → k_daily = 1.5/365 ≈ 0.00411
+    near(k, 0.00411, 0.001, "daily rate leaf warm moist");
+    return 0;
+}
+
+fn test_daily_rate_frozen_is_zero(): i64 {
+    var k: f64 = vanaspati_daily_decomposition_rate(VANASPATI_LITTER_TYPE_LEAF, -5.0, 0.6);
+    same(k, 0.0, "daily rate frozen is zero: frozen gives no decomposition");
+    return 0;
+}
+
+fn test_daily_rate_wood_slower_than_leaf(): i64 {
+    var leaf: f64 = vanaspati_daily_decomposition_rate(VANASPATI_LITTER_TYPE_LEAF, 20.0, 0.5);
+    var wood: f64 = vanaspati_daily_decomposition_rate(VANASPATI_LITTER_TYPE_WOOD, 20.0, 0.5);
+    less(wood, leaf, "daily rate wood slower than leaf");
+    return 0;
+}
+
+fn test_remaining_mass_decreases(): i64 {
+    var early: f64 = vanaspati_remaining_mass(100.0, 0.01, 30.0);
+    var late: f64 = vanaspati_remaining_mass(100.0, 0.01, 365.0);
+    less(late, early, "remaining mass decreases");
+    less(0.0, late, "remaining mass decreases");
+    return 0;
+}
+
+fn test_remaining_mass_zero_days(): i64 {
+    same(vanaspati_remaining_mass(100.0, 0.01, 0.0), 100.0, "remaining mass zero days");
+    return 0;
+}
+
+fn test_remaining_mass_zero_initial(): i64 {
+    same(vanaspati_remaining_mass(0.0, 0.01, 365.0), 0.0, "remaining mass zero initial");
+    return 0;
+}
+
+fn test_remaining_mass_known_value(): i64 {
+    # 100 × e^(-0.01 × 100) = 100 × e^(-1) ≈ 36.79
+    var m: f64 = vanaspati_remaining_mass(100.0, 0.01, 100.0);
+    near(m, 36.79, 0.5, "remaining mass known value");
+    return 0;
+}
+
+fn test_mass_decomposed_complement(): i64 {
+    var initial: f64 = 100.0;
+    var remaining: f64 = vanaspati_remaining_mass(initial, 0.01, 100.0);
+    var lost: f64 = vanaspati_mass_decomposed(initial, 0.01, 100.0);
+    near(remaining + lost, initial, 0.01, "mass decomposed complement");
+    return 0;
+}
+
+fn test_mass_decomposed_zero_days(): i64 {
+    same(vanaspati_mass_decomposed(100.0, 0.01, 0.0), 0.0, "mass decomposed zero days");
+    return 0;
+}
+
+fn test_mass_decomposed_zero_mass(): i64 {
+    same(vanaspati_mass_decomposed(0.0, 0.01, 100.0), 0.0, "mass decomposed zero mass");
+    return 0;
+}
+
+fn test_nitrogen_release_basic(): i64 {
+    # 10 kg decomposed, C:N = 45 → N = 10 × 0.45 / 45 = 0.1 kg
+    var n: f64 = vanaspati_nitrogen_release(10.0, 45.0);
+    near(n, 0.1, 0.001, "nitrogen release basic");
+    return 0;
+}
+
+fn test_nitrogen_release_zero_mass(): i64 {
+    same(vanaspati_nitrogen_release(0.0, 40.0), 0.0, "nitrogen release zero mass");
+    return 0;
+}
+
+fn test_nitrogen_release_zero_cn(): i64 {
+    same(vanaspati_nitrogen_release(10.0, 0.0), 0.0, "nitrogen release zero cn");
+    return 0;
+}
+
+fn test_nitrogen_release_high_cn_less_nitrogen(): i64 {
+    var low_cn: f64 = vanaspati_nitrogen_release(10.0, 30.0);
+    # leaf-like
+    var high_cn: f64 = vanaspati_nitrogen_release(10.0, 300.0);
+    # wood-like
+    less(high_cn, low_cn, "nitrogen release high cn less nitrogen: low C:N should release more nitrogen");
+    return 0;
+}
+
+fn test_half_life_known_value(): i64 {
+    # k=0.01/day → t_half = ln(2)/0.01 ≈ 69.3 days
+    var t: f64 = vanaspati_half_life_days(0.01);
+    near(t, 69.3, 0.5, "half life known value");
+    return 0;
+}
+
+fn test_half_life_zero_rate(): i64 {
+    same(vanaspati_half_life_days(0.0), F64_INFINITY, "half life zero rate");
+    return 0;
+}
+
+fn test_half_life_negative_rate(): i64 {
+    same(vanaspati_half_life_days(-0.01), F64_INFINITY, "half life negative rate");
+    return 0;
+}
+
+fn test_half_life_fast_rate_short(): i64 {
+    var fast: f64 = vanaspati_half_life_days(0.1);
+    var slow: f64 = vanaspati_half_life_days(0.001);
+    less(fast, slow, "half life fast rate short");
+    return 0;
+}
+
+fn test_half_life_matches_remaining_mass(): i64 {
+    var k: f64 = 0.005;
+    var t_half: f64 = vanaspati_half_life_days(k);
+    var remaining: f64 = vanaspati_remaining_mass(100.0, k, t_half);
+    near(remaining, 50.0, 0.5, "half life matches remaining mass: at half-life, mass should be ~50%");
+    return 0;
+}
+
+fn test_som_total_sums(): i64 {
+    var sc: VanaspatiSoilCarbon = vanaspati_soil_carbon_new(0.5, 3.0, 8.0);
+    near(vanaspati_soil_carbon_total(&sc), 11.5, 0.01, "som total sums");
+    return 0;
+}
+
+fn test_som_forest_preset(): i64 {
+    var sc: VanaspatiSoilCarbon = vanaspati_soil_carbon_temperate_forest();
+    less(sc.active, sc.slow, "som forest preset");
+    less(sc.slow, sc.passive, "som forest preset");
+    return 0;
+}
+
+fn test_som_turnover_ordering(): i64 {
+    less(vanaspati_som_turnover_rate(VANASPATI_SOM_POOL_SLOW), vanaspati_som_turnover_rate(VANASPATI_SOM_POOL_ACTIVE),
+      "som turnover ordering");
+    less(vanaspati_som_turnover_rate(VANASPATI_SOM_POOL_PASSIVE),
+      vanaspati_som_turnover_rate(VANASPATI_SOM_POOL_SLOW), "som turnover ordering");
+    return 0;
+}
+
+fn test_som_passive_has_no_slower_pool(): i64 {
+    var part1, part2 = vanaspati_som_transfer_fractions(VANASPATI_SOM_POOL_PASSIVE);
+    var transfer: f64 = part1;
+    same(transfer, 0.0, "som passive has no slower pool: passive is the slowest pool - no onward transfer");
+    return 0;
+}
+
+fn test_som_slow_respires_55_percent_and_recycles_to_active(): i64 {
+    var sc: VanaspatiSoilCarbon = vanaspati_soil_carbon_new(0.0, 10.0, 0.0);
+    var f: VanaspatiSomFluxes = vanaspati_daily_som_turnover(&sc, 0.0, 25.0, 0.6);
+    # 25 °C and moisture 0.6 are the reference: env modifier = 1
+    var t1: f64 = vanaspati_som_turnover_rate(VANASPATI_SOM_POOL_SLOW);
+    var decomposed: f64 = 10.0 * t1 / 365.0;
+    near(f.heterotrophic_respiration / decomposed, 0.55, 0.0001, "som slow respires 55 percent and recycles to active");
+    near(f.slow_to_passive / decomposed, 0.03, 0.0001, "som slow respires 55 percent and recycles to active");
+    near(sc.active / decomposed, 0.42, 0.0001,
+      "som slow respires 55 percent and recycles to active: recycled to active");
+    return 0;
+}
+
+fn test_som_passive_recycles_to_active(): i64 {
+    var sc: VanaspatiSoilCarbon = vanaspati_soil_carbon_new(0.0, 0.0, 100.0);
+    var f: VanaspatiSomFluxes = vanaspati_daily_som_turnover(&sc, 0.0, 25.0, 0.6);
+    var t1: f64 = vanaspati_som_turnover_rate(VANASPATI_SOM_POOL_PASSIVE);
+    var decomposed: f64 = 100.0 * t1 / 365.0;
+    near(f.heterotrophic_respiration / decomposed, 0.55, 0.0001, "som passive recycles to active");
+    near(sc.active / decomposed, 0.45, 0.0001, "som passive recycles to active");
+    return 0;
+}
+
+fn test_som_turnover_litter_enters_active(): i64 {
+    var sc: VanaspatiSoilCarbon = vanaspati_soil_carbon_new(0.0, 0.0, 0.0);
+    var f: VanaspatiSomFluxes = vanaspati_daily_som_turnover(&sc, 0.01, 25.0, 0.6);
+    near(f.litter_to_active, 0.01, 0.001, "som turnover litter enters active");
+    # Active pool should have litter minus what decomposed
+    less(0.0, sc.active, "som turnover litter enters active");
+    return 0;
+}
+
+fn test_som_turnover_produces_co2(): i64 {
+    var sc: VanaspatiSoilCarbon = vanaspati_soil_carbon_temperate_forest();
+    var f: VanaspatiSomFluxes = vanaspati_daily_som_turnover(&sc, 0.0, 25.0, 0.6);
+    less(0.0, f.heterotrophic_respiration, "som turnover produces co2: SOM decomposition should produce CO2");
+    return 0;
+}
+
+fn test_som_turnover_active_feeds_slow(): i64 {
+    var sc: VanaspatiSoilCarbon = vanaspati_soil_carbon_new(1.0, 0.0, 0.0);
+    var f: VanaspatiSomFluxes = vanaspati_daily_som_turnover(&sc, 0.0, 25.0, 0.6);
+    less(0.0, f.active_to_slow, "som turnover active feeds slow: active should feed slow pool");
+    less(0.0, sc.slow, "som turnover active feeds slow");
+    return 0;
+}
+
+fn test_som_turnover_frozen_no_decomposition(): i64 {
+    var sc: VanaspatiSoilCarbon = vanaspati_soil_carbon_temperate_forest();
+    var before: f64 = vanaspati_soil_carbon_total(&sc);
+    var f: VanaspatiSomFluxes = vanaspati_daily_som_turnover(&sc, 0.0, -5.0, 0.6);
+    same(f.heterotrophic_respiration, 0.0, "som turnover frozen no decomposition");
+    near(vanaspati_soil_carbon_total(&sc), before, 0.0001, "som turnover frozen no decomposition");
+    return 0;
+}
+
+fn test_som_turnover_conservation(): i64 {
+    var sc: VanaspatiSoilCarbon = vanaspati_soil_carbon_temperate_forest();
+    var before: f64 = vanaspati_soil_carbon_total(&sc);
+    var f: VanaspatiSomFluxes = vanaspati_daily_som_turnover(&sc, 0.01, 20.0, 0.5);
+    var after: f64 = vanaspati_soil_carbon_total(&sc);
+    # total_after = total_before + litter_in - respired
+    var expected: f64 = (before + f.litter_to_active) - f.heterotrophic_respiration;
+    near(after, expected, 0.0001, "som turnover conservation: carbon conservation");
+    return 0;
+}
+
+fn test_som_multi_year_reaches_equilibrium(): i64 {
+    var sc: VanaspatiSoilCarbon = vanaspati_soil_carbon_new(0.0, 0.0, 0.0);
+    # Add constant litter for 10 years
+    var n1_2 = 0;
+    while (n1_2 < 365 * 10) {
+        var _x2: VanaspatiSomFluxes = vanaspati_daily_som_turnover(&sc, 0.005, 20.0, 0.5);
+        n1_2 = n1_2 + 1;
+    }
+    # Active pool should reach quasi-equilibrium
+    var active_before: f64 = sc.active;
+    var n3_2 = 0;
+    while (n3_2 < 365) {
+        var _x4_2: VanaspatiSomFluxes = vanaspati_daily_som_turnover(&sc, 0.005, 20.0, 0.5);
+        n3_2 = n3_2 + 1;
+    }
+    var t5: f64 = sc.active - active_before;
+    var t6: f64 = f64_abs(t5);
+    var change: f64 = t6 / active_before;
+    less(change, 0.05, "som multi year reaches equilibrium: active pool should be near equilibrium after 10yr");
+    return 0;
+}
+
+# Parton et al. 1987: of what the slow pool loses 0.55 is respired, 0.03 goes to the passive and 0.42 to the active
+# pool; of the passive's, 0.55 and 0.45 to the active.
+fn test_som_transfer_fractions_match_century(): i64 {
+    var next, respired = vanaspati_som_transfer_fractions(VANASPATI_SOM_POOL_ACTIVE);
+    same(next, 0.4, "som transfer fractions: active, next");
+    same(respired, 0.6, "som transfer fractions: active, respired");
+    var next2, respired2 = vanaspati_som_transfer_fractions(VANASPATI_SOM_POOL_SLOW);
+    same(next2, 0.03, "som transfer fractions: slow, next");
+    same(respired2, 0.55, "som transfer fractions: slow, respired");
+    var next3, respired3 = vanaspati_som_transfer_fractions(VANASPATI_SOM_POOL_PASSIVE);
+    same(next3, 0.0, "som transfer fractions: passive, next");
+    same(respired3, 0.55, "som transfer fractions: passive, respired");
+    return 0;
+}
+
+# Carbon in less carbon out is the change of the pools, over 30 years of days.
+fn test_som_conservation_over_decades(): i64 {
+    var sc: VanaspatiSoilCarbon = vanaspati_soil_carbon_grassland();
+    var expected: f64 = vanaspati_soil_carbon_total(&sc);
+    var day = 0;
+    while (day < 365 * 30) {
+        # Warm from day 0 to 182 and cold after it.
+        var temp: f64 = 18.0;
+        if (day % 365 > 182) { temp = 2.0; }
+        var f: VanaspatiSomFluxes = vanaspati_daily_som_turnover(&sc, 0.0008, temp, 0.55);
+        expected = expected + f.litter_to_active - f.heterotrophic_respiration;
+        day = day + 1;
+    }
+    # Each day's sums are rounded a few times, at about 10 kg C/m2: 11,000 days of them stay far below this.
+    near(vanaspati_soil_carbon_total(&sc), expected, 0.0000000001, "som conservation over decades");
+    at_most(0.0, sc.active, "som conservation over decades: active");
+    at_most(0.0, sc.slow, "som conservation over decades: slow");
+    at_most(0.0, sc.passive, "som conservation over decades: passive");
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    test_group("decomposition");
+    test_leaf_decomposes_faster_than_wood();
+    test_reproductive_fastest();
+    test_all_base_rates_positive();
+    test_temp_factor_at_reference();
+    test_temp_factor_doubles_at_35();
+    test_temp_factor_halves_at_15();
+    test_temp_factor_frozen();
+    test_temp_factor_increases_with_temperature();
+    test_moisture_optimal_near_one();
+    test_moisture_dry_low();
+    test_moisture_waterlogged_low();
+    test_moisture_clamps_input();
+    test_moisture_symmetric_around_optimum();
+    test_daily_rate_leaf_warm_moist();
+    test_daily_rate_frozen_is_zero();
+    test_daily_rate_wood_slower_than_leaf();
+    test_remaining_mass_decreases();
+    test_remaining_mass_zero_days();
+    test_remaining_mass_zero_initial();
+    test_remaining_mass_known_value();
+    test_mass_decomposed_complement();
+    test_mass_decomposed_zero_days();
+    test_mass_decomposed_zero_mass();
+    test_nitrogen_release_basic();
+    test_nitrogen_release_zero_mass();
+    test_nitrogen_release_zero_cn();
+    test_nitrogen_release_high_cn_less_nitrogen();
+    test_half_life_known_value();
+    test_half_life_zero_rate();
+    test_half_life_negative_rate();
+    test_half_life_fast_rate_short();
+    test_half_life_matches_remaining_mass();
+    test_som_total_sums();
+    test_som_forest_preset();
+    test_som_turnover_ordering();
+    test_som_passive_has_no_slower_pool();
+    test_som_slow_respires_55_percent_and_recycles_to_active();
+    test_som_passive_recycles_to_active();
+    test_som_turnover_litter_enters_active();
+    test_som_turnover_produces_co2();
+    test_som_turnover_active_feeds_slow();
+    test_som_turnover_frozen_no_decomposition();
+    test_som_turnover_conservation();
+    test_som_multi_year_reaches_equilibrium();
+    test_som_transfer_fractions_match_century();
+    test_som_conservation_over_decades();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

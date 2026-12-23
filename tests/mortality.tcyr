@@ -1,0 +1,221 @@
+# mortality.tcyr — the scenarios of 1.0.1's mortality tests.
+
+include "src/vanaspati.cyr"
+include "tests/checks.cyr"
+
+fn test_age_mortality_increases_with_age(): i64 {
+    var young: f64 = vanaspati_age_mortality_rate(100.0, 36500.0);
+    var old: f64 = vanaspati_age_mortality_rate(30000.0, 36500.0);
+    less(young, old, "age mortality increases with age");
+    return 0;
+}
+
+fn test_age_mortality_zero_at_birth(): i64 {
+    same(vanaspati_age_mortality_rate(0.0, 36500.0), 0.0, "age mortality zero at birth");
+    return 0;
+}
+
+fn test_age_mortality_high_near_max(): i64 {
+    var rate: f64 = vanaspati_age_mortality_rate(36000.0, 36500.0);
+    less(0.0, rate, "age mortality high near max: near max lifespan should have significant mortality");
+    return 0;
+}
+
+fn test_age_mortality_zero_max_lifespan(): i64 {
+    same(vanaspati_age_mortality_rate(100.0, 0.0), 0.0, "age mortality zero max lifespan");
+    return 0;
+}
+
+fn test_age_mortality_negative_age(): i64 {
+    same(vanaspati_age_mortality_rate(-10.0, 36500.0), 0.0, "age mortality negative age");
+    return 0;
+}
+
+fn test_self_thinning_zero_when_sparse(): i64 {
+    # Very sparse population, large individuals
+    var f: f64 = vanaspati_self_thinning_mortality(0.001, 100.0);
+    same(f, 0.0, "self thinning zero when sparse");
+    return 0;
+}
+
+fn test_self_thinning_increases_with_density(): i64 {
+    var low: f64 = vanaspati_self_thinning_mortality(1.0, 1.0);
+    var high: f64 = vanaspati_self_thinning_mortality(10.0, 1.0);
+    at_most(low, high, "self thinning increases with density");
+    return 0;
+}
+
+fn test_self_thinning_zero_density(): i64 {
+    same(vanaspati_self_thinning_mortality(0.0, 1.0), 0.0, "self thinning zero density");
+    return 0;
+}
+
+fn test_self_thinning_zero_mass(): i64 {
+    same(vanaspati_self_thinning_mortality(10.0, 0.0), 0.0, "self thinning zero mass");
+    return 0;
+}
+
+fn test_frost_high_below_hardiness(): i64 {
+    var p: f64 = vanaspati_frost_mortality(-30.0, -10.0);
+    less(0.99, p, "frost high below hardiness: well below hardiness gives near-certain death");
+    return 0;
+}
+
+fn test_frost_low_above_hardiness(): i64 {
+    var p: f64 = vanaspati_frost_mortality(10.0, -10.0);
+    less(p, 0.01, "frost low above hardiness: well above hardiness gives near-zero risk");
+    return 0;
+}
+
+fn test_frost_about_half_at_threshold(): i64 {
+    var p: f64 = vanaspati_frost_mortality(-10.0, -10.0);
+    near(p, 0.5, 0.01, "frost about half at threshold: at hardiness threshold, probability should be ~0.5");
+    return 0;
+}
+
+fn test_drought_zero_when_sufficient(): i64 {
+    var p: f64 = vanaspati_drought_mortality(200.0, 100.0);
+    same(p, 0.0, "drought zero when sufficient: more water than needed gives no drought mortality");
+    return 0;
+}
+
+fn test_drought_one_when_no_water(): i64 {
+    same(vanaspati_drought_mortality(0.0, 100.0), 1.0, "drought one when no water");
+    return 0;
+}
+
+fn test_drought_zero_needed(): i64 {
+    same(vanaspati_drought_mortality(50.0, 0.0), 0.0, "drought zero needed");
+    return 0;
+}
+
+fn test_drought_partial_deficit(): i64 {
+    var p: f64 = vanaspati_drought_mortality(50.0, 100.0);
+    less(0.0, p, "drought partial deficit");
+    less(p, 1.0, "drought partial deficit");
+    # deficit = 0.5, p = 0.25
+    near(p, 0.25, 0.01, "drought partial deficit");
+    return 0;
+}
+
+fn test_drought_negative_available(): i64 {
+    same(vanaspati_drought_mortality(-10.0, 100.0), 1.0, "drought negative available");
+    return 0;
+}
+
+fn test_fire_no_intensity(): i64 {
+    same(vanaspati_fire_mortality(0.0, 0.5), 0.0, "fire no intensity");
+    return 0;
+}
+
+fn test_fire_full_intensity_no_protection(): i64 {
+    near(vanaspati_fire_mortality(1.0, 0.0), 1.0, 0.01, "fire full intensity no protection");
+    return 0;
+}
+
+fn test_fire_full_intensity_full_protection(): i64 {
+    same(vanaspati_fire_mortality(1.0, 1.0), 0.0, "fire full intensity full protection");
+    return 0;
+}
+
+fn test_fire_thick_bark_survives_moderate(): i64 {
+    var p: f64 = vanaspati_fire_mortality(0.5, 0.8);
+    less(p, 0.15, "fire thick bark survives moderate: thick bark should mostly survive moderate fire");
+    return 0;
+}
+
+fn test_fire_thin_bark_vulnerable(): i64 {
+    var thin: f64 = vanaspati_fire_mortality(0.5, 0.1);
+    var thick: f64 = vanaspati_fire_mortality(0.5, 0.8);
+    less(thick, thin, "fire thin bark vulnerable");
+    return 0;
+}
+
+fn test_disease_healthy_low_rate(): i64 {
+    var p: f64 = vanaspati_disease_mortality(0.0);
+    less(p, 0.0002, "disease healthy low rate: healthy plant should have very low disease rate");
+    return 0;
+}
+
+fn test_disease_stressed_higher(): i64 {
+    var healthy: f64 = vanaspati_disease_mortality(0.0);
+    var stressed: f64 = vanaspati_disease_mortality(1.0);
+    less(healthy, stressed, "disease stressed higher");
+    return 0;
+}
+
+fn test_disease_max_stress_rate(): i64 {
+    var p: f64 = vanaspati_disease_mortality(1.0);
+    # base 0.0001 × 5 = 0.0005
+    near(p, 0.0005, 0.0001, "disease max stress rate");
+    return 0;
+}
+
+fn test_windthrow_calm_is_zero(): i64 {
+    same(vanaspati_windthrow_mortality(5.0, 30.0, 0.0), 0.0, "windthrow calm is zero");
+    return 0;
+}
+
+fn test_windthrow_strong_wind(): i64 {
+    var p: f64 = vanaspati_windthrow_mortality(35.0, 30.0, 0.0);
+    less(0.5, p, "windthrow strong wind: wind above critical should cause high mortality");
+    return 0;
+}
+
+fn test_windthrow_saturated_soil_worse(): i64 {
+    var dry: f64 = vanaspati_windthrow_mortality(25.0, 30.0, 0.0);
+    var wet: f64 = vanaspati_windthrow_mortality(25.0, 30.0, 0.9);
+    less(dry, wet, "windthrow saturated soil worse: wet soil should increase windthrow risk");
+    return 0;
+}
+
+fn test_windthrow_zero_wind(): i64 {
+    same(vanaspati_windthrow_mortality(0.0, 30.0, 0.5), 0.0, "windthrow zero wind");
+    return 0;
+}
+
+fn test_windthrow_clamped_at_one(): i64 {
+    var p: f64 = vanaspati_windthrow_mortality(100.0, 20.0, 1.0);
+    same(p, 1.0, "windthrow clamped at one");
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    test_group("mortality");
+    test_age_mortality_increases_with_age();
+    test_age_mortality_zero_at_birth();
+    test_age_mortality_high_near_max();
+    test_age_mortality_zero_max_lifespan();
+    test_age_mortality_negative_age();
+    test_self_thinning_zero_when_sparse();
+    test_self_thinning_increases_with_density();
+    test_self_thinning_zero_density();
+    test_self_thinning_zero_mass();
+    test_frost_high_below_hardiness();
+    test_frost_low_above_hardiness();
+    test_frost_about_half_at_threshold();
+    test_drought_zero_when_sufficient();
+    test_drought_one_when_no_water();
+    test_drought_zero_needed();
+    test_drought_partial_deficit();
+    test_drought_negative_available();
+    test_fire_no_intensity();
+    test_fire_full_intensity_no_protection();
+    test_fire_full_intensity_full_protection();
+    test_fire_thick_bark_survives_moderate();
+    test_fire_thin_bark_vulnerable();
+    test_disease_healthy_low_rate();
+    test_disease_stressed_higher();
+    test_disease_max_stress_rate();
+    test_windthrow_calm_is_zero();
+    test_windthrow_strong_wind();
+    test_windthrow_saturated_soil_worse();
+    test_windthrow_zero_wind();
+    test_windthrow_clamped_at_one();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

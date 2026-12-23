@@ -1,0 +1,54 @@
+[package]
+name = "vanaspati"
+version = "${file:VERSION}"
+description = "Vanaspati — botany engine: growth, photosynthesis, water, carbon, nitrogen, seasons and ecosystems"
+license = "GPL-3.0-only"
+repository = "https://github.com/MacCracken/vanaspati"
+language = "cyrius"
+cyrius = "6.7.24"
+
+[build]
+entry = "src/main.cyr"
+output = "build/vanaspati"
+dce = true
+
+[deps]
+stdlib = ["string", "fmt", "alloc", "vec", "str", "syscalls", "io", "math", "ganita", "bayan", "freelist", "sakshi"]
+
+[test]
+stdlib = ["assert", "bench"]
+
+[lib]
+modules = [
+    "src/num.cyr",
+    "src/owned.cyr",
+    "src/logging.cyr",
+    "src/error.cyr",
+    "src/json.cyr",
+    "src/growth.cyr",
+    "src/photosynthesis.cyr",
+    "src/season.cyr",
+    "src/water.cyr",
+    "src/root.cyr",
+    "src/pollination.cyr",
+    "src/dispersal.cyr",
+    "src/biomass.cyr",
+    "src/mortality.cyr",
+    "src/decomposition.cyr",
+    "src/respiration.cyr",
+    "src/lai.cyr",
+    "src/evapotranspiration.cyr",
+    "src/succession.cyr",
+    "src/pft.cyr",
+    "src/stomata.cyr",
+    "src/phenology.cyr",
+    "src/nitrogen.cyr",
+    "src/herbivory.cyr",
+    "src/fire.cyr",
+    "src/mycorrhiza.cyr",
+    "src/allelopathy.cyr",
+    "src/reproduction.cyr",
+    "src/ecosystem.cyr",
+    "src/bridge.cyr",
+    "src/soorat.cyr",
+]

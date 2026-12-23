@@ -8,9 +8,11 @@ Part of the [AGNOS](https://github.com/MacCracken) ecosystem.
 
 Vanaspati defines the **science of plants** — growth models, photosynthesis, seasonal cycles, root systems, pollination, and ecosystem dynamics. It provides the math; consumers decide what to do with it (render forests, simulate ecosystems, model agriculture).
 
+It is written in [Cyrius](https://github.com/MacCracken/cyrius), a port of the Rust crate 1.0.1. Every number it returns lies **less than one ulp** from the exact value of its documented model, and is **the same on x86_64, aarch64 and Windows**. How that is done is in [ADR 002](docs/adr/002-one-error-limit.md); what it costs in speed is in [the migration guide](docs/guides/migration-from-rust.md#speed).
+
 ```text
 kiran     → vegetation in game worlds (forests, grass, crops)
-vanaspati → defines plant behavior (growth, photosynthesis, seasons)  ← this crate
+vanaspati → defines plant behavior (growth, photosynthesis, seasons)  ← this library
 joshua    → ecosystem simulation, agricultural modeling
 badal     → weather/climate data drives growth
 jantu     → animals interact with plants (habitat, food)
@@ -30,7 +32,7 @@ garjan    → foliage rustling, branch creaking
 - **Biomass** — organ pools (leaf/stem/root/reproductive), allocation strategies, allometric scaling (elastic similarity, pipe model)
 - **Respiration** — maintenance (Ryan 1991, N-based, Q10) and growth respiration, NPP = GPP − Ra
 - **Leaf Area** — LAI from leaf mass, seasonal (hemisphere-aware), drought and frost leaf loss
-- **Evapotranspiration** — FAO-56 Penman-Monteith, reference ET₀, canopy surface resistance
+- **Evapotranspiration** — FAO-56 Penman-Monteith (Eq. 3), reference ET₀ (Eq. 6), canopy surface resistance
 - **Plant Functional Types** — 7 PFT parameter sets (tropical/temperate/boreal trees, C3/C4 grass, shrub)
 - **Mortality** — age (Weibull), drought, frost, competition (self-thinning), fire, disease, windthrow
 - **Dispersal** — wind, animal, gravity, water, explosive — exponential decay kernel, seed profiles
@@ -47,56 +49,58 @@ garjan    → foliage rustling, branch creaking
 
 ## Quick Start
 
-Add to your `Cargo.toml`:
+In your `cyrius.cyml`, with Cyrius 6.7.24 or later:
 
 ```toml
-[dependencies]
-vanaspati = "1.0"
+[build]
+dce = true
+
+[deps.vanaspati]
+git = "https://github.com/MacCracken/vanaspati.git"
+tag = "X.Y.Z"
+modules = ["dist/vanaspati.cyr"]
 ```
 
-```rust
-use vanaspati::{GrowthModel, Season, photosynthesis_rate, SoilWater, daily_water_balance};
+```cyrius
+include "dist/vanaspati.cyr"
 
-// Grow an oak tree
-let oak = GrowthModel::oak();
-let height = oak.height_at_day(365.0);    // meters after 1 year
-let daily = oak.daily_growth(5.0);        // meters/day at 5m tall
+fn main() {
+    alloc_init();
 
-// Photosynthesis: Pmax=20 µmol CO₂/m²/s, α=0.05, PAR=800 µmol/m²/s
-let rate = photosynthesis_rate(20.0, 0.05, 800.0);
+    # Grow an oak
+    var oak: VanaspatiGrowthModel = vanaspati_growth_model_oak();
+    var height: f64 = vanaspati_growth_model_height_at_day(&oak, 365.0);       # m, after a year
+    var daily: f64 = vanaspati_growth_model_daily_growth(&oak, 5.0);           # m/day, at 5 m
 
-// Seasonal growth modifier
-let modifier = Season::Summer.growth_modifier(); // 1.0
+    # Photosynthesis: 20 umol CO2/m2/s at most, quantum yield 0.05, light 800 umol photons/m2/s
+    var rate: f64 = vanaspati_photosynthesis_rate(20.0, 0.05, 800.0);
 
-// Soil water balance
-let mut soil = SoilWater::loam();
-let fluxes = daily_water_balance(&mut soil, 10.0, 3.0, 2.0);
+    # What the season allows
+    var modifier: f64 = vanaspati_season_growth_modifier(VANASPATI_SEASON_SUMMER);
+
+    # A day of the soil's water: 10 mm of rain, 3 transpired, 2 evaporated at most
+    var soil: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    var day: VanaspatiWaterFluxes = vanaspati_daily_water_balance(&soil, 10.0, 3.0, 2.0);
+
+    if (height > 0.6 && daily > 0.0 && rate > 17.0 && modifier == 1.0 && day.rainfall_mm == 10.0) { println("ready"); }
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);
 ```
 
-### Optional Features
+A longer tour is [docs/examples/basic.cyr](docs/examples/basic.cyr).
 
-```toml
-[dependencies]
-vanaspati = { version = "1.0", features = ["logging"] }
-```
-
-| Feature        | Description                                  |
-|----------------|----------------------------------------------|
-| `logging`      | Structured logging via `tracing`             |
-| `soorat-compat`| Visualization types for soorat/kiran rendering |
+Log events are compiled in with `-D VANASPATI_LOGGING`; `vanaspati_log_init()` then reads their level from `VANASPATI_LOG`. They need the standard library's `sakshi`.
 
 ## Dependencies
 
-| Crate       | Purpose                              |
-|-------------|--------------------------------------|
-| `hisab`     | Math primitives (interpolation)      |
-| `serde`     | Serialization / deserialization      |
-| `thiserror` | Error handling                       |
-| `tracing`   | Structured logging                   |
+The Cyrius standard library, and nothing else.
 
 ## Consumers
 
-| Crate       | Usage                                              |
+| Consumer    | Usage                                              |
 |-------------|----------------------------------------------------|
 | **kiran**   | Vegetation in game worlds (forests, grass, crops)   |
 | **joshua**  | Ecosystem simulation, agricultural modeling         |
@@ -106,18 +110,21 @@ vanaspati = { version = "1.0", features = ["logging"] }
 ## Development
 
 ```bash
-make check      # fmt + clippy + test + audit
-make test       # cargo test --all-features
-make bench      # run benchmarks with history
-make coverage   # HTML coverage report
-make doc        # build docs (warnings = errors)
+bash scripts/gates.sh                 # every check, on three targets
+cyrius test tests/water.tcyr          # one suite
+bash scripts/bench-history.sh "why"   # the benches, added to bench-history.csv
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow.
+The gates need Python 3 with the system's MPFR (`libmpfr6`), `qemu-aarch64` and `wine`. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Accuracy
+
+- [The conflict register](docs/development/conflicts.md): each place where 1.0.1 and the accurate value differ, with both.
+- [ADR 003](docs/adr/003-accuracy-wins.md): what was changed, and which simplified models were kept.
 
 ## Roadmap
 
-See [docs/development/roadmap.md](docs/development/roadmap.md) for completed work, planned cross-crate bridges, and future features.
+See [docs/development/roadmap.md](docs/development/roadmap.md) for completed work, better models and future features.
 
 ## License
 

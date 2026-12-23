@@ -1,0 +1,513 @@
+# bridge.tcyr — the scenarios of 1.0.1's bridge tests.
+
+include "src/vanaspati.cyr"
+include "tests/checks.cyr"
+
+fn test_solar_to_par_full_sun(): i64 {
+    var par: f64 = vanaspati_solar_to_par(1000.0);
+    # 1000 × 0.45 × 4.57 ≈ 2057
+    near(par, 2056.5, 1.0, "solar to par full sun");
+    return 0;
+}
+
+fn test_solar_to_par_zero(): i64 {
+    same(vanaspati_solar_to_par(0.0), 0.0, "solar to par zero");
+    return 0;
+}
+
+fn test_solar_to_par_negative_clamped(): i64 {
+    same(vanaspati_solar_to_par(-100.0), 0.0, "solar to par negative clamped");
+    return 0;
+}
+
+fn test_atmosphere_to_photosynthesis_summer(): i64 {
+    var part1, part2 = vanaspati_atmosphere_to_photosynthesis_inputs(298.15, 800.0);
+    var temp: f64 = part1;
+    var par: f64 = part2;
+    near(temp, 25.0, 0.1, "atmosphere to photosynthesis summer");
+    less(1600.0, par, "atmosphere to photosynthesis summer");
+    return 0;
+}
+
+fn test_atmosphere_to_photosynthesis_night(): i64 {
+    var part1, part2 = vanaspati_atmosphere_to_photosynthesis_inputs(283.15, 0.0);
+    var temp: f64 = part1;
+    var par: f64 = part2;
+    near(temp, 10.0, 0.1, "atmosphere to photosynthesis night");
+    same(par, 0.0, "atmosphere to photosynthesis night");
+    return 0;
+}
+
+fn test_rainfall_basic(): i64 {
+    var supply: f64 = vanaspati_rainfall_to_water_supply(5.0, 2.0);
+    near(supply, 10.0, 0.01, "rainfall basic");
+    return 0;
+}
+
+fn test_rainfall_zero(): i64 {
+    same(vanaspati_rainfall_to_water_supply(0.0, 5.0), 0.0, "rainfall zero");
+    return 0;
+}
+
+fn test_rainfall_negative_clamped(): i64 {
+    same(vanaspati_rainfall_to_water_supply(-3.0, 2.0), 0.0, "rainfall negative clamped");
+    return 0;
+}
+
+fn test_frost_risk_warm(): i64 {
+    same(vanaspati_frost_risk_to_mortality(10.0, 0.0, -10.0), 0.0, "frost risk warm");
+    return 0;
+}
+
+fn test_frost_risk_cold(): i64 {
+    var m: f64 = vanaspati_frost_risk_to_mortality(-15.0, 0.8, -10.0);
+    less(0.5, m, "frost risk cold: cold + high risk should produce high mortality");
+    return 0;
+}
+
+fn test_frost_risk_no_risk(): i64 {
+    var m: f64 = vanaspati_frost_risk_to_mortality(-15.0, 0.0, -10.0);
+    same(m, 0.0, "frost risk no risk: zero frost risk gives zero mortality");
+    return 0;
+}
+
+fn test_dormancy_triggers(): i64 {
+    assert(vanaspati_frost_to_dormancy(-5.0, 0.7, 0.0), "dormancy triggers");
+    return 0;
+}
+
+fn test_dormancy_warm(): i64 {
+    var t1 = vanaspati_frost_to_dormancy(10.0, 0.1, 0.0);
+    assert(t1 == false, "dormancy warm");
+    return 0;
+}
+
+fn test_dormancy_low_risk(): i64 {
+    var t1 = vanaspati_frost_to_dormancy(-5.0, 0.3, 0.0);
+    assert(t1 == false, "dormancy low risk");
+    return 0;
+}
+
+fn test_wind_same_height(): i64 {
+    var s: f64 = vanaspati_wind_to_dispersal_speed(10.0, 10.0, 10.0, 1.0);
+    near(s, 10.0, 0.01, "wind same height");
+    return 0;
+}
+
+fn test_wind_higher(): i64 {
+    var s: f64 = vanaspati_wind_to_dispersal_speed(10.0, 10.0, 20.0, 1.0);
+    less(10.0, s, "wind higher: higher release gives faster wind");
+    return 0;
+}
+
+fn test_wind_lower(): i64 {
+    var s: f64 = vanaspati_wind_to_dispersal_speed(10.0, 10.0, 5.0, 1.0);
+    less(s, 10.0, "wind lower: lower release gives slower wind");
+    return 0;
+}
+
+fn test_wind_invalid_z0(): i64 {
+    same(vanaspati_wind_to_dispersal_speed(10.0, 10.0, 20.0, 0.0), 0.0, "wind invalid z0");
+    return 0;
+}
+
+fn test_wind_zero_speed(): i64 {
+    same(vanaspati_wind_to_dispersal_speed(0.0, 10.0, 20.0, 1.0), 0.0, "wind zero speed");
+    return 0;
+}
+
+fn test_growing_conditions_summer_optimal(): i64 {
+    var m: f64 = vanaspati_growing_conditions_to_growth_multiplier(25.0, 25.0, 800.0, 172, 45.0);
+    less(0.7, m, "growing conditions summer optimal: optimal summer conditions should give high multiplier");
+    return 0;
+}
+
+fn test_growing_conditions_winter(): i64 {
+    var m: f64 = vanaspati_growing_conditions_to_growth_multiplier(0.0, 25.0, 100.0, 356, 45.0);
+    less(m, 0.1, "growing conditions winter: winter conditions should give low multiplier");
+    return 0;
+}
+
+fn test_growing_conditions_night(): i64 {
+    var m: f64 = vanaspati_growing_conditions_to_growth_multiplier(25.0, 25.0, 0.0, 172, 45.0);
+    same(m, 0.0, "growing conditions night: no light gives zero growth");
+    return 0;
+}
+
+fn test_soil_temp_optimum(): i64 {
+    var a: f64 = vanaspati_soil_temperature_to_root_activity(293.15);
+    # 20°C
+    near(a, 1.0, 0.01, "soil temp optimum: optimum should be ~1.0");
+    return 0;
+}
+
+fn test_soil_temp_frozen(): i64 {
+    var a: f64 = vanaspati_soil_temperature_to_root_activity(268.15);
+    # -5°C
+    less(a, 0.1, "soil temp frozen: frozen soil should have low activity");
+    return 0;
+}
+
+fn test_soil_temp_hot(): i64 {
+    var a: f64 = vanaspati_soil_temperature_to_root_activity(318.15);
+    # 45°C
+    less(a, 0.3, "soil temp hot: hot soil should reduce activity");
+    return 0;
+}
+
+fn test_soil_growth_frozen(): i64 {
+    same(vanaspati_soil_temperature_to_growth_factor(270.0), 0.0, "soil growth frozen");
+    return 0;
+}
+
+fn test_soil_growth_warm(): i64 {
+    var f: f64 = vanaspati_soil_temperature_to_growth_factor(293.15);
+    less(0.9, f, "soil growth warm");
+    return 0;
+}
+
+fn test_et_cooling_typical(): i64 {
+    var c: f64 = vanaspati_evapotranspiration_cooling(3.0);
+    near(c, 7.5, 0.01, "et cooling typical");
+    return 0;
+}
+
+fn test_et_cooling_zero(): i64 {
+    same(vanaspati_evapotranspiration_cooling(0.0), 0.0, "et cooling zero");
+    return 0;
+}
+
+fn test_et_cooling_capped(): i64 {
+    var c: f64 = vanaspati_evapotranspiration_cooling(100.0);
+    same(c, 15.0, "et cooling capped");
+    return 0;
+}
+
+fn test_et_cooling_negative(): i64 {
+    same(vanaspati_evapotranspiration_cooling(-5.0), 0.0, "et cooling negative");
+    return 0;
+}
+
+fn test_wet_bulb_no_stress(): i64 {
+    var s: f64 = vanaspati_wet_bulb_to_heat_stress(295.15);
+    # 22°C
+    same(s, 0.0, "wet bulb no stress");
+    return 0;
+}
+
+fn test_wet_bulb_severe(): i64 {
+    var s: f64 = vanaspati_wet_bulb_to_heat_stress(308.15);
+    # The f64 written 308.15 is 2.3e-14 K short of 35 degrees C, and the answer says so.
+    near(s, 1.0, 0.00000000000001, "wet bulb severe");
+    same(vanaspati_wet_bulb_to_heat_stress(309.0), 1.0, "wet bulb severe: past 35 degrees C");
+    return 0;
+}
+
+fn test_wet_bulb_onset(): i64 {
+    var s: f64 = vanaspati_wet_bulb_to_heat_stress(301.15);
+    # 28°C
+    less(s, 0.01, "wet bulb onset: at onset, stress should be ~0");
+    return 0;
+}
+
+fn test_wind_boundary_conductance_basic(): i64 {
+    var gb: f64 = vanaspati_wind_to_boundary_conductance(2.0, 0.05);
+    less(0.5, gb, "wind boundary conductance basic");
+    less(gb, 1.5, "wind boundary conductance basic");
+    return 0;
+}
+
+fn test_wind_boundary_conductance_zero_wind(): i64 {
+    same(vanaspati_wind_to_boundary_conductance(0.0, 0.05), 0.0, "wind boundary conductance zero wind");
+    return 0;
+}
+
+fn test_humidity_to_vpd_dry(): i64 {
+    var vpd: f64 = vanaspati_humidity_to_vpd(25.0, 0.3);
+    # 30% RH at 25°C
+    less(1.5, vpd, "humidity to vpd dry: dry air should produce high VPD");
+    return 0;
+}
+
+fn test_humidity_to_vpd_saturated(): i64 {
+    var vpd: f64 = vanaspati_humidity_to_vpd(25.0, 1.0);
+    # 100% RH
+    less(vpd, 0.01, "humidity to vpd saturated: saturated air should have ~0 VPD");
+    return 0;
+}
+
+fn test_humidity_to_vpd_increases_with_dryness(): i64 {
+    var humid: f64 = vanaspati_humidity_to_vpd(25.0, 0.8);
+    var dry: f64 = vanaspati_humidity_to_vpd(25.0, 0.3);
+    less(humid, dry, "humidity to vpd increases with dryness");
+    return 0;
+}
+
+fn test_canopy_zero_lai(): i64 {
+    var s: f64 = vanaspati_canopy_to_habitat_score(0.0);
+    less(f64_abs(s), 0.01, "canopy zero lai");
+    return 0;
+}
+
+fn test_canopy_high_lai(): i64 {
+    var s: f64 = vanaspati_canopy_to_habitat_score(6.0);
+    less(0.9, s, "canopy high lai: dense canopy should give high cover");
+    return 0;
+}
+
+fn test_canopy_moderate_lai(): i64 {
+    var s: f64 = vanaspati_canopy_to_habitat_score(3.0);
+    less(0.7, s, "canopy moderate lai: LAI=3 should give ~0.78");
+    less(s, 0.85, "canopy moderate lai: LAI=3 should give ~0.78");
+    return 0;
+}
+
+fn test_canopy_negative_clamped(): i64 {
+    same(vanaspati_canopy_to_habitat_score(-1.0), 0.0, "canopy negative clamped");
+    return 0;
+}
+
+fn test_seed_production_none(): i64 {
+    same(vanaspati_seed_production_to_food(0.0, 1.0), 0.0, "seed production none");
+    return 0;
+}
+
+fn test_seed_production_moderate(): i64 {
+    var s: f64 = vanaspati_seed_production_to_food(1.0, 1.0);
+    # 1000 seeds
+    less(0.5, s, "seed production moderate: 1000 seeds should give ~0.63");
+    less(s, 0.7, "seed production moderate: 1000 seeds should give ~0.63");
+    return 0;
+}
+
+fn test_seed_production_heavy(): i64 {
+    var s: f64 = vanaspati_seed_production_to_food(10.0, 0.1);
+    # 100000 seeds
+    less(0.99, s, "seed production heavy: many seeds should saturate");
+    return 0;
+}
+
+fn test_seed_production_zero_mass(): i64 {
+    same(vanaspati_seed_production_to_food(1.0, 0.0), 0.0, "seed production zero mass");
+    return 0;
+}
+
+fn test_seed_production_negative(): i64 {
+    same(vanaspati_seed_production_to_food(-1.0, 1.0), 0.0, "seed production negative");
+    return 0;
+}
+
+fn test_soil_water_photosynthesis_stress_wet(): i64 {
+    same(vanaspati_soil_water_to_photosynthesis_stress(1.0), 1.0, "soil water photosynthesis stress wet");
+    return 0;
+}
+
+fn test_soil_water_photosynthesis_stress_dry(): i64 {
+    var f: f64 = vanaspati_soil_water_to_photosynthesis_stress(0.2);
+    near(f, 0.5, 0.01, "soil water photosynthesis stress dry");
+    return 0;
+}
+
+fn test_soil_water_photosynthesis_stress_wilted(): i64 {
+    same(vanaspati_soil_water_to_photosynthesis_stress(0.0), 0.0, "soil water photosynthesis stress wilted");
+    return 0;
+}
+
+fn test_soil_water_growth_stress_wet(): i64 {
+    same(vanaspati_soil_water_to_growth_stress(1.0), 1.0, "soil water growth stress wet");
+    return 0;
+}
+
+fn test_soil_water_growth_stress_moderate(): i64 {
+    var f: f64 = vanaspati_soil_water_to_growth_stress(0.3);
+    near(f, 0.5, 0.01, "soil water growth stress moderate");
+    return 0;
+}
+
+fn test_nitrogen_growth_stress_sufficient(): i64 {
+    same(vanaspati_nitrogen_to_growth_stress(0.015, 0.012), 1.0, "nitrogen growth stress sufficient");
+    return 0;
+}
+
+fn test_nitrogen_growth_stress_deficient(): i64 {
+    var f: f64 = vanaspati_nitrogen_to_growth_stress(0.006, 0.012);
+    near(f, 0.5, 0.01, "nitrogen growth stress deficient");
+    return 0;
+}
+
+fn test_nitrogen_growth_stress_zero(): i64 {
+    same(vanaspati_nitrogen_to_growth_stress(0.0, 0.012), 0.0, "nitrogen growth stress zero");
+    return 0;
+}
+
+fn test_growth_stress_more_sensitive_than_photosynthesis(): i64 {
+    var rwc: f64 = 0.5;
+    var growth: f64 = vanaspati_soil_water_to_growth_stress(rwc);
+    var photo: f64 = vanaspati_soil_water_to_photosynthesis_stress(rwc);
+    less(growth, photo, "growth stress more sensitive than photosynthesis");
+    return 0;
+}
+
+fn test_fire_weather_hot_dry_windy(): i64 {
+    var risk: f64 = vanaspati_fire_weather_risk(40.0, 0.1, 15.0);
+    less(0.5, risk, "fire weather hot dry windy: extreme fire weather");
+    return 0;
+}
+
+fn test_fire_weather_cool_humid(): i64 {
+    var risk: f64 = vanaspati_fire_weather_risk(15.0, 0.9, 2.0);
+    same(risk, 0.0, "fire weather cool humid: cool humid = no fire risk");
+    return 0;
+}
+
+fn test_fire_weather_moderate(): i64 {
+    var risk: f64 = vanaspati_fire_weather_risk(30.0, 0.3, 10.0);
+    at_most(0.1, risk, "fire weather moderate: moderate conditions");
+    less(risk, 0.7, "fire weather moderate: moderate conditions");
+    return 0;
+}
+
+fn test_mycorrhiza_enhances_uptake(): i64 {
+    var base: f64 = 0.001;
+    var enhanced: f64 = vanaspati_mycorrhiza_enhanced_uptake(base, 0.7, true);
+    less(base, enhanced, "mycorrhiza enhances uptake");
+    return 0;
+}
+
+fn test_mycorrhiza_zero_colonization(): i64 {
+    var base: f64 = 0.001;
+    var enhanced: f64 = vanaspati_mycorrhiza_enhanced_uptake(base, 0.0, true);
+    near(enhanced, base, 0.0001, "mycorrhiza zero colonization");
+    return 0;
+}
+
+fn test_allelopathy_no_toxin(): i64 {
+    same(vanaspati_allelopathy_growth_factor(0.0, 5.0), 1.0, "allelopathy no toxin");
+    return 0;
+}
+
+fn test_allelopathy_high_toxin_sensitive(): i64 {
+    var f: f64 = vanaspati_allelopathy_growth_factor(1.0, 10.0);
+    less(f, 0.1, "allelopathy high toxin sensitive: high toxin should strongly suppress");
+    return 0;
+}
+
+fn test_allelopathy_tolerant_less_affected(): i64 {
+    var tolerant: f64 = vanaspati_allelopathy_growth_factor(0.5, 1.0);
+    var sensitive: f64 = vanaspati_allelopathy_growth_factor(0.5, 10.0);
+    less(sensitive, tolerant, "allelopathy tolerant less affected");
+    return 0;
+}
+
+fn test_successional_advantage_full_sun_favors_pioneer(): i64 {
+    var ratio: f64 = vanaspati_light_to_successional_advantage(1.0);
+    less(ratio, 1.0, "successional advantage full sun favors pioneer: full sun should favor pioneer");
+    return 0;
+}
+
+fn test_successional_advantage_shade_favors_climax(): i64 {
+    var ratio: f64 = vanaspati_light_to_successional_advantage(0.15);
+    less(1.0, ratio, "successional advantage shade favors climax: shade should favor climax");
+    return 0;
+}
+
+fn test_herbivore_grazing_removes_biomass(): i64 {
+    var loss: f64 = vanaspati_herbivore_to_biomass_loss(50.0, 100.0, 30.0, 10.0, 0.5, false);
+    less(0.0, loss, "herbivore grazing removes biomass");
+    return 0;
+}
+
+fn test_herbivore_browsing_removes_more_stem(): i64 {
+    var graze: f64 = vanaspati_herbivore_to_biomass_loss(50.0, 100.0, 30.0, 10.0, 0.5, false);
+    var browse: f64 = vanaspati_herbivore_to_biomass_loss(50.0, 100.0, 30.0, 10.0, 0.5, true);
+    # Both should remove biomass; browsing hits more stem
+    less(0.0, graze, "herbivore browsing removes more stem");
+    less(0.0, browse, "herbivore browsing removes more stem");
+    return 0;
+}
+
+fn test_herbivore_zero_intensity(): i64 {
+    var loss: f64 = vanaspati_herbivore_to_biomass_loss(50.0, 100.0, 30.0, 10.0, 0.0, false);
+    same(loss, 0.0, "herbivore zero intensity");
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    test_group("bridge");
+    test_solar_to_par_full_sun();
+    test_solar_to_par_zero();
+    test_solar_to_par_negative_clamped();
+    test_atmosphere_to_photosynthesis_summer();
+    test_atmosphere_to_photosynthesis_night();
+    test_rainfall_basic();
+    test_rainfall_zero();
+    test_rainfall_negative_clamped();
+    test_frost_risk_warm();
+    test_frost_risk_cold();
+    test_frost_risk_no_risk();
+    test_dormancy_triggers();
+    test_dormancy_warm();
+    test_dormancy_low_risk();
+    test_wind_same_height();
+    test_wind_higher();
+    test_wind_lower();
+    test_wind_invalid_z0();
+    test_wind_zero_speed();
+    test_growing_conditions_summer_optimal();
+    test_growing_conditions_winter();
+    test_growing_conditions_night();
+    test_soil_temp_optimum();
+    test_soil_temp_frozen();
+    test_soil_temp_hot();
+    test_soil_growth_frozen();
+    test_soil_growth_warm();
+    test_et_cooling_typical();
+    test_et_cooling_zero();
+    test_et_cooling_capped();
+    test_et_cooling_negative();
+    test_wet_bulb_no_stress();
+    test_wet_bulb_severe();
+    test_wet_bulb_onset();
+    test_wind_boundary_conductance_basic();
+    test_wind_boundary_conductance_zero_wind();
+    test_humidity_to_vpd_dry();
+    test_humidity_to_vpd_saturated();
+    test_humidity_to_vpd_increases_with_dryness();
+    test_canopy_zero_lai();
+    test_canopy_high_lai();
+    test_canopy_moderate_lai();
+    test_canopy_negative_clamped();
+    test_seed_production_none();
+    test_seed_production_moderate();
+    test_seed_production_heavy();
+    test_seed_production_zero_mass();
+    test_seed_production_negative();
+    test_soil_water_photosynthesis_stress_wet();
+    test_soil_water_photosynthesis_stress_dry();
+    test_soil_water_photosynthesis_stress_wilted();
+    test_soil_water_growth_stress_wet();
+    test_soil_water_growth_stress_moderate();
+    test_nitrogen_growth_stress_sufficient();
+    test_nitrogen_growth_stress_deficient();
+    test_nitrogen_growth_stress_zero();
+    test_growth_stress_more_sensitive_than_photosynthesis();
+    test_fire_weather_hot_dry_windy();
+    test_fire_weather_cool_humid();
+    test_fire_weather_moderate();
+    test_mycorrhiza_enhances_uptake();
+    test_mycorrhiza_zero_colonization();
+    test_allelopathy_no_toxin();
+    test_allelopathy_high_toxin_sensitive();
+    test_allelopathy_tolerant_less_affected();
+    test_successional_advantage_full_sun_favors_pioneer();
+    test_successional_advantage_shade_favors_climax();
+    test_herbivore_grazing_removes_biomass();
+    test_herbivore_browsing_removes_more_stem();
+    test_herbivore_zero_intensity();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

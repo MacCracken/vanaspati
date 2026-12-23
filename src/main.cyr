@@ -1,0 +1,14 @@
+# main.cyr — a program that links every module and says it is ready.
+
+include "src/vanaspati.cyr"
+
+# Says that the library is linked and ready.
+fn main() {
+    alloc_init();
+    println("vanaspati ready");
+    return 0;
+}
+
+var r = main();
+# sys_exit_group, not syscall(SYS_EXIT, ...), which ends only the calling thread.
+sys_exit_group(r);

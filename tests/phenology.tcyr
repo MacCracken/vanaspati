@@ -1,0 +1,286 @@
+# phenology.tcyr — the scenarios of 1.0.1's phenology tests.
+
+include "src/vanaspati.cyr"
+include "tests/checks.cyr"
+
+fn test_gdd_warm_day(): i64 {
+    var g: f64 = vanaspati_growing_degree_days(20.0, 5.0);
+    near(g, 15.0, 0.01, "gdd warm day");
+    return 0;
+}
+
+fn test_gdd_cold_day(): i64 {
+    same(vanaspati_growing_degree_days(3.0, 5.0), 0.0, "gdd cold day");
+    return 0;
+}
+
+fn test_gdd_at_base_temp(): i64 {
+    same(vanaspati_growing_degree_days(5.0, 5.0), 0.0, "gdd at base temp");
+    return 0;
+}
+
+fn test_accumulated_gdd_basic(): i64 {
+    var list1: f64[5];
+    list1[0] = 10.0;
+    list1[1] = 15.0;
+    list1[2] = 20.0;
+    list1[3] = 5.0;
+    list1[4] = 3.0;
+    # base=5
+    var total: f64 = vanaspati_accumulated_gdd(&list1, 5, 5.0);
+    # 5 + 10 + 15 + 0 + 0 = 30
+    near(total, 30.0, 0.01, "accumulated gdd basic");
+    return 0;
+}
+
+fn test_accumulated_gdd_empty(): i64 {
+    var none1: f64[1];
+    same(vanaspati_accumulated_gdd(&none1, 0, 5.0), 0.0, "accumulated gdd empty");
+    return 0;
+}
+
+fn test_accumulated_gdd_all_cold(): i64 {
+    var list1: f64[4];
+    list1[0] = 0.0;
+    list1[1] = -5.0;
+    list1[2] = 2.0;
+    list1[3] = 4.0;
+    same(vanaspati_accumulated_gdd(&list1, 4, 5.0), 0.0, "accumulated gdd all cold");
+    return 0;
+}
+
+fn test_thresholds_increase_through_season(): i64 {
+    var bud: f64 = vanaspati_gdd_threshold(VANASPATI_PHENOLOGICAL_EVENT_BUD_BREAK);
+    var leaf: f64 = vanaspati_gdd_threshold(VANASPATI_PHENOLOGICAL_EVENT_LEAF_OUT);
+    var flower: f64 = vanaspati_gdd_threshold(VANASPATI_PHENOLOGICAL_EVENT_FLOWERING);
+    var fruit: f64 = vanaspati_gdd_threshold(VANASPATI_PHENOLOGICAL_EVENT_FRUIT_SET);
+    less(bud, leaf, "thresholds increase through season");
+    less(leaf, flower, "thresholds increase through season");
+    less(flower, fruit, "thresholds increase through season");
+    return 0;
+}
+
+fn test_dormancy_events_not_gdd_driven(): i64 {
+    same(vanaspati_gdd_threshold(VANASPATI_PHENOLOGICAL_EVENT_DORMANCY_BREAK), 0.0, "dormancy events not gdd driven");
+    same(vanaspati_gdd_threshold(VANASPATI_PHENOLOGICAL_EVENT_DORMANCY_ONSET), 0.0, "dormancy events not gdd driven");
+    return 0;
+}
+
+fn test_event_reached_bud_break(): i64 {
+    assert(vanaspati_event_reached(200.0, VANASPATI_PHENOLOGICAL_EVENT_BUD_BREAK), "event reached bud break");
+    var t1 = vanaspati_event_reached(100.0, VANASPATI_PHENOLOGICAL_EVENT_BUD_BREAK);
+    assert(t1 == false, "event reached bud break");
+    return 0;
+}
+
+fn test_event_reached_dormancy_always_false(): i64 {
+    # Dormancy events are not GDD-driven
+    var t1 = vanaspati_event_reached(10000.0, VANASPATI_PHENOLOGICAL_EVENT_DORMANCY_BREAK);
+    assert(t1 == false, "event reached dormancy always false");
+    var t2 = vanaspati_event_reached(10000.0, VANASPATI_PHENOLOGICAL_EVENT_DORMANCY_ONSET);
+    assert(t2 == false, "event reached dormancy always false");
+    return 0;
+}
+
+fn test_chilling_in_range(): i64 {
+    same(vanaspati_chilling_contribution(3.0), 1.0, "chilling in range");
+    same(vanaspati_chilling_contribution(0.0), 1.0, "chilling in range");
+    same(vanaspati_chilling_contribution(7.2), 1.0, "chilling in range");
+    return 0;
+}
+
+fn test_chilling_out_of_range(): i64 {
+    same(vanaspati_chilling_contribution(-1.0), 0.0, "chilling out of range");
+    same(vanaspati_chilling_contribution(8.0), 0.0, "chilling out of range");
+    same(vanaspati_chilling_contribution(20.0), 0.0, "chilling out of range");
+    return 0;
+}
+
+fn test_accumulated_chill_basic(): i64 {
+    # 4 hours in range, 2 out
+    var list1: f64[6];
+    list1[0] = 3.0;
+    list1[1] = 5.0;
+    list1[2] = 0.0;
+    list1[3] = 7.0;
+    list1[4] = -1.0;
+    list1[5] = 10.0;
+    var chill: f64 = vanaspati_accumulated_chill(&list1, 6);
+    near(chill, 4.0, 0.01, "accumulated chill basic");
+    return 0;
+}
+
+fn test_accumulated_chill_empty(): i64 {
+    var none1: f64[1];
+    same(vanaspati_accumulated_chill(&none1, 0), 0.0, "accumulated chill empty");
+    return 0;
+}
+
+fn test_dormancy_broken_sufficient_chill(): i64 {
+    assert(vanaspati_dormancy_broken(1200.0, 1000.0), "dormancy broken sufficient chill");
+    return 0;
+}
+
+fn test_dormancy_not_broken_insufficient(): i64 {
+    var t1 = vanaspati_dormancy_broken(500.0, 1000.0);
+    assert(t1 == false, "dormancy not broken insufficient");
+    return 0;
+}
+
+fn test_dormancy_broken_zero_requirement(): i64 {
+    assert(vanaspati_dormancy_broken(0.0, 0.0), "dormancy broken zero requirement");
+    return 0;
+}
+
+fn test_dormancy_broken_at_exact_threshold(): i64 {
+    assert(vanaspati_dormancy_broken(1000.0, 1000.0), "dormancy broken at exact threshold");
+    return 0;
+}
+
+fn test_senescence_short_days_and_cold(): i64 {
+    assert(vanaspati_senescence_triggered(11.0, 12.0, 8.0, 10.0), "senescence short days and cold");
+    return 0;
+}
+
+fn test_senescence_not_triggered_long_days(): i64 {
+    var t1 = vanaspati_senescence_triggered(14.0, 12.0, 8.0, 10.0);
+    assert(t1 == false, "senescence not triggered long days");
+    return 0;
+}
+
+fn test_senescence_not_triggered_warm(): i64 {
+    var t1 = vanaspati_senescence_triggered(11.0, 12.0, 15.0, 10.0);
+    assert(t1 == false, "senescence not triggered warm");
+    return 0;
+}
+
+fn test_dormancy_onset_short_days(): i64 {
+    assert(vanaspati_dormancy_onset_triggered(9.0, 10.0, 5.0, -2.0), "dormancy onset short days");
+    return 0;
+}
+
+fn test_dormancy_onset_frost(): i64 {
+    assert(vanaspati_dormancy_onset_triggered(12.0, 10.0, -5.0, -2.0), "dormancy onset frost");
+    return 0;
+}
+
+fn test_dormancy_onset_not_triggered(): i64 {
+    var t1 = vanaspati_dormancy_onset_triggered(12.0, 10.0, 5.0, -2.0);
+    assert(t1 == false, "dormancy onset not triggered");
+    return 0;
+}
+
+fn test_progress_zero_at_start(): i64 {
+    same(vanaspati_phenological_progress(0.0, VANASPATI_PHENOLOGICAL_EVENT_BUD_BREAK), 0.0, "progress zero at start");
+    return 0;
+}
+
+fn test_progress_half(): i64 {
+    var p: f64 = vanaspati_phenological_progress(75.0, VANASPATI_PHENOLOGICAL_EVENT_BUD_BREAK);
+    # threshold=150
+    near(p, 0.5, 0.01, "progress half");
+    return 0;
+}
+
+fn test_progress_capped_at_one(): i64 {
+    same(vanaspati_phenological_progress(1000.0, VANASPATI_PHENOLOGICAL_EVENT_BUD_BREAK), 1.0,
+      "progress capped at one");
+    return 0;
+}
+
+fn test_progress_dormancy_returns_zero(): i64 {
+    same(vanaspati_phenological_progress(500.0, VANASPATI_PHENOLOGICAL_EVENT_DORMANCY_BREAK), 0.0,
+      "progress dormancy returns zero");
+    return 0;
+}
+
+fn test_full_season_cycle(): i64 {
+    # Winter: 1200 hours at 3 degrees C.
+    var winter: f64[1200];
+    var i = 0;
+    while (i < 1200) {
+        winter[i] = 3.0;
+        i = i + 1;
+    }
+    var chill: f64 = vanaspati_accumulated_chill(&winter, 1200);
+    same(chill, 1200.0, "full season cycle: chill");
+    assert(vanaspati_dormancy_broken(chill, 1000.0), "full season cycle: 1200h chill should break dormancy");
+    # Spring: 60 days at 12 degrees C over a base of 5 are 420 degree days.
+    var spring: f64[60];
+    i = 0;
+    while (i < 60) {
+        spring[i] = 12.0;
+        i = i + 1;
+    }
+    var gdd: f64 = vanaspati_accumulated_gdd(&spring, 60, 5.0);
+    same(gdd, 420.0, "full season cycle: degree days");
+    assert(vanaspati_event_reached(gdd, VANASPATI_PHENOLOGICAL_EVENT_BUD_BREAK), "full season cycle: bud break");
+    assert(vanaspati_event_reached(gdd, VANASPATI_PHENOLOGICAL_EVENT_LEAF_OUT), "full season cycle: leaf out");
+    assert(vanaspati_event_reached(gdd, VANASPATI_PHENOLOGICAL_EVENT_FLOWERING) == false,
+      "full season cycle: no flowers yet");
+    # Autumn, then winter.
+    assert(vanaspati_senescence_triggered(11.0, 12.0, 8.0, 10.0), "full season cycle: senescence");
+    assert(vanaspati_dormancy_onset_triggered(9.0, 10.0, -3.0, -2.0), "full season cycle: dormancy");
+    return 0;
+}
+
+fn test_event_maps_to_stage(): i64 {
+    assert_eq(vanaspati_event_to_growth_stage(VANASPATI_PHENOLOGICAL_EVENT_FLOWERING),
+      VANASPATI_GROWTH_STAGE_FLOWERING, "event maps to stage: flowering");
+    assert_eq(vanaspati_event_to_growth_stage(VANASPATI_PHENOLOGICAL_EVENT_FRUIT_SET),
+      VANASPATI_GROWTH_STAGE_FRUITING, "event maps to stage: fruit set");
+    assert_eq(vanaspati_event_to_growth_stage(VANASPATI_PHENOLOGICAL_EVENT_DORMANCY_ONSET),
+      VANASPATI_GROWTH_STAGE_DORMANT, "event maps to stage: dormancy onset");
+    assert_eq(vanaspati_event_to_growth_stage(VANASPATI_PHENOLOGICAL_EVENT_LEAF_SENESCENCE),
+      VANASPATI_GROWTH_STAGE_SENESCENCE, "event maps to stage: leaf senescence");
+    return 0;
+}
+
+# 45 degrees F is 65/9 degrees C, and an hour there counts. 1.0.1 stops at the rounded 7.2.
+fn test_chilling_ends_at_45_fahrenheit(): i64 {
+    same(vanaspati_chilling_contribution(7.21), 1.0, "chilling ends at 45 F: 7.21");
+    same(vanaspati_chilling_contribution(65.0 / 9.0), 1.0, "chilling ends at 45 F: 65/9");
+    same(vanaspati_chilling_contribution(7.23), 0.0, "chilling ends at 45 F: 7.23");
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    test_group("phenology");
+    test_gdd_warm_day();
+    test_gdd_cold_day();
+    test_gdd_at_base_temp();
+    test_accumulated_gdd_basic();
+    test_accumulated_gdd_empty();
+    test_accumulated_gdd_all_cold();
+    test_thresholds_increase_through_season();
+    test_dormancy_events_not_gdd_driven();
+    test_event_reached_bud_break();
+    test_event_reached_dormancy_always_false();
+    test_chilling_in_range();
+    test_chilling_out_of_range();
+    test_accumulated_chill_basic();
+    test_accumulated_chill_empty();
+    test_dormancy_broken_sufficient_chill();
+    test_dormancy_not_broken_insufficient();
+    test_dormancy_broken_zero_requirement();
+    test_dormancy_broken_at_exact_threshold();
+    test_senescence_short_days_and_cold();
+    test_senescence_not_triggered_long_days();
+    test_senescence_not_triggered_warm();
+    test_dormancy_onset_short_days();
+    test_dormancy_onset_frost();
+    test_dormancy_onset_not_triggered();
+    test_progress_zero_at_start();
+    test_progress_half();
+    test_progress_capped_at_one();
+    test_progress_dormancy_returns_zero();
+    test_full_season_cycle();
+    test_event_maps_to_stage();
+    test_chilling_ends_at_45_fahrenheit();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

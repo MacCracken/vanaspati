@@ -1,0 +1,211 @@
+# logging.cyr — vanaspati's log events and the level they pass at, on lib/sakshi.cyr. They are compiled only with
+# `-D VANASPATI_LOGGING`, 1.0.1's `logging` feature; without it an event is an empty call and sakshi is not needed.
+#
+# spec: logging.rs
+#
+# Levels are Rust's numbers, which are sakshi's: 0 off, 1 error, 2 warn, 3 info, 4 debug, 5 trace. The level is
+# sakshi's, so it is the whole process's, as Rust's subscriber is; a program that sets sakshi up itself needs nothing
+# from here. A consumer that defines VANASPATI_LOGGING adds `sakshi` to its own stdlib leaves.
+
+#ifdef VANASPATI_LOGGING
+# The level already set by vanaspati_log_init, or -1.
+var _vanaspati_log_level = -1;
+
+# Sets the log level from the environment variable VANASPATI_LOG, or to `warn` when it is unset or not understood. The
+# first call decides; a later one changes nothing. Returns the level in force.
+#
+# VANASPATI_LOG is a comma-separated list. An item is a level, `trace` `debug` `info` `warn` `error` `off` in any case
+# or 5 to 0, or `vanaspati=<level>`, where `vanaspati` alone means trace. The last `vanaspati` item wins, then the last
+# level; a list with no item is off. Anything else, such as one module's level or another library's, is refused with a
+# warning.
+#
+# Call it before starting threads: it sets a level the whole process shares.
+fn vanaspati_log_init(): i64 {
+    if (_vanaspati_log_level >= 0) { return _vanaspati_log_level; }
+    var text = getenv("VANASPATI_LOG");
+    var level = -1;
+    if (text != 0) { level = _vanaspati_log_list(text, strlen(text)); }
+    _vanaspati_log_level = level;
+    if (level < 0) { _vanaspati_log_level = SK_WARN; }
+    sakshi_set_level(_vanaspati_log_level);
+    if (text != 0 && level < 0) {
+        var ev: VanaspatiBuf;
+        if (_vanaspati_event(&ev, SK_WARN, "vanaspati",
+            "logging: VANASPATI_LOG not understood, using the default") == 1) {
+            _vanaspati_event_send(&ev, SK_WARN);
+        }
+    }
+    return _vanaspati_log_level;
+}
+
+# The level the `n` bytes at `p`, a VANASPATI_LOG value, ask for, or -1 when they are refused.
+#must_use
+fn _vanaspati_log_list(p, n): i64 {
+    var all = 0;               # the last level on its own: off until one comes
+    var own = -1;              # the last `vanaspati` item's
+    var at = 0;
+    while (at < n) {
+        var end = at;
+        while (end < n && load8(p + end) != 44) { end = end + 1; }
+        var q = p + at;
+        var len = end - at;
+        if (len >= 9 && memeq(q, "vanaspati", 9) == 1 && (len == 9 || load8(q + 9) == 61)) {
+            own = SK_TRACE;
+            if (len > 10) { own = _vanaspati_log_word(q + 10, len - 10, 1); }
+            if (own < 0) { return -1; }
+        } elif (len > 0) {
+            all = _vanaspati_log_word(q, len, 0);
+            if (all < 0) { return -1; }
+        }
+        at = end + 1;
+    }
+    if (own >= 0) { return own; }
+    return all;
+}
+
+# The level the `n` bytes at `p`, at least one, name: a number, with `plus` after an optional `+` as Rust parses one, or
+# a word in any ASCII case. -1 for anything else.
+#must_use
+fn _vanaspati_log_word(p, n, plus): i64 {
+    var k = 0;
+    if (plus == 1 && n > 1 && load8(p) == 43) { k = 1; }
+    var v = 0;
+    while (k < n && load8(p + k) >= 48 && load8(p + k) <= 57) {
+        if (v <= SK_TRACE) { v = v * 10 + load8(p + k) - 48; }
+        k = k + 1;
+    }
+    if (k == n) {
+        if (v > SK_TRACE) { return -1; }
+        return v;
+    }
+    v = 0;
+    while (v <= SK_TRACE) {
+        if (_vanaspati_log_same(p, n, _vanaspati_log_name(v)) == 1) { return v; }
+        v = v + 1;
+    }
+    return -1;
+}
+
+# 1 when the `n` bytes at `p` are the lowercase word `w` in any ASCII case.
+#must_use
+fn _vanaspati_log_same(p, n, w: cstring): i64 {
+    if (strlen(w) != n) { return 0; }
+    var k = 0;
+    while (k < n) {
+        var c = load8(p + k);
+        if (c >= 65 && c <= 90) { c = c + 32; }
+        if (c != load8(w + k)) { return 0; }
+        k = k + 1;
+    }
+    return 1;
+}
+
+# The word for a level, 0 to 5.
+#must_use
+#pure
+fn _vanaspati_log_name(level): cstring {
+    match level {
+        SK_ERROR => { return "error"; }
+        SK_WARN => { return "warn"; }
+        SK_INFO => { return "info"; }
+        SK_DEBUG => { return "debug"; }
+        SK_TRACE => { return "trace"; }
+        _ => { return "off"; }
+    }
+    return "off";
+}
+
+# Starts an event of 1.0.1's `tracing`: makes `ev`, a new buffer, hold "<target>: <message>". Returns 1, or 0 with
+# nothing built when `level` is filtered out. On 1, add the event's fields, then call _vanaspati_event_send, which frees
+# it. A piece of text that memory refuses is left out.
+#must_use
+fn _vanaspati_event(ev: *VanaspatiBuf, level, target: cstring, message: cstring): i64 {
+    if (level > sakshi_get_level()) { return 0; }
+    vanaspati_buf_init(ev, 0);
+    var e = _vanaspati_buf_cstr(ev, target) | _vanaspati_buf_cstr(ev, ": ") | _vanaspati_buf_cstr(ev, message);
+    return 1;
+}
+
+# Adds the field " <key>=<text>".
+fn _vanaspati_event_text(ev: *VanaspatiBuf, key: cstring, text: cstring): i64 {
+    var e = _vanaspati_buf_cstr(ev, " ") | _vanaspati_buf_cstr(ev, key) | _vanaspati_buf_cstr(ev, "=");
+    return e | _vanaspati_buf_cstr(ev, text);
+}
+
+# Adds the field " <key>=<x>", x as Rust's `{}` writes it.
+fn _vanaspati_event_f64(ev: *VanaspatiBuf, key: cstring, x: f64): i64 {
+    return _vanaspati_event_text(ev, key, "") | _vanaspati_buf_display(ev, x);
+}
+
+# Sends the event to sakshi at `level` and frees it.
+fn _vanaspati_event_send(ev: *VanaspatiBuf, level): i64 {
+    if (level == SK_WARN) { sakshi_warn(ev.ptr, ev.len); }
+    if (level == SK_TRACE) { sakshi_trace(ev.ptr, ev.len); }
+    return vanaspati_buf_drop(ev);
+}
+
+# The `trace` event a formula sends: "vanaspati::<module>: <function>", then the numbers x1, x2, … under the names in
+# `keys`, which a blank separates.
+fn _vanaspati_trace(message: cstring, keys: cstring, x1: f64, x2: f64 = 0.0, x3: f64 = 0.0, x4: f64 = 0.0,
+  x5: f64 = 0.0, x6: f64 = 0.0, x7: f64 = 0.0, x8: f64 = 0.0, x9: f64 = 0.0, x10: f64 = 0.0): i64 {
+    return _vanaspati_trace_of(message, "", "", keys, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10);
+}
+
+# The same with a word before the numbers, an enum's variant: "<key>=<word>". An empty key is none.
+fn _vanaspati_trace_of(message: cstring, key: cstring, word: cstring, keys: cstring, x1: f64, x2: f64 = 0.0,
+  x3: f64 = 0.0, x4: f64 = 0.0, x5: f64 = 0.0, x6: f64 = 0.0, x7: f64 = 0.0, x8: f64 = 0.0, x9: f64 = 0.0,
+  x10: f64 = 0.0): i64 {
+    var ev: VanaspatiBuf;
+    if (_vanaspati_event(&ev, SK_TRACE, "vanaspati", message) == 0) { return 0; }
+    if (load8(key) != 0) { _vanaspati_event_text(&ev, key, word); }
+    var x: f64[10];
+    x[0] = x1;
+    x[1] = x2;
+    x[2] = x3;
+    x[3] = x4;
+    x[4] = x5;
+    x[5] = x6;
+    x[6] = x7;
+    x[7] = x8;
+    x[8] = x9;
+    x[9] = x10;
+    var at = keys;
+    var k = 0;
+    while (k < 10 && load8(at) != 0) {
+        var end = at;
+        while (load8(end) != 0 && load8(end) != 32) { end = end + 1; }
+        var e = _vanaspati_buf_cstr(&ev, " ") | _vanaspati_buf_append(&ev, at, end - at, 1);
+        e = e | _vanaspati_buf_cstr(&ev, "=") | _vanaspati_buf_display(&ev, x[k]);
+        at = end;
+        if (load8(at) == 32) { at = at + 1; }
+        k = k + 1;
+    }
+    return _vanaspati_event_send(&ev, SK_TRACE);
+}
+
+# The `warn` event of one number.
+fn _vanaspati_warn(message: cstring, key: cstring, x: f64): i64 {
+    var ev: VanaspatiBuf;
+    if (_vanaspati_event(&ev, SK_WARN, "vanaspati", message) == 0) { return 0; }
+    _vanaspati_event_f64(&ev, key, x);
+    return _vanaspati_event_send(&ev, SK_WARN);
+}
+#endif
+
+#ifndef VANASPATI_LOGGING
+# Without the flag an event is nothing.
+fn _vanaspati_trace(message: cstring, keys: cstring, x1: f64, x2: f64 = 0.0, x3: f64 = 0.0, x4: f64 = 0.0,
+  x5: f64 = 0.0, x6: f64 = 0.0, x7: f64 = 0.0, x8: f64 = 0.0, x9: f64 = 0.0, x10: f64 = 0.0): i64 {
+    return 0;
+}
+
+fn _vanaspati_trace_of(message: cstring, key: cstring, word: cstring, keys: cstring, x1: f64, x2: f64 = 0.0,
+  x3: f64 = 0.0, x4: f64 = 0.0, x5: f64 = 0.0, x6: f64 = 0.0, x7: f64 = 0.0, x8: f64 = 0.0, x9: f64 = 0.0,
+  x10: f64 = 0.0): i64 {
+    return 0;
+}
+
+fn _vanaspati_warn(message: cstring, key: cstring, x: f64): i64 {
+    return 0;
+}
+#endif

@@ -1,0 +1,162 @@
+# allelopathy.tcyr — the scenarios of 1.0.1's allelopathy tests.
+
+include "src/vanaspati.cyr"
+include "tests/checks.cyr"
+
+fn test_none_produces_zero(): i64 {
+    same(vanaspati_production_rate(VANASPATI_ALLELOPATHIC_POTENCY_NONE), 0.0, "none produces zero");
+    return 0;
+}
+
+fn test_strong_produces_most(): i64 {
+    less(vanaspati_production_rate(VANASPATI_ALLELOPATHIC_POTENCY_MODERATE),
+      vanaspati_production_rate(VANASPATI_ALLELOPATHIC_POTENCY_STRONG), "strong produces most");
+    return 0;
+}
+
+fn test_ordering(): i64 {
+    var n: f64 = vanaspati_production_rate(VANASPATI_ALLELOPATHIC_POTENCY_NONE);
+    var mi: f64 = vanaspati_production_rate(VANASPATI_ALLELOPATHIC_POTENCY_MILD);
+    var mo: f64 = vanaspati_production_rate(VANASPATI_ALLELOPATHIC_POTENCY_MODERATE);
+    var s: f64 = vanaspati_production_rate(VANASPATI_ALLELOPATHIC_POTENCY_STRONG);
+    less(n, mi, "ordering");
+    less(mi, mo, "ordering");
+    less(mo, s, "ordering");
+    return 0;
+}
+
+fn test_concentration_accumulates(): i64 {
+    var c1: f64 = vanaspati_soil_concentration(0.0, 0.01, 25.0, 0.6);
+    near(c1, 0.01, 0.001, "concentration accumulates");
+    var c2: f64 = vanaspati_soil_concentration(c1, 0.01, 25.0, 0.6);
+    less(c1, c2, "concentration accumulates: should accumulate");
+    return 0;
+}
+
+fn test_concentration_decays_without_input(): i64 {
+    var c: f64 = vanaspati_soil_concentration(1.0, 0.0, 25.0, 0.6);
+    less(c, 1.0, "concentration decays without input: should decay without input");
+    return 0;
+}
+
+fn test_concentration_decays_faster_warm(): i64 {
+    var warm: f64 = vanaspati_soil_concentration(1.0, 0.0, 30.0, 0.6);
+    var cool: f64 = vanaspati_soil_concentration(1.0, 0.0, 10.0, 0.6);
+    less(warm, cool, "concentration decays faster warm: warm soil degrades faster");
+    return 0;
+}
+
+fn test_concentration_frozen_no_decay(): i64 {
+    var c: f64 = vanaspati_soil_concentration(1.0, 0.0, -5.0, 0.6);
+    near(c, 1.0, 0.01, "concentration frozen no decay: frozen soil preserves chemicals");
+    return 0;
+}
+
+fn test_concentration_never_negative(): i64 {
+    var c: f64 = vanaspati_soil_concentration(0.001, 0.0, 40.0, 0.6);
+    at_most(0.0, c, "concentration never negative");
+    return 0;
+}
+
+fn test_inhibition_zero_concentration(): i64 {
+    same(vanaspati_growth_inhibition(0.0, 10.0), 0.0, "inhibition zero concentration");
+    return 0;
+}
+
+fn test_inhibition_zero_sensitivity(): i64 {
+    same(vanaspati_growth_inhibition(1.0, 0.0), 0.0, "inhibition zero sensitivity");
+    return 0;
+}
+
+fn test_inhibition_increases_with_concentration(): i64 {
+    var low: f64 = vanaspati_growth_inhibition(0.1, 5.0);
+    var high: f64 = vanaspati_growth_inhibition(1.0, 5.0);
+    less(low, high, "inhibition increases with concentration");
+    return 0;
+}
+
+fn test_inhibition_increases_with_sensitivity(): i64 {
+    var tolerant: f64 = vanaspati_growth_inhibition(0.5, 1.0);
+    var sensitive: f64 = vanaspati_growth_inhibition(0.5, 10.0);
+    less(tolerant, sensitive, "inhibition increases with sensitivity");
+    return 0;
+}
+
+fn test_inhibition_saturates_at_one(): i64 {
+    var i: f64 = vanaspati_growth_inhibition(100.0, 10.0);
+    near(i, 1.0, 0.01, "inhibition saturates at one: high dose should saturate");
+    return 0;
+}
+
+fn test_inhibition_in_valid_range(): i64 {
+    var i: f64 = vanaspati_growth_inhibition(0.5, 5.0);
+    at_most(0.0, i, "inhibition in valid range");
+    at_most(i, 1.0, "inhibition in valid range");
+    return 0;
+}
+
+fn test_germination_more_sensitive_than_growth(): i64 {
+    var growth: f64 = vanaspati_growth_inhibition(0.3, 5.0);
+    var germ: f64 = vanaspati_germination_inhibition(0.3, 5.0);
+    less(growth, germ, "germination more sensitive than growth: germination should be more inhibited");
+    return 0;
+}
+
+fn test_germination_zero_at_zero(): i64 {
+    same(vanaspati_germination_inhibition(0.0, 5.0), 0.0, "germination zero at zero");
+    return 0;
+}
+
+fn test_daily_input_proportional_to_biomass(): i64 {
+    var small: f64 = vanaspati_daily_input(10.0, VANASPATI_ALLELOPATHIC_POTENCY_STRONG);
+    var large: f64 = vanaspati_daily_input(100.0, VANASPATI_ALLELOPATHIC_POTENCY_STRONG);
+    near(large / small, 10.0, 0.01, "daily input proportional to biomass");
+    return 0;
+}
+
+fn test_daily_input_zero_biomass(): i64 {
+    same(vanaspati_daily_input(0.0, VANASPATI_ALLELOPATHIC_POTENCY_STRONG), 0.0, "daily input zero biomass");
+    return 0;
+}
+
+fn test_daily_input_none_potency(): i64 {
+    same(vanaspati_daily_input(100.0, VANASPATI_ALLELOPATHIC_POTENCY_NONE), 0.0, "daily input none potency");
+    return 0;
+}
+
+fn test_daily_input_strong_more_than_mild(): i64 {
+    var mild: f64 = vanaspati_daily_input(100.0, VANASPATI_ALLELOPATHIC_POTENCY_MILD);
+    var strong: f64 = vanaspati_daily_input(100.0, VANASPATI_ALLELOPATHIC_POTENCY_STRONG);
+    less(mild, strong, "daily input strong more than mild");
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    test_group("allelopathy");
+    test_none_produces_zero();
+    test_strong_produces_most();
+    test_ordering();
+    test_concentration_accumulates();
+    test_concentration_decays_without_input();
+    test_concentration_decays_faster_warm();
+    test_concentration_frozen_no_decay();
+    test_concentration_never_negative();
+    test_inhibition_zero_concentration();
+    test_inhibition_zero_sensitivity();
+    test_inhibition_increases_with_concentration();
+    test_inhibition_increases_with_sensitivity();
+    test_inhibition_saturates_at_one();
+    test_inhibition_in_valid_range();
+    test_germination_more_sensitive_than_growth();
+    test_germination_zero_at_zero();
+    test_daily_input_proportional_to_biomass();
+    test_daily_input_zero_biomass();
+    test_daily_input_none_potency();
+    test_daily_input_strong_more_than_mild();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

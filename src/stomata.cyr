@@ -1,0 +1,166 @@
+# stomata.cyr — the pores a leaf breathes through: how far they open, and the water that costs.
+#
+# spec: stomata.rs
+
+# What a plant does with its stomata in a drought.
+enum VanaspatiStomatalBehavior {
+    # Keeps them open and goes on growing, at the risk of its vessels: oak, sunflower.
+    VANASPATI_STOMATAL_BEHAVIOR_ANISOHYDRIC = 0;
+    # Shuts them early and saves its water, at the risk of starving: pine, maize.
+    VANASPATI_STOMATAL_BEHAVIOR_ISOHYDRIC = 1;
+}
+
+# The variant's name, as Rust's `{:?}` and serde write it; "" for a value that is none.
+#must_use
+#pure
+fn vanaspati_stomatal_behavior_name(k): cstring {
+    match k {
+        VANASPATI_STOMATAL_BEHAVIOR_ANISOHYDRIC => { return "Anisohydric"; }
+        VANASPATI_STOMATAL_BEHAVIOR_ISOHYDRIC => { return "Isohydric"; }
+        _ => { return ""; }
+    }
+    return "";
+}
+
+# Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+fn vanaspati_stomatal_behavior_to_json(k, out: *VanaspatiBuf): i64 {
+    return _vanaspati_json_write_variant(k, &vanaspati_stomatal_behavior_name, 2, out);
+}
+
+# Reads the `n` bytes at `p` as a variant into the word at `out`.
+fn vanaspati_stomatal_behavior_from_json(out, p, n, err: *VanaspatiError): i64 {
+    return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_stomatal_behavior_name, 2);
+}
+
+# The vapour pressure deficit (kPa), which drives transpiration: the saturation pressure less the air's, both in kPa,
+# and never below 0.
+#must_use
+fn vanaspati_vapor_pressure_deficit(saturation_vp_kpa: f64, actual_vp_kpa: f64): f64 {
+    var vpd: f64 = _vanaspati_f(_vanaspati_over(saturation_vp_kpa, actual_vp_kpa));
+    _vanaspati_trace("stomata: vapor_pressure_deficit", "saturation_vp_kpa actual_vp_kpa vpd", saturation_vp_kpa,
+      actual_vp_kpa, vpd);
+    return vpd;
+}
+
+# The saturation vapour pressure of water (kPa) at `temp_celsius` (degrees C): Bolton 1980 Eq. 10,
+# 0.6112 e^(17.67 T / (T + 243.5)).
+#must_use
+fn vanaspati_saturation_vapor_pressure(temp_celsius: f64): f64 {
+    var es: f64 = _vanaspati_f(_vanaspati_saturation(_vanaspati_n(temp_celsius)));
+    _vanaspati_trace("stomata: saturation_vapor_pressure", "temp_celsius es", temp_celsius, es);
+    return es;
+}
+
+#must_use
+fn _vanaspati_saturation(temp: VanaspatiNum): VanaspatiNum {
+    var x = _vanaspati_q(1767, 100) * temp / (temp + _vanaspati_q(2435, 10));
+    return _vanaspati_times(_vanaspati_exp(x), 6112, 10000);
+}
+
+# The stomatal conductance (mol H2O/m2/s) of Ball and Berry, g0 + g1 A RH / Cs, never below 0: `min_conductance` is g0
+# (0.01 to 0.04), `slope` g1 (6 to 12 for C3, 3 to 6 for C4), `photosynthesis_rate` A (umol CO2/m2/s),
+# `humidity_fraction` RH, held to 0 to 1, and `co2_ppm` Cs (umol/mol), the last two at the leaf's surface. g0 when A or
+# Cs is 0 or below.
+#must_use
+fn vanaspati_ball_berry_conductance(min_conductance: f64, slope: f64, photosynthesis_rate: f64, humidity_fraction: f64,
+  co2_ppm: f64): f64 {
+    var g0 = _vanaspati_n(min_conductance);
+    if (co2_ppm <= 0.0 || photosynthesis_rate <= 0.0) {
+        g0 = _vanaspati_some(min_conductance);
+    } else {
+        var humid = _vanaspati_n(photosynthesis_rate) * _vanaspati_unit(_vanaspati_n(humidity_fraction));
+        g0 = g0 + _vanaspati_n(slope) * humid / _vanaspati_n(co2_ppm);
+    }
+    var result: f64 = _vanaspati_f(_vanaspati_max(g0, _vanaspati_zero()));
+    _vanaspati_trace("stomata: ball_berry_conductance",
+      "min_conductance slope photosynthesis_rate humidity_fraction co2_ppm result", min_conductance, slope,
+      photosynthesis_rate, humidity_fraction, co2_ppm, result);
+    return result;
+}
+
+# The water a leaf gives off (mmol H2O/m2/s): 1000 g VPD / P, with the conductance g in mol H2O/m2/s and both pressures
+# in kPa. 0 when any of them is 0 or below.
+#must_use
+fn vanaspati_transpiration_rate(conductance_mol_m2_s: f64, vpd_kpa: f64, atmospheric_pressure_kpa: f64): f64 {
+    if (conductance_mol_m2_s <= 0.0 || vpd_kpa <= 0.0 || atmospheric_pressure_kpa <= 0.0) { return 0.0; }
+    var drawn = _vanaspati_n(conductance_mol_m2_s) * _vanaspati_n(vpd_kpa) * _vanaspati_i(1000);
+    var e: f64 = _vanaspati_f(drawn / _vanaspati_n(atmospheric_pressure_kpa));
+    _vanaspati_trace("stomata: transpiration_rate", "conductance_mol_m2_s vpd_kpa atmospheric_pressure_kpa e",
+      conductance_mol_m2_s, vpd_kpa, atmospheric_pressure_kpa, e);
+    return e;
+}
+
+# Carbon gained for the water lost (umol CO2/mmol H2O): 3 to 6 for C3, 6 to 12 for C4. 0 when no water is.
+#must_use
+fn vanaspati_instantaneous_wue(photosynthesis_umol: f64, transpiration_mmol: f64): f64 {
+    if (transpiration_mmol <= 0.0) { return 0.0; }
+    var wue: f64 = _vanaspati_f(_vanaspati_n(photosynthesis_umol) / _vanaspati_n(transpiration_mmol));
+    _vanaspati_trace("stomata: instantaneous_wue", "photosynthesis_umol transpiration_mmol wue", photosynthesis_umol,
+      transpiration_mmol, wue);
+    return wue;
+}
+
+# What drought leaves of the conductance, 0 to 1: ((water - wilting) / (field capacity - wilting))^p, with p 1 for an
+# anisohydric plant and 2 for an isohydric one. All three waters by volume (m3/m3). 0 at the wilting point and below it,
+# 1 at field capacity and above, and 0 when field capacity is not above the wilting point.
+#must_use
+fn vanaspati_drought_stomatal_factor(soil_water_fraction: f64, wilting_point: f64, field_capacity: f64, behavior): f64 {
+    if (behavior != VANASPATI_STOMATAL_BEHAVIOR_ANISOHYDRIC && behavior != VANASPATI_STOMATAL_BEHAVIOR_ISOHYDRIC) {
+        return F64_NAN;
+    }
+    if (field_capacity <= wilting_point || soil_water_fraction <= wilting_point) { return 0.0; }
+    if (soil_water_fraction >= field_capacity) { return 1.0; }
+    var dry = _vanaspati_n(wilting_point);
+    var relative = (_vanaspati_n(soil_water_fraction) - dry) / (_vanaspati_n(field_capacity) - dry);
+    if (behavior == VANASPATI_STOMATAL_BEHAVIOR_ISOHYDRIC) { relative = relative * relative; }
+    var factor: f64 = _vanaspati_f(relative);
+    _vanaspati_trace_of("stomata: drought_stomatal_factor", "behavior", vanaspati_stomatal_behavior_name(behavior),
+      "soil_water_fraction wilting_point field_capacity factor", soil_water_fraction, wilting_point, field_capacity,
+      factor);
+    return factor;
+}
+
+# What dry air leaves of the conductance, 0 to 1: 1 / (1 + VPD / D0), a half at a deficit of `sensitivity_d0_kpa`, D0,
+# usually 1 to 3 (both kPa). 1 in air with no deficit; otherwise 0 when D0 is 0 or below.
+#must_use
+fn vanaspati_vpd_stomatal_factor(vpd_kpa: f64, sensitivity_d0_kpa: f64): f64 {
+    if (vpd_kpa <= 0.0) { return 1.0; }
+    if (sensitivity_d0_kpa <= 0.0) { return 0.0; }
+    var d0 = _vanaspati_n(sensitivity_d0_kpa);
+    var left = d0 / (d0 + _vanaspati_n(vpd_kpa));
+    if (d0.e == _VANASPATI_E_INF && vpd_kpa < F64_INFINITY) { left = _vanaspati_i(1); }
+    var factor: f64 = _vanaspati_f(left);
+    _vanaspati_trace("stomata: vpd_stomatal_factor", "vpd_kpa sensitivity_d0_kpa factor", vpd_kpa, sensitivity_d0_kpa,
+      factor);
+    return factor;
+}
+
+# The conductance of the air at a leaf's surface (mol H2O/m2/s): 0.147 sqrt(u / d) for water vapour in forced convection
+# from one side (Campbell & Norman 1998, ch. 7), with the wind `wind_speed_m_s` (m/s) and the leaf's characteristic
+# dimension `leaf_dimension_m` (m), which is about 0.72 of its width. In the gusts of open air it is some 1.4 times
+# this. 0 when either is 0 or below.
+#must_use
+fn vanaspati_boundary_layer_conductance(wind_speed_m_s: f64, leaf_dimension_m: f64): f64 {
+    if (wind_speed_m_s <= 0.0 || leaf_dimension_m <= 0.0) { return 0.0; }
+    var root = _vanaspati_sqrt(_vanaspati_n(wind_speed_m_s) / _vanaspati_n(leaf_dimension_m));
+    var gb: f64 = _vanaspati_f(_vanaspati_times(root, 147, 1000));
+    _vanaspati_trace("stomata: boundary_layer_conductance", "wind_speed_m_s leaf_dimension_m gb", wind_speed_m_s,
+      leaf_dimension_m, gb);
+    return gb;
+}
+
+# A leaf's whole conductance (mol H2O/m2/s), its stomata's and its boundary layer's in series: 1 / (1 / gs + 1 / gb).
+# 0 when either is 0 or below.
+#must_use
+fn vanaspati_total_leaf_conductance(stomatal_conductance: f64, boundary_conductance: f64): f64 {
+    if (stomatal_conductance <= 0.0 || boundary_conductance <= 0.0) { return 0.0; }
+    var gs = _vanaspati_n(stomatal_conductance);
+    var gb = _vanaspati_n(boundary_conductance);
+    var both = gs * gb / (gs + gb);
+    if (gs.e == _VANASPATI_E_INF) { both = gb; }
+    if (gb.e == _VANASPATI_E_INF) { both = gs; }
+    var total: f64 = _vanaspati_f(both);
+    _vanaspati_trace("stomata: total_leaf_conductance", "stomatal_conductance boundary_conductance total",
+      stomatal_conductance, boundary_conductance, total);
+    return total;
+}

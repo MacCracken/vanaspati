@@ -1,0 +1,228 @@
+# photosynthesis.cyr — light, temperature, carbon dioxide and drought as photosynthesis answers them, and the light
+# inside a canopy.
+#
+# spec: photosynthesis.rs
+
+# The rate of photosynthesis (umol CO2/m2/s) in a light: Pmax (1 - e^(-a I / Pmax)), where `max_rate` is Pmax,
+# `quantum_yield` a (mol CO2/mol photons, about 0.05) and `light_intensity` I, the photosynthetically active radiation
+# (umol photons/m2/s). A simplified light curve. 0 when any of them is 0 or below.
+#must_use
+fn vanaspati_photosynthesis_rate(max_rate: f64, quantum_yield: f64, light_intensity: f64): f64 {
+    if (max_rate <= 0.0 || quantum_yield <= 0.0 || light_intensity <= 0.0) { return 0.0; }
+    var rate: f64 = _vanaspati_f(_vanaspati_light_curve(_vanaspati_n(max_rate), _vanaspati_n(quantum_yield),
+        _vanaspati_n(light_intensity)));
+    _vanaspati_trace("photosynthesis: photosynthesis_rate", "max_rate quantum_yield light_intensity rate", max_rate,
+      quantum_yield, light_intensity, rate);
+    return rate;
+}
+
+#must_use
+fn _vanaspati_light_curve(max_rate: VanaspatiNum, quantum_yield: VanaspatiNum, light: VanaspatiNum): VanaspatiNum {
+    if (_vanaspati_none(max_rate) || _vanaspati_none(quantum_yield) || _vanaspati_none(light)) {
+        return _vanaspati_zero();
+    }
+    return max_rate * _vanaspati_taken(quantum_yield * light / max_rate);
+}
+
+# The light at which photosynthesis pays for respiration (umol photons/m2/s), Rd / a: the light curve's first slope,
+# where this point lies. `respiration_rate` is Rd (umol CO2/m2/s). 0 when either is 0 or below.
+#must_use
+fn vanaspati_light_compensation_point(respiration_rate: f64, quantum_yield: f64): f64 {
+    if (quantum_yield <= 0.0 || respiration_rate <= 0.0) { return 0.0; }
+    var point: f64 = _vanaspati_f(_vanaspati_n(respiration_rate) / _vanaspati_n(quantum_yield));
+    _vanaspati_trace("photosynthesis: light_compensation_point", "respiration_rate quantum_yield point",
+      respiration_rate, quantum_yield, point);
+    return point;
+}
+
+# Carbon gained for the water lost (g CO2/g H2O). 0 when no water is.
+#must_use
+fn vanaspati_water_use_efficiency(carbon_fixed: f64, water_transpired: f64): f64 {
+    if (water_transpired <= 0.0) { return 0.0; }
+    var wue: f64 = _vanaspati_f(_vanaspati_n(carbon_fixed) / _vanaspati_n(water_transpired));
+    _vanaspati_trace("photosynthesis: water_use_efficiency", "carbon_fixed water_transpired wue", carbon_fixed,
+      water_transpired, wue);
+    return wue;
+}
+
+# e^(-(T - optimum)^2 / width), a bell about the optimum; `width` in degrees C squared.
+#must_use
+fn _vanaspati_bell(temp: VanaspatiNum, optimum: VanaspatiNum, width): VanaspatiNum {
+    var off = temp - optimum;
+    return _vanaspati_exp(_vanaspati_neg(off * off / _vanaspati_i(width)));
+}
+
+# What temperature leaves of photosynthesis in a C3 plant, 0 to 1: a bell about `optimum`, e^(-(T - optimum)^2 / 200).
+# Both in degrees C; the optimum is near 25.
+#must_use
+fn vanaspati_temperature_factor(temp_celsius: f64, optimum: f64): f64 {
+    var factor: f64 = _vanaspati_f(_vanaspati_bell(_vanaspati_n(temp_celsius), _vanaspati_n(optimum), 200));
+    _vanaspati_trace("photosynthesis: temperature_factor", "temp_celsius optimum factor", temp_celsius, optimum,
+      factor);
+    return factor;
+}
+
+# The same for a C4 plant, a narrower bell about 32 degrees C: e^(-(T - 32)^2 / 150).
+#must_use
+fn vanaspati_temperature_factor_c4(temp_celsius: f64): f64 {
+    var factor: f64 = _vanaspati_f(_vanaspati_bell(_vanaspati_n(temp_celsius), _vanaspati_i(32), 150));
+    _vanaspati_trace("photosynthesis: temperature_factor_c4", "temp_celsius factor", temp_celsius, factor);
+    return factor;
+}
+
+# The same for a CAM plant, a wider bell about 28 degrees C: e^(-(T - 28)^2 / 250).
+#must_use
+fn vanaspati_temperature_factor_cam(temp_celsius: f64): f64 {
+    var factor: f64 = _vanaspati_f(_vanaspati_bell(_vanaspati_n(temp_celsius), _vanaspati_i(28), 250));
+    _vanaspati_trace("photosynthesis: temperature_factor_cam", "temp_celsius factor", temp_celsius, factor);
+    return factor;
+}
+
+# How a plant fixes carbon.
+enum VanaspatiPhotosynthesisPathway {
+    # Most plants: trees, cool-season grasses, wheat, rice.
+    VANASPATI_PHOTOSYNTHESIS_PATHWAY_C3 = 0;
+    # Warm-season grasses: maize, sugar cane, sorghum.
+    VANASPATI_PHOTOSYNTHESIS_PATHWAY_C4 = 1;
+    # Succulents, cacti, pineapple.
+    VANASPATI_PHOTOSYNTHESIS_PATHWAY_CAM = 2;
+}
+
+# The variant's name, as Rust's `{:?}` and serde write it; "" for a value that is none.
+#must_use
+#pure
+fn vanaspati_photosynthesis_pathway_name(k): cstring {
+    match k {
+        VANASPATI_PHOTOSYNTHESIS_PATHWAY_C3 => { return "C3"; }
+        VANASPATI_PHOTOSYNTHESIS_PATHWAY_C4 => { return "C4"; }
+        VANASPATI_PHOTOSYNTHESIS_PATHWAY_CAM => { return "CAM"; }
+        _ => { return ""; }
+    }
+    return "";
+}
+
+# Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+fn vanaspati_photosynthesis_pathway_to_json(k, out: *VanaspatiBuf): i64 {
+    return _vanaspati_json_write_variant(k, &vanaspati_photosynthesis_pathway_name, 3, out);
+}
+
+# Reads the `n` bytes at `p` as a variant into the word at `out`.
+fn vanaspati_photosynthesis_pathway_from_json(out, p, n, err: *VanaspatiError): i64 {
+    return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_photosynthesis_pathway_name, 3);
+}
+
+# A pathway's typical optimum temperature (degrees C), quantum yield (mol CO2/mol photons) and light-saturated rate
+# (umol CO2/m2/s): `var optimum, quantum_yield, max_rate = vanaspati_pathway_params(k);`.
+#must_use
+fn vanaspati_pathway_params(pathway): (f64, f64, f64) {
+    match pathway {
+        VANASPATI_PHOTOSYNTHESIS_PATHWAY_C3 => { return (25.0, 0.05, 20.0); }
+        VANASPATI_PHOTOSYNTHESIS_PATHWAY_C4 => { return (32.0, 0.06, 40.0); }
+        VANASPATI_PHOTOSYNTHESIS_PATHWAY_CAM => { return (28.0, 0.04, 10.0); }
+        _ => { return (F64_NAN, F64_NAN, F64_NAN); }
+    }
+    return (F64_NAN, F64_NAN, F64_NAN);
+}
+
+# What carbon dioxide does to photosynthesis, as a multiple of the rate at 400 ppm: the Michaelis-Menten answer
+# C / (C + K), over the same at 400. `co2_ppm` is C (umol/mol); K is 300 ppm for C3, 30 for C4 and 200 for CAM. 0 when C
+# is 0 or below.
+#must_use
+fn vanaspati_co2_factor(co2_ppm: f64, pathway): f64 {
+    var factor: f64 = _vanaspati_f(_vanaspati_co2(co2_ppm, pathway));
+    _vanaspati_trace_of("photosynthesis: co2_factor", "pathway", vanaspati_photosynthesis_pathway_name(pathway),
+      "co2_ppm factor", co2_ppm, factor);
+    return factor;
+}
+
+#must_use
+fn _vanaspati_co2(co2_ppm: f64, pathway): VanaspatiNum {
+    if (co2_ppm <= 0.0) { return _vanaspati_zero(); }
+    var half = 0;
+    match pathway {
+        VANASPATI_PHOTOSYNTHESIS_PATHWAY_C3 => { half = 300; }
+        VANASPATI_PHOTOSYNTHESIS_PATHWAY_C4 => { half = 30; }
+        VANASPATI_PHOTOSYNTHESIS_PATHWAY_CAM => { half = 200; }
+        _ => { return _vanaspati_nan(); }
+    }
+    var c = _vanaspati_n(co2_ppm);
+    return c * _vanaspati_i(400 + half) / ((c + _vanaspati_i(half)) * _vanaspati_i(400));
+}
+
+# vanaspati_photosynthesis_rate with `max_rate`, the rate at 400 ppm, multiplied by vanaspati_co2_factor.
+#must_use
+fn vanaspati_photosynthesis_rate_co2(max_rate: f64, quantum_yield: f64, light_intensity: f64, co2_ppm: f64,
+  pathway): f64 {
+    var most = _vanaspati_n(max_rate) * _vanaspati_co2(co2_ppm, pathway);
+    var light = _vanaspati_n(light_intensity);
+    var rate: f64 = _vanaspati_f(_vanaspati_light_curve(most, _vanaspati_n(quantum_yield), light));
+    _vanaspati_trace_of("photosynthesis: photosynthesis_rate_co2", "pathway",
+      vanaspati_photosynthesis_pathway_name(pathway), "max_rate quantum_yield light_intensity co2_ppm rate", max_rate,
+      quantum_yield, light_intensity, co2_ppm, rate);
+    return rate;
+}
+
+# What drought leaves of photosynthesis, 0 to 1: min(1, RWC / 0.4). The full rate lasts until 40% of the plant-available
+# water is left. Sinclair & Ludlow 1986 put the turn lower for the transpiration of grain legumes, at 20 to 30%.
+# `relative_water_content` is that fraction, 0 to 1.
+#must_use
+fn vanaspati_water_stress_factor(relative_water_content: f64): f64 {
+    if (relative_water_content <= 0.0) { return 0.0; }
+    var rwc = _vanaspati_n(relative_water_content);
+    var factor: f64 = _vanaspati_f(_vanaspati_unit(rwc * _vanaspati_i(5) / _vanaspati_i(2)));
+    _vanaspati_trace("photosynthesis: water_stress_factor", "relative_water_content factor", relative_water_content,
+      factor);
+    return factor;
+}
+
+# The light (umol photons/m2/s) under a leaf area index of `lai_above` (m2/m2), by Beer and Lambert: I0 e^(-k L), with
+# `par_above` the light above the canopy and `extinction_k` its extinction coefficient, 0.3 to 0.8. 0 when there is no
+# light, or an index or a coefficient is negative.
+#must_use
+fn vanaspati_canopy_light_at_depth(par_above: f64, lai_above: f64, extinction_k: f64): f64 {
+    var par: f64 = _vanaspati_f(_vanaspati_light_below(par_above, lai_above, extinction_k));
+    _vanaspati_trace("photosynthesis: canopy_light_at_depth", "par_above lai_above extinction_k par", par_above,
+      lai_above, extinction_k, par);
+    return par;
+}
+
+#must_use
+fn _vanaspati_light_below(par_above: f64, lai_above: f64, extinction_k: f64): VanaspatiNum {
+    if (par_above <= 0.0 || lai_above < 0.0 || extinction_k < 0.0) { return _vanaspati_zero(); }
+    var depth = _vanaspati_n(extinction_k) * _vanaspati_n(lai_above);
+    return _vanaspati_n(par_above) * _vanaspati_exp(_vanaspati_neg(depth));
+}
+
+# The fraction of the light that reaches the ground through a canopy, e^(-k L): 1 when `total_lai` (m2/m2) is 0 or below
+# or the coefficient negative.
+#must_use
+fn vanaspati_understory_light_fraction(total_lai: f64, extinction_k: f64): f64 {
+    if (total_lai <= 0.0 || extinction_k < 0.0) { return 1.0; }
+    var depth = _vanaspati_n(extinction_k) * _vanaspati_n(total_lai);
+    var fraction: f64 = _vanaspati_f(_vanaspati_exp(_vanaspati_neg(depth)));
+    _vanaspati_trace("photosynthesis: understory_light_fraction", "total_lai extinction_k fraction", total_lai,
+      extinction_k, fraction);
+    return fraction;
+}
+
+# The fraction the canopy takes, 1 - e^(-k L): 0 when vanaspati_understory_light_fraction is 1.
+#must_use
+fn vanaspati_light_interception(total_lai: f64, extinction_k: f64): f64 {
+    if (total_lai <= 0.0 || extinction_k < 0.0) { return 0.0; }
+    var intercepted: f64 = _vanaspati_f(_vanaspati_taken(_vanaspati_n(extinction_k) * _vanaspati_n(total_lai)));
+    _vanaspati_trace("photosynthesis: light_interception", "total_lai extinction_k intercepted", total_lai,
+      extinction_k, intercepted);
+    return intercepted;
+}
+
+# vanaspati_photosynthesis_rate in the light vanaspati_canopy_light_at_depth gives.
+#must_use
+fn vanaspati_shaded_photosynthesis_rate(max_rate: f64, quantum_yield: f64, par_above_canopy: f64, lai_above: f64,
+  extinction_k: f64): f64 {
+    var light = _vanaspati_light_below(par_above_canopy, lai_above, extinction_k);
+    var rate: f64 = _vanaspati_f(_vanaspati_light_curve(_vanaspati_n(max_rate), _vanaspati_n(quantum_yield), light));
+    _vanaspati_trace("photosynthesis: shaded_photosynthesis_rate",
+      "max_rate quantum_yield par_above_canopy lai_above extinction_k rate", max_rate, quantum_yield, par_above_canopy,
+      lai_above, extinction_k, rate);
+    return rate;
+}

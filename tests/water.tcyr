@@ -1,0 +1,508 @@
+# water.tcyr — the scenarios of 1.0.1's water tests.
+
+include "src/vanaspati.cyr"
+include "tests/checks.cyr"
+
+fn test_loam_default_at_field_capacity(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    near(vanaspati_soil_water_relative_water_content(&s), 1.0, 0.01, "loam default at field capacity");
+    return 0;
+}
+
+fn test_sand_properties(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_sand();
+    less(s.field_capacity_mm, s.saturation_mm, "sand properties");
+    less(s.wilting_point_mm, s.field_capacity_mm, "sand properties");
+    less(0.0, s.wilting_point_mm, "sand properties");
+    return 0;
+}
+
+fn test_clay_holds_more_than_sand(): i64 {
+    var sand: VanaspatiSoilWater = vanaspati_soil_water_sand();
+    var clay: VanaspatiSoilWater = vanaspati_soil_water_clay();
+    less(sand.field_capacity_mm, clay.field_capacity_mm, "clay holds more than sand");
+    return 0;
+}
+
+fn test_custom_depth(): i64 {
+    var shallow: VanaspatiSoilWater = vanaspati_soil_water_new(VANASPATI_SOIL_TYPE_LOAM, 0.3);
+    var deep: VanaspatiSoilWater = vanaspati_soil_water_new(VANASPATI_SOIL_TYPE_LOAM, 2.0);
+    less(shallow.field_capacity_mm, deep.field_capacity_mm, "custom depth");
+    return 0;
+}
+
+fn test_available_water_at_field_capacity(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    var avail: f64 = vanaspati_soil_water_available_water_mm(&s);
+    var cap: f64 = vanaspati_soil_water_available_capacity_mm(&s);
+    near(avail, cap, 0.01, "available water at field capacity: at FC, available should equal capacity");
+    return 0;
+}
+
+fn test_available_water_at_wilting(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    s.water_content_mm = s.wilting_point_mm;
+    same(vanaspati_soil_water_available_water_mm(&s), 0.0, "available water at wilting");
+    return 0;
+}
+
+fn test_available_water_below_wilting(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    s.water_content_mm = 0.0;
+    same(vanaspati_soil_water_available_water_mm(&s), 0.0, "available water below wilting");
+    return 0;
+}
+
+fn test_rwc_at_field_capacity(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    near(vanaspati_soil_water_relative_water_content(&s), 1.0, 0.01, "rwc at field capacity");
+    return 0;
+}
+
+fn test_rwc_at_wilting(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    s.water_content_mm = s.wilting_point_mm;
+    same(vanaspati_soil_water_relative_water_content(&s), 0.0, "rwc at wilting");
+    return 0;
+}
+
+fn test_rwc_midpoint(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    var t1: f64 = vanaspati_soil_water_available_capacity_mm(&s);
+    s.water_content_mm = s.wilting_point_mm + t1 * 0.5;
+    near(vanaspati_soil_water_relative_water_content(&s), 0.5, 0.01, "rwc midpoint");
+    return 0;
+}
+
+fn test_volumetric_at_field_capacity_loam(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    var vwc: f64 = vanaspati_soil_water_volumetric_water_content(&s);
+    # Saxton & Rawls 2006, Table 3; 1.0.1 has 0.27.
+    near(vwc, 0.28, 0.000001, "volumetric at field capacity loam: loam FC = 0.28");
+    return 0;
+}
+
+fn test_volumetric_zero_depth(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    s.depth_m = 0.0;
+    same(vanaspati_soil_water_volumetric_water_content(&s), 0.0, "volumetric zero depth");
+    return 0;
+}
+
+fn test_not_saturated_at_fc(): i64 {
+    var t1: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    var t2 = vanaspati_soil_water_is_saturated(&t1);
+    assert(t2 == false, "not saturated at fc");
+    return 0;
+}
+
+fn test_saturated_when_full(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    s.water_content_mm = s.saturation_mm;
+    assert(vanaspati_soil_water_is_saturated(&s), "saturated when full");
+    return 0;
+}
+
+fn test_not_wilted_at_fc(): i64 {
+    var t1: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    var t2 = vanaspati_soil_water_is_wilted(&t1);
+    assert(t2 == false, "not wilted at fc");
+    return 0;
+}
+
+fn test_wilted_at_wp(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    s.water_content_mm = s.wilting_point_mm;
+    assert(vanaspati_soil_water_is_wilted(&s), "wilted at wp");
+    return 0;
+}
+
+fn test_add_water_no_overflow(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    s.water_content_mm = 200.0;
+    # below saturation
+    var runoff: f64 = vanaspati_soil_water_add_water(&s, 50.0);
+    same(runoff, 0.0, "add water no overflow");
+    near(s.water_content_mm, 250.0, 0.01, "add water no overflow");
+    return 0;
+}
+
+fn test_add_water_overflow(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    s.water_content_mm = s.saturation_mm - 10.0;
+    var runoff: f64 = vanaspati_soil_water_add_water(&s, 50.0);
+    near(runoff, 40.0, 0.01, "add water overflow");
+    near(s.water_content_mm, s.saturation_mm, 0.01, "add water overflow");
+    return 0;
+}
+
+fn test_add_water_negative(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    var before: f64 = s.water_content_mm;
+    var runoff: f64 = vanaspati_soil_water_add_water(&s, -10.0);
+    same(runoff, 0.0, "add water negative");
+    same(s.water_content_mm, before, "add water negative");
+    return 0;
+}
+
+fn test_remove_water_basic(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    var before: f64 = s.water_content_mm;
+    var removed: f64 = vanaspati_soil_water_remove_water(&s, 50.0);
+    near(removed, 50.0, 0.01, "remove water basic");
+    near(s.water_content_mm, before - 50.0, 0.01, "remove water basic");
+    return 0;
+}
+
+fn test_remove_water_cant_go_negative(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    s.water_content_mm = 10.0;
+    var removed: f64 = vanaspati_soil_water_remove_water(&s, 50.0);
+    near(removed, 10.0, 0.01, "remove water cant go negative");
+    same(s.water_content_mm, 0.0, "remove water cant go negative");
+    return 0;
+}
+
+fn test_drain_above_fc(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    s.water_content_mm = s.saturation_mm;
+    # saturated
+    var drained: f64 = vanaspati_soil_water_drain(&s, 1.0);
+    less(0.0, drained, "drain above fc: saturated soil should drain");
+    less(s.water_content_mm, s.saturation_mm, "drain above fc");
+    return 0;
+}
+
+fn test_drain_at_fc_nothing(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    # Already at FC
+    var drained: f64 = vanaspati_soil_water_drain(&s, 1.0);
+    same(drained, 0.0, "drain at fc nothing");
+    return 0;
+}
+
+fn test_sand_drains_faster_than_clay(): i64 {
+    var sand: VanaspatiSoilWater = vanaspati_soil_water_sand();
+    sand.water_content_mm = sand.saturation_mm;
+    var clay: VanaspatiSoilWater = vanaspati_soil_water_clay();
+    clay.water_content_mm = clay.saturation_mm;
+    var sand_drained: f64 = vanaspati_soil_water_drain(&sand, 1.0);
+    var clay_drained: f64 = vanaspati_soil_water_drain(&clay, 1.0);
+    # Sand drains a higher fraction of excess
+    var sand_frac: f64 = sand_drained / (sand.saturation_mm - sand.field_capacity_mm + sand_drained);
+    var clay_frac: f64 = clay_drained / (clay.saturation_mm - clay.field_capacity_mm + clay_drained);
+    less(clay_frac, sand_frac, "sand drains faster than clay: sand should drain faster fraction");
+    return 0;
+}
+
+fn test_deficit_at_fc_is_zero(): i64 {
+    var t1: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    same(vanaspati_soil_water_deficit_mm(&t1), 0.0, "deficit at fc is zero");
+    return 0;
+}
+
+fn test_deficit_when_dry(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    s.water_content_mm = s.wilting_point_mm;
+    less(0.0, vanaspati_soil_water_deficit_mm(&s), "deficit when dry");
+    return 0;
+}
+
+fn test_sand_most_conductive(): i64 {
+    less(vanaspati_saturated_conductivity(VANASPATI_SOIL_TYPE_CLAY),
+      vanaspati_saturated_conductivity(VANASPATI_SOIL_TYPE_SAND), "sand most conductive");
+    return 0;
+}
+
+fn test_all_conductivities_positive(): i64 {
+    var list1: i64[5];
+    list1[0] = VANASPATI_SOIL_TYPE_SAND;
+    list1[1] = VANASPATI_SOIL_TYPE_SANDY_LOAM;
+    list1[2] = VANASPATI_SOIL_TYPE_LOAM;
+    list1[3] = VANASPATI_SOIL_TYPE_CLAY_LOAM;
+    list1[4] = VANASPATI_SOIL_TYPE_CLAY;
+    var k2_2 = 0;
+    while (k2_2 < 5) {
+        var st = list1[k2_2];
+        less(0.0, vanaspati_saturated_conductivity(st), "all conductivities positive");
+        k2_2 = k2_2 + 1;
+    }
+    return 0;
+}
+
+fn test_infiltration_dry_soil_faster(): i64 {
+    var dry: f64 = vanaspati_infiltration_rate(VANASPATI_SOIL_TYPE_LOAM, 200.0, 500.0, 50.0);
+    var wet: f64 = vanaspati_infiltration_rate(VANASPATI_SOIL_TYPE_LOAM, 20.0, 500.0, 50.0);
+    less(wet, dry, "infiltration dry soil faster: dry soil should infiltrate faster");
+    return 0;
+}
+
+fn test_infiltration_capped_by_rainfall(): i64 {
+    var rate: f64 = vanaspati_infiltration_rate(VANASPATI_SOIL_TYPE_SAND, 200.0, 500.0, 5.0);
+    near(rate, 5.0, 0.01, "infiltration capped by rainfall: can't infiltrate more than rainfall");
+    return 0;
+}
+
+fn test_infiltration_zero_rain(): i64 {
+    same(vanaspati_infiltration_rate(VANASPATI_SOIL_TYPE_LOAM, 200.0, 500.0, 0.0), 0.0, "infiltration zero rain");
+    return 0;
+}
+
+fn test_evaporation_at_field_capacity(): i64 {
+    var e: f64 = vanaspati_soil_evaporation(5.0, 270.0, 270.0);
+    near(e, 5.0, 0.01, "evaporation at field capacity: at FC, evap = potential");
+    return 0;
+}
+
+fn test_evaporation_dry_soil_less(): i64 {
+    var wet: f64 = vanaspati_soil_evaporation(5.0, 270.0, 270.0);
+    var dry: f64 = vanaspati_soil_evaporation(5.0, 67.5, 270.0);
+    # 25% of FC
+    less(dry, wet, "evaporation dry soil less: dry soil evaporates less");
+    return 0;
+}
+
+fn test_evaporation_zero_water(): i64 {
+    same(vanaspati_soil_evaporation(5.0, 0.0, 270.0), 0.0, "evaporation zero water");
+    return 0;
+}
+
+fn test_evaporation_zero_potential(): i64 {
+    same(vanaspati_soil_evaporation(0.0, 270.0, 270.0), 0.0, "evaporation zero potential");
+    return 0;
+}
+
+fn test_balance_rain_only(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    s.water_content_mm = s.wilting_point_mm;
+    # start dry
+    var f: VanaspatiWaterFluxes = vanaspati_daily_water_balance(&s, 20.0, 0.0, 0.0);
+    near(f.rainfall_mm, 20.0, 0.01, "balance rain only");
+    near(f.infiltration_mm, 20.0, 0.01, "balance rain only");
+    same(f.runoff_mm, 0.0, "balance rain only");
+    same(f.transpiration_mm, 0.0, "balance rain only");
+    same(f.evaporation_mm, 0.0, "balance rain only");
+    less(s.wilting_point_mm, s.water_content_mm, "balance rain only");
+    return 0;
+}
+
+fn test_balance_heavy_rain_runoff(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    s.water_content_mm = s.saturation_mm - 5.0;
+    # nearly full
+    var f: VanaspatiWaterFluxes = vanaspati_daily_water_balance(&s, 50.0, 0.0, 0.0);
+    less(40.0, f.runoff_mm, "balance heavy rain runoff: most rain should run off");
+    less(f.infiltration_mm, 10.0, "balance heavy rain runoff");
+    return 0;
+}
+
+fn test_balance_transpiration_removes_water(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    var before: f64 = s.water_content_mm;
+    var f: VanaspatiWaterFluxes = vanaspati_daily_water_balance(&s, 0.0, 3.0, 0.0);
+    less(0.0, f.transpiration_mm, "balance transpiration removes water");
+    less(s.water_content_mm, before, "balance transpiration removes water");
+    return 0;
+}
+
+fn test_balance_transpiration_limited_by_available(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    s.water_content_mm = s.wilting_point_mm + 1.0;
+    # barely above wilting
+    var f: VanaspatiWaterFluxes = vanaspati_daily_water_balance(&s, 0.0, 100.0, 0.0);
+    at_most(f.transpiration_mm, 1.0, "balance transpiration limited by available: can't transpire more than available");
+    return 0;
+}
+
+fn test_balance_evaporation_removes_water(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    var before: f64 = s.water_content_mm;
+    var f: VanaspatiWaterFluxes = vanaspati_daily_water_balance(&s, 0.0, 0.0, 5.0);
+    less(0.0, f.evaporation_mm, "balance evaporation removes water");
+    less(s.water_content_mm, before, "balance evaporation removes water");
+    return 0;
+}
+
+fn test_balance_drainage_from_saturation(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    s.water_content_mm = s.saturation_mm;
+    var f: VanaspatiWaterFluxes = vanaspati_daily_water_balance(&s, 0.0, 0.0, 0.0);
+    less(0.0, f.drainage_mm, "balance drainage from saturation: saturated soil should drain");
+    return 0;
+}
+
+fn test_balance_no_drainage_at_fc(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    # At field capacity, no inputs
+    var f: VanaspatiWaterFluxes = vanaspati_daily_water_balance(&s, 0.0, 0.0, 0.0);
+    same(f.drainage_mm, 0.0, "balance no drainage at fc");
+    return 0;
+}
+
+fn test_balance_net_change_sign(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    # Rain only → net positive
+    var f: VanaspatiWaterFluxes = vanaspati_daily_water_balance(&s, 20.0, 0.0, 0.0);
+    less(0.0, vanaspati_water_fluxes_net_change_mm(&f), "balance net change sign");
+    # Transpiration only → net negative
+    var s2: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    var f2: VanaspatiWaterFluxes = vanaspati_daily_water_balance(&s2, 0.0, 5.0, 3.0);
+    less(vanaspati_water_fluxes_net_change_mm(&f2), 0.0, "balance net change sign");
+    return 0;
+}
+
+fn test_balance_negative_rain_ignored(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    var before: f64 = s.water_content_mm;
+    var f: VanaspatiWaterFluxes = vanaspati_daily_water_balance(&s, -10.0, 0.0, 0.0);
+    same(f.rainfall_mm, 0.0, "balance negative rain ignored");
+    # Only drainage might change it
+    at_most(s.water_content_mm, before, "balance negative rain ignored");
+    return 0;
+}
+
+fn test_balance_multi_day_dry_down(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    # Simulate 30 dry days with transpiration
+    var n1_2 = 0;
+    while (n1_2 < 30) {
+        var _x2: VanaspatiWaterFluxes = vanaspati_daily_water_balance(&s, 0.0, 5.0, 2.0);
+        n1_2 = n1_2 + 1;
+    }
+    less(vanaspati_soil_water_relative_water_content(&s), 0.3,
+      "balance multi day dry down: 30 dry days should significantly deplete soil");
+    return 0;
+}
+
+fn test_balance_drought_stops_at_wilting_point(): i64 {
+    # A long drought cannot take the column below wilting point; in
+    # 1.0.0 evaporation kept going at ~2/3 of potential and emptied it.
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    var n1_2 = 0;
+    while (n1_2 < 365) {
+        var _x2: VanaspatiWaterFluxes = vanaspati_daily_water_balance(&s, 0.0, 4.0, 3.0);
+        n1_2 = n1_2 + 1;
+    }
+    near(s.water_content_mm, s.wilting_point_mm, 0.001, "balance drought stops at wilting point");
+    var f: VanaspatiWaterFluxes = vanaspati_daily_water_balance(&s, 0.0, 4.0, 3.0);
+    same(f.evaporation_mm, 0.0, "balance drought stops at wilting point");
+    same(f.transpiration_mm, 0.0, "balance drought stops at wilting point");
+    # A small rain is immediately plant-available again
+    var _x3_2: VanaspatiWaterFluxes = vanaspati_daily_water_balance(&s, 10.0, 0.0, 0.0);
+    less(0.05, vanaspati_soil_water_relative_water_content(&s), "balance drought stops at wilting point");
+    return 0;
+}
+
+fn test_infiltration_negative_deficit_not_negative(): i64 {
+    var rate: f64 = vanaspati_infiltration_rate(VANASPATI_SOIL_TYPE_LOAM, -500.0, 100.0, 20.0);
+    at_most(0.0, rate, "infiltration negative deficit not negative");
+    return 0;
+}
+
+fn test_balance_conservation(): i64 {
+    # Water in = water out + change in storage
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    var before: f64 = s.water_content_mm;
+    var f: VanaspatiWaterFluxes = vanaspati_daily_water_balance(&s, 15.0, 3.0, 2.0);
+    var after: f64 = s.water_content_mm;
+    var storage_change: f64 = after - before;
+    var balance: f64 = ((f.infiltration_mm - f.drainage_mm) - f.transpiration_mm) - f.evaporation_mm;
+    near(storage_change, balance, 0.1, "balance conservation: water balance should be conserved");
+    return 0;
+}
+
+fn test_balance_saturated_drain_and_transpire(): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    s.water_content_mm = s.saturation_mm;
+    var before: f64 = s.water_content_mm;
+    var f: VanaspatiWaterFluxes = vanaspati_daily_water_balance(&s, 0.0, 5.0, 2.0);
+    less(0.0, f.drainage_mm, "balance saturated drain and transpire: should drain excess");
+    less(0.0, f.transpiration_mm, "balance saturated drain and transpire: should also transpire");
+    less(s.water_content_mm, before, "balance saturated drain and transpire");
+    # Conservation still holds
+    var change: f64 = s.water_content_mm - before;
+    var flux: f64 = (0.0 - f.drainage_mm - f.transpiration_mm) - f.evaporation_mm;
+    near(change, flux, 0.1, "balance saturated drain and transpire");
+    return 0;
+}
+
+# Saxton & Rawls 2006, Table 3, for a metre of soil: saturation, field capacity and wilting point (mm).
+fn test_volumetric_fractions(): i64 {
+    var full: f64[5];
+    var field: f64[5];
+    var wilting: f64[5];
+    full[0] = 460.0; field[0] = 100.0; wilting[0] = 50.0;
+    full[1] = 450.0; field[1] = 180.0; wilting[1] = 80.0;
+    full[2] = 460.0; field[2] = 280.0; wilting[2] = 140.0;
+    full[3] = 480.0; field[3] = 360.0; wilting[3] = 220.0;
+    full[4] = 500.0; field[4] = 420.0; wilting[4] = 300.0;
+    var soil = VANASPATI_SOIL_TYPE_SAND;
+    while (soil <= VANASPATI_SOIL_TYPE_CLAY) {
+        var s: VanaspatiSoilWater = vanaspati_soil_water_new(soil, 1.0);
+        same(s.saturation_mm, full[soil], "volumetric fractions: saturation");
+        same(s.field_capacity_mm, field[soil], "volumetric fractions: field capacity");
+        same(s.wilting_point_mm, wilting[soil], "volumetric fractions: wilting point");
+        soil = soil + 1;
+    }
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    test_group("water");
+    test_loam_default_at_field_capacity();
+    test_sand_properties();
+    test_clay_holds_more_than_sand();
+    test_custom_depth();
+    test_available_water_at_field_capacity();
+    test_available_water_at_wilting();
+    test_available_water_below_wilting();
+    test_rwc_at_field_capacity();
+    test_rwc_at_wilting();
+    test_rwc_midpoint();
+    test_volumetric_at_field_capacity_loam();
+    test_volumetric_zero_depth();
+    test_not_saturated_at_fc();
+    test_saturated_when_full();
+    test_not_wilted_at_fc();
+    test_wilted_at_wp();
+    test_add_water_no_overflow();
+    test_add_water_overflow();
+    test_add_water_negative();
+    test_remove_water_basic();
+    test_remove_water_cant_go_negative();
+    test_drain_above_fc();
+    test_drain_at_fc_nothing();
+    test_sand_drains_faster_than_clay();
+    test_deficit_at_fc_is_zero();
+    test_deficit_when_dry();
+    test_sand_most_conductive();
+    test_all_conductivities_positive();
+    test_infiltration_dry_soil_faster();
+    test_infiltration_capped_by_rainfall();
+    test_infiltration_zero_rain();
+    test_evaporation_at_field_capacity();
+    test_evaporation_dry_soil_less();
+    test_evaporation_zero_water();
+    test_evaporation_zero_potential();
+    test_balance_rain_only();
+    test_balance_heavy_rain_runoff();
+    test_balance_transpiration_removes_water();
+    test_balance_transpiration_limited_by_available();
+    test_balance_evaporation_removes_water();
+    test_balance_drainage_from_saturation();
+    test_balance_no_drainage_at_fc();
+    test_balance_net_change_sign();
+    test_balance_negative_rain_ignored();
+    test_balance_multi_day_dry_down();
+    test_balance_drought_stops_at_wilting_point();
+    test_infiltration_negative_deficit_not_negative();
+    test_balance_conservation();
+    test_balance_saturated_drain_and_transpire();
+    test_volumetric_fractions();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -1,0 +1,461 @@
+# soorat.cyr — plants as soorat draws them: a stem, a root system, a map of an ecosystem and a season's colour.
+#
+# spec: integration/soorat.rs
+#
+# Three of these records own memory. `_init` and `_clone` make a new one and free nothing. Every other function takes
+# one so made, and replaces what it held or, when it fails, leaves it as it was. `_drop` frees what it holds. A text or
+# a list inside one is a VanaspatiBuf, whose `ptr` and `len` a program may read.
+
+# Whether the two buffers hold the same bytes.
+#must_use
+fn _vanaspati_same_text(a: *VanaspatiBuf, b: *VanaspatiBuf): bool {
+    if (a.len != b.len) { return false; }
+    if (a.len == 0) { return true; }
+    return memeq(a.ptr, b.ptr, a.len) == 1;
+}
+
+# ── a stem ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# A plant to draw: its height and the greatest it reaches (m), the name of its growth stage, its stem's diameter (m),
+# its whole leaf area (m2, not an index), and how grown it is, height over greatest height, 0 to 1.
+struct VanaspatiGrowthVisualization {
+    height: f64; max_height: f64; stage: VanaspatiBuf; diameter: f64; leaf_area: f64; maturity: f64;
+}
+
+# The text inside `m`.
+#must_use
+fn _vanaspati_growth_visualization_text(m: *VanaspatiGrowthVisualization): *VanaspatiBuf {
+    var at = m;
+    return at + offsetof(VanaspatiGrowthVisualization, stage);
+}
+
+# Makes `m` a new one, all 0 and without a name, whose memory comes from the Allocator `owner` (0: the freelist).
+fn vanaspati_growth_visualization_init(m: *VanaspatiGrowthVisualization, owner): i64 {
+    memset(m, 0, sizeof(VanaspatiGrowthVisualization));
+    return vanaspati_buf_init(_vanaspati_growth_visualization_text(m), owner);
+}
+
+# Frees what `m` holds and leaves it as vanaspati_growth_visualization_init makes one, with the same owner.
+fn vanaspati_growth_visualization_drop(m: *VanaspatiGrowthVisualization): i64 {
+    var b: *VanaspatiBuf = _vanaspati_growth_visualization_text(m);
+    vanaspati_buf_drop(b);
+    return vanaspati_growth_visualization_init(m, b.owner);
+}
+
+# Makes `dst`, a new one, a copy of `src` with memory of its own from the same owner. VANASPATI_ERR_OUT_OF_MEMORY leaves
+# it as vanaspati_growth_visualization_init makes one.
+fn vanaspati_growth_visualization_clone(dst: *VanaspatiGrowthVisualization, src: *VanaspatiGrowthVisualization): i64 {
+    var b: *VanaspatiBuf = _vanaspati_growth_visualization_text(src);
+    vanaspati_growth_visualization_init(dst, b.owner);
+    var e = _vanaspati_buf_clone(_vanaspati_growth_visualization_text(dst), b, 1);
+    if (e != VANASPATI_ERR_NONE) { return e; }
+    dst.height = src.height;
+    dst.max_height = src.max_height;
+    dst.diameter = src.diameter;
+    dst.leaf_area = src.leaf_area;
+    dst.maturity = src.maturity;
+    return VANASPATI_ERR_NONE;
+}
+
+# Moves `m` into `out` in place of what that held when `e` is VANASPATI_ERR_NONE, and else drops `m`. Returns `e`.
+fn _vanaspati_growth_visualization_replace(out: *VanaspatiGrowthVisualization,
+  m: *VanaspatiGrowthVisualization, e): i64 {
+    if (e != VANASPATI_ERR_NONE) {
+        vanaspati_growth_visualization_drop(m);
+        return e;
+    }
+    vanaspati_growth_visualization_drop(out);
+    memcpy(out, m, sizeof(VanaspatiGrowthVisualization));
+    return e;
+}
+
+# Whether every field of `a` equals b's; a NaN equals nothing.
+#must_use
+fn vanaspati_growth_visualization_eq(a: *VanaspatiGrowthVisualization, b: *VanaspatiGrowthVisualization): bool {
+    if (a.height != b.height) { return false; }
+    if (a.max_height != b.max_height) { return false; }
+    if (a.diameter != b.diameter) { return false; }
+    if (a.leaf_area != b.leaf_area) { return false; }
+    if (a.maturity != b.maturity) { return false; }
+    return _vanaspati_same_text(_vanaspati_growth_visualization_text(a), _vanaspati_growth_visualization_text(b));
+}
+
+# Appends `m` as JSON.
+fn vanaspati_growth_visualization_to_json(m: *VanaspatiGrowthVisualization, out: *VanaspatiBuf): i64 {
+    var before = out.len;
+    var text: *VanaspatiBuf = _vanaspati_growth_visualization_text(m);
+    var e = _vanaspati_buf_cstr(out, "{");
+    e = e | _vanaspati_json_put_key(out, "height") | _vanaspati_json_put_f64(out, m.height);
+    e = e | _vanaspati_json_put_key(out, "max_height") | _vanaspati_json_put_f64(out, m.max_height);
+    e = e | _vanaspati_json_put_key(out, "stage") | _vanaspati_json_put_text(out, text.ptr, text.len);
+    e = e | _vanaspati_json_put_key(out, "diameter") | _vanaspati_json_put_f64(out, m.diameter);
+    e = e | _vanaspati_json_put_key(out, "leaf_area") | _vanaspati_json_put_f64(out, m.leaf_area);
+    e = e | _vanaspati_json_put_key(out, "maturity") | _vanaspati_json_put_f64(out, m.maturity);
+    e = e | _vanaspati_buf_cstr(out, "}");
+    if (e != VANASPATI_ERR_NONE) { out.len = before; }
+    return e;
+}
+
+# Reads the `n` bytes at `p` as such a JSON document into `out`, which a failure leaves as it was.
+fn vanaspati_growth_visualization_from_json(out: *VanaspatiGrowthVisualization, p, n, err: *VanaspatiError): i64 {
+    var old: *VanaspatiBuf = _vanaspati_growth_visualization_text(out);
+    var m: VanaspatiGrowthVisualization;
+    vanaspati_growth_visualization_init(&m, old.owner);
+    var r: VanaspatiJson;
+    var v = _vanaspati_json_struct(&r, _vanaspati_json_open(&r, p, n, err), 6);
+    m.height = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 0, "height"));
+    m.max_height = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 1, "max_height"));
+    _vanaspati_json_text_into(&r, _vanaspati_json_field(&r, v, 2, "stage"), _vanaspati_growth_visualization_text(&m));
+    m.diameter = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 3, "diameter"));
+    m.leaf_area = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 4, "leaf_area"));
+    m.maturity = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 5, "maturity"));
+    return _vanaspati_growth_visualization_replace(out, &m, _vanaspati_json_close(&r));
+}
+
+# Makes `out` the plant of `model` on day `day`, with the diameter and the leaf area of a broadleaf tree of its height:
+# vanaspati_height_to_diameter's coefficient is 0.0048 and vanaspati_height_to_leaf_area's 0.04. Returns
+# VANASPATI_ERR_NONE, or VANASPATI_ERR_OUT_OF_MEMORY with `out` as it was.
+fn vanaspati_growth_visualization_from_model(out: *VanaspatiGrowthVisualization, model: *VanaspatiGrowthModel,
+  day: f64): i64 {
+    var old: *VanaspatiBuf = _vanaspati_growth_visualization_text(out);
+    var m: VanaspatiGrowthVisualization;
+    vanaspati_growth_visualization_init(&m, old.owner);
+    var h = _vanaspati_height_at_day(model, day);
+    m.height = _vanaspati_f(h);
+    m.max_height = model.max_height;
+    m.diameter = _vanaspati_f(_vanaspati_diameter(h, _vanaspati_q(48, 10000)));
+    m.leaf_area = _vanaspati_f(_vanaspati_leaf_area(h, _vanaspati_q(4, 100)));
+    if (model.max_height > 0.0) { m.maturity = _vanaspati_f(_vanaspati_unit(h / _vanaspati_n(model.max_height))); }
+    var stage = vanaspati_growth_stage(m.height, m.max_height);
+    var e = _vanaspati_buf_cstr(_vanaspati_growth_visualization_text(&m), vanaspati_growth_stage_name(stage));
+    return _vanaspati_growth_visualization_replace(out, &m, e);
+}
+
+# ── a root system ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+# A root system to draw: the name of its form, its depth and spread (m), the water it can take (litres/day) and how well
+# it holds the soil, 0 to 1.
+struct VanaspatiRootVisualization {
+    root_type: VanaspatiBuf; max_depth: f64; spread_radius: f64; water_uptake_rate: f64; stabilization: f64;
+}
+
+# The text inside `m`.
+#must_use
+fn _vanaspati_root_visualization_text(m: *VanaspatiRootVisualization): *VanaspatiBuf {
+    var at = m;
+    return at + offsetof(VanaspatiRootVisualization, root_type);
+}
+
+# Makes `m` a new one, all 0 and without a name, whose memory comes from the Allocator `owner` (0: the freelist).
+fn vanaspati_root_visualization_init(m: *VanaspatiRootVisualization, owner): i64 {
+    memset(m, 0, sizeof(VanaspatiRootVisualization));
+    return vanaspati_buf_init(_vanaspati_root_visualization_text(m), owner);
+}
+
+# Frees what `m` holds and leaves it as vanaspati_root_visualization_init makes one, with the same owner.
+fn vanaspati_root_visualization_drop(m: *VanaspatiRootVisualization): i64 {
+    var b: *VanaspatiBuf = _vanaspati_root_visualization_text(m);
+    vanaspati_buf_drop(b);
+    return vanaspati_root_visualization_init(m, b.owner);
+}
+
+# Makes `dst`, a new one, a copy of `src` with memory of its own from the same owner. VANASPATI_ERR_OUT_OF_MEMORY leaves
+# it as vanaspati_root_visualization_init makes one.
+fn vanaspati_root_visualization_clone(dst: *VanaspatiRootVisualization, src: *VanaspatiRootVisualization): i64 {
+    var b: *VanaspatiBuf = _vanaspati_root_visualization_text(src);
+    vanaspati_root_visualization_init(dst, b.owner);
+    var e = _vanaspati_buf_clone(_vanaspati_root_visualization_text(dst), b, 1);
+    if (e != VANASPATI_ERR_NONE) { return e; }
+    dst.max_depth = src.max_depth;
+    dst.spread_radius = src.spread_radius;
+    dst.water_uptake_rate = src.water_uptake_rate;
+    dst.stabilization = src.stabilization;
+    return VANASPATI_ERR_NONE;
+}
+
+# Moves `m` into `out` in place of what that held when `e` is VANASPATI_ERR_NONE, and else drops `m`. Returns `e`.
+fn _vanaspati_root_visualization_replace(out: *VanaspatiRootVisualization, m: *VanaspatiRootVisualization, e): i64 {
+    if (e != VANASPATI_ERR_NONE) {
+        vanaspati_root_visualization_drop(m);
+        return e;
+    }
+    vanaspati_root_visualization_drop(out);
+    memcpy(out, m, sizeof(VanaspatiRootVisualization));
+    return e;
+}
+
+# Whether every field of `a` equals b's; a NaN equals nothing.
+#must_use
+fn vanaspati_root_visualization_eq(a: *VanaspatiRootVisualization, b: *VanaspatiRootVisualization): bool {
+    if (a.max_depth != b.max_depth) { return false; }
+    if (a.spread_radius != b.spread_radius) { return false; }
+    if (a.water_uptake_rate != b.water_uptake_rate) { return false; }
+    if (a.stabilization != b.stabilization) { return false; }
+    return _vanaspati_same_text(_vanaspati_root_visualization_text(a), _vanaspati_root_visualization_text(b));
+}
+
+# Appends `m` as JSON.
+fn vanaspati_root_visualization_to_json(m: *VanaspatiRootVisualization, out: *VanaspatiBuf): i64 {
+    var before = out.len;
+    var text: *VanaspatiBuf = _vanaspati_root_visualization_text(m);
+    var e = _vanaspati_buf_cstr(out, "{");
+    e = e | _vanaspati_json_put_key(out, "root_type") | _vanaspati_json_put_text(out, text.ptr, text.len);
+    e = e | _vanaspati_json_put_key(out, "max_depth") | _vanaspati_json_put_f64(out, m.max_depth);
+    e = e | _vanaspati_json_put_key(out, "spread_radius") | _vanaspati_json_put_f64(out, m.spread_radius);
+    e = e | _vanaspati_json_put_key(out, "water_uptake_rate") | _vanaspati_json_put_f64(out, m.water_uptake_rate);
+    e = e | _vanaspati_json_put_key(out, "stabilization") | _vanaspati_json_put_f64(out, m.stabilization);
+    e = e | _vanaspati_buf_cstr(out, "}");
+    if (e != VANASPATI_ERR_NONE) { out.len = before; }
+    return e;
+}
+
+# Reads the `n` bytes at `p` as such a JSON document into `out`, which a failure leaves as it was.
+fn vanaspati_root_visualization_from_json(out: *VanaspatiRootVisualization, p, n, err: *VanaspatiError): i64 {
+    var old: *VanaspatiBuf = _vanaspati_root_visualization_text(out);
+    var m: VanaspatiRootVisualization;
+    vanaspati_root_visualization_init(&m, old.owner);
+    var r: VanaspatiJson;
+    var v = _vanaspati_json_struct(&r, _vanaspati_json_open(&r, p, n, err), 5);
+    _vanaspati_json_text_into(&r, _vanaspati_json_field(&r, v, 0, "root_type"), _vanaspati_root_visualization_text(&m));
+    m.max_depth = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 1, "max_depth"));
+    m.spread_radius = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 2, "spread_radius"));
+    m.water_uptake_rate = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 3, "water_uptake_rate"));
+    m.stabilization = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 4, "stabilization"));
+    return _vanaspati_root_visualization_replace(out, &m, _vanaspati_json_close(&r));
+}
+
+# Makes `out` the roots `root`. Returns VANASPATI_ERR_NONE, or VANASPATI_ERR_OUT_OF_MEMORY with `out` as it was.
+fn vanaspati_root_visualization_from_root_system(out: *VanaspatiRootVisualization, root: *VanaspatiRootSystem): i64 {
+    var old: *VanaspatiBuf = _vanaspati_root_visualization_text(out);
+    var m: VanaspatiRootVisualization;
+    vanaspati_root_visualization_init(&m, old.owner);
+    m.max_depth = root.max_depth_m;
+    m.spread_radius = root.spread_radius_m;
+    m.water_uptake_rate = root.water_uptake_rate;
+    m.stabilization = vanaspati_root_system_stabilization_factor(root);
+    var e = _vanaspati_buf_cstr(_vanaspati_root_visualization_text(&m), vanaspati_root_type_name(root.root_type));
+    return _vanaspati_root_visualization_replace(out, &m, e);
+}
+
+# ── a map ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# A species over a grid of `nx` by `ny` cells: `density` is the population of each, f64s, cell (x, y) at y nx + x;
+# `cell_size` is a cell's side (m), `species` its name, and `max_density` the greatest density, to scale by.
+struct VanaspatiEcosystemMap {
+    density: VanaspatiBuf; nx; ny; cell_size: f64; species: VanaspatiBuf; max_density: f64;
+}
+
+#must_use
+fn _vanaspati_map_density(m: *VanaspatiEcosystemMap): *VanaspatiBuf {
+    var at = m;
+    return at + offsetof(VanaspatiEcosystemMap, density);
+}
+
+#must_use
+fn _vanaspati_map_species(m: *VanaspatiEcosystemMap): *VanaspatiBuf {
+    var at = m;
+    return at + offsetof(VanaspatiEcosystemMap, species);
+}
+
+# Makes `m` a new map of no cells and no name, whose memory comes from the Allocator `owner` (0: the freelist).
+fn vanaspati_ecosystem_map_init(m: *VanaspatiEcosystemMap, owner): i64 {
+    memset(m, 0, sizeof(VanaspatiEcosystemMap));
+    vanaspati_buf_init(_vanaspati_map_density(m), owner);
+    return vanaspati_buf_init(_vanaspati_map_species(m), owner);
+}
+
+# Frees what `m` holds and leaves it as vanaspati_ecosystem_map_init makes one, with the same owner.
+fn vanaspati_ecosystem_map_drop(m: *VanaspatiEcosystemMap): i64 {
+    var b: *VanaspatiBuf = _vanaspati_map_density(m);
+    var owner = b.owner;
+    vanaspati_buf_drop(b);
+    vanaspati_buf_drop(_vanaspati_map_species(m));
+    return vanaspati_ecosystem_map_init(m, owner);
+}
+
+# Makes `dst`, a new map, a copy of `src` with memory of its own from the same owner. VANASPATI_ERR_OUT_OF_MEMORY leaves
+# it as vanaspati_ecosystem_map_init makes one.
+fn vanaspati_ecosystem_map_clone(dst: *VanaspatiEcosystemMap, src: *VanaspatiEcosystemMap): i64 {
+    var cells: *VanaspatiBuf = _vanaspati_map_density(src);
+    vanaspati_ecosystem_map_init(dst, cells.owner);
+    var e = _vanaspati_buf_clone(_vanaspati_map_density(dst), cells, 8);
+    if (e == VANASPATI_ERR_NONE) {
+        e = _vanaspati_buf_clone(_vanaspati_map_species(dst), _vanaspati_map_species(src), 1);
+    }
+    if (e != VANASPATI_ERR_NONE) {
+        vanaspati_ecosystem_map_drop(dst);
+        return e;
+    }
+    dst.nx = src.nx;
+    dst.ny = src.ny;
+    dst.cell_size = src.cell_size;
+    dst.max_density = src.max_density;
+    return e;
+}
+
+# Moves `m` into `out` in place of what that held when `e` is VANASPATI_ERR_NONE, and else drops `m`. Returns `e`.
+fn _vanaspati_ecosystem_map_replace(out: *VanaspatiEcosystemMap, m: *VanaspatiEcosystemMap, e): i64 {
+    if (e != VANASPATI_ERR_NONE) {
+        vanaspati_ecosystem_map_drop(m);
+        return e;
+    }
+    vanaspati_ecosystem_map_drop(out);
+    memcpy(out, m, sizeof(VanaspatiEcosystemMap));
+    return e;
+}
+
+# Makes `out` a map of `nx` by `ny` cells of `cell_size` (m), each of density `density_value`, of the species named by
+# the `species_len` bytes of UTF-8 at `species`. When nx ny is past the greatest i64 the map has no cells, 0 by 0, and a
+# warning is logged. Returns VANASPATI_ERR_NONE, or with `out` as it was VANASPATI_ERR_OUT_OF_MEMORY, or
+# VANASPATI_ERR_INVALID_PARAMETER for a negative count.
+fn vanaspati_ecosystem_map_uniform(out: *VanaspatiEcosystemMap, nx, ny, cell_size: f64, species, species_len,
+  density_value: f64): i64 {
+    if (nx < 0 || ny < 0 || species_len < 0) { return VANASPATI_ERR_INVALID_PARAMETER; }
+    var old: *VanaspatiBuf = _vanaspati_map_density(out);
+    var m: VanaspatiEcosystemMap;
+    vanaspati_ecosystem_map_init(&m, old.owner);
+    m.nx = nx;
+    m.ny = ny;
+    if (nx > 0 && ny > 0x7FFFFFFFFFFFFFFF / nx) {
+        _vanaspati_warn("soorat: ecosystem_map_uniform: nx ny is past an i64", "nx", f64_from(nx));
+        m.nx = 0;
+        m.ny = 0;
+    }
+    var cells = m.nx * m.ny;
+    var b: *VanaspatiBuf = _vanaspati_map_density(&m);
+    var e = _vanaspati_buf_append(_vanaspati_map_species(&m), species, species_len, 1);
+    if (e == VANASPATI_ERR_NONE) { e = _vanaspati_buf_reserve(b, cells, 8); }
+    var k = 0;
+    while (k < cells && e == VANASPATI_ERR_NONE) {
+        store64(b.ptr + 8 * k, load64(&density_value));
+        k = k + 1;
+    }
+    if (e == VANASPATI_ERR_NONE) { b.len = cells; }
+    m.cell_size = cell_size;
+    m.max_density = density_value;
+    return _vanaspati_ecosystem_map_replace(out, &m, e);
+}
+
+# Whether every field of `a` equals b's; a NaN equals nothing.
+#must_use
+fn vanaspati_ecosystem_map_eq(a: *VanaspatiEcosystemMap, b: *VanaspatiEcosystemMap): bool {
+    if (a.nx != b.nx || a.ny != b.ny || a.cell_size != b.cell_size || a.max_density != b.max_density) { return false; }
+    var x: *VanaspatiBuf = _vanaspati_map_density(a);
+    var y: *VanaspatiBuf = _vanaspati_map_density(b);
+    if (x.len != y.len) { return false; }
+    var k = 0;
+    while (k < x.len) {
+        var p: f64 = _vanaspati_at(x.ptr, k);
+        var q: f64 = _vanaspati_at(y.ptr, k);
+        if (p != q) { return false; }
+        k = k + 1;
+    }
+    return _vanaspati_same_text(_vanaspati_map_species(a), _vanaspati_map_species(b));
+}
+
+# Appends `m` as JSON.
+fn vanaspati_ecosystem_map_to_json(m: *VanaspatiEcosystemMap, out: *VanaspatiBuf): i64 {
+    var before = out.len;
+    var cells: *VanaspatiBuf = _vanaspati_map_density(m);
+    var text: *VanaspatiBuf = _vanaspati_map_species(m);
+    var e = _vanaspati_buf_cstr(out, "{");
+    e = e | _vanaspati_json_put_key(out, "density") | _vanaspati_json_put_f64_array(out, cells.ptr, cells.len);
+    e = e | _vanaspati_json_put_key(out, "dimensions") | _vanaspati_buf_cstr(out, "[");
+    e = e | _vanaspati_json_put_int(out, m.nx) | _vanaspati_buf_cstr(out, ",");
+    e = e | _vanaspati_json_put_int(out, m.ny) | _vanaspati_buf_cstr(out, "]");
+    e = e | _vanaspati_json_put_key(out, "cell_size") | _vanaspati_json_put_f64(out, m.cell_size);
+    e = e | _vanaspati_json_put_key(out, "species") | _vanaspati_json_put_text(out, text.ptr, text.len);
+    e = e | _vanaspati_json_put_key(out, "max_density") | _vanaspati_json_put_f64(out, m.max_density);
+    e = e | _vanaspati_buf_cstr(out, "}");
+    if (e != VANASPATI_ERR_NONE) { out.len = before; }
+    return e;
+}
+
+# Reads the `n` bytes at `p` as such a JSON document into `out`, which a failure leaves as it was. As in 1.0.1, the
+# densities need not be as many as the dimensions say.
+fn vanaspati_ecosystem_map_from_json(out: *VanaspatiEcosystemMap, p, n, err: *VanaspatiError): i64 {
+    var old: *VanaspatiBuf = _vanaspati_map_density(out);
+    var m: VanaspatiEcosystemMap;
+    vanaspati_ecosystem_map_init(&m, old.owner);
+    var r: VanaspatiJson;
+    var v = _vanaspati_json_struct(&r, _vanaspati_json_open(&r, p, n, err), 5);
+    _vanaspati_json_f64_array(&r, _vanaspati_json_field(&r, v, 0, "density"), _vanaspati_map_density(&m));
+    var pair = _vanaspati_json_array(&r, _vanaspati_json_field(&r, v, 1, "dimensions"), 2);
+    if (r.code == VANASPATI_ERR_NONE) {
+        m.nx = _vanaspati_json_int(&r, bayan_json_v_arr_get(pair, 0), 0, 0x7FFFFFFFFFFFFFFF);
+        m.ny = _vanaspati_json_int(&r, bayan_json_v_arr_get(pair, 1), 0, 0x7FFFFFFFFFFFFFFF);
+    }
+    m.cell_size = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 2, "cell_size"));
+    _vanaspati_json_text_into(&r, _vanaspati_json_field(&r, v, 3, "species"), _vanaspati_map_species(&m));
+    m.max_density = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 4, "max_density"));
+    return _vanaspati_ecosystem_map_replace(out, &m, _vanaspati_json_close(&r));
+}
+
+# ── a season's colour ───────────────────────────────────────────────────────────────────────────────────────────────
+
+# A day's foliage: the VANASPATI_SEASON_*, the red, green and blue of its leaves, 0 to 1 each, what the day leaves of
+# growth, 0 to 1, and its hours of daylight. It owns no memory.
+struct VanaspatiSeasonalColor {
+    season; red: f64; green: f64; blue: f64; growth_modifier: f64; daylight_hours: f64;
+}
+
+# The foliage of day `day_of_year` at a latitude (degrees, negative in the south): light green in spring, deep green in
+# summer, orange-brown in autumn and grey-brown in winter, colours made for drawing. The other two are
+# vanaspati_growth_modifier_at and vanaspati_daylight_hours_at.
+#must_use
+fn vanaspati_seasonal_color_at_day(day_of_year, latitude_deg: f64): VanaspatiSeasonalColor {
+    var c: VanaspatiSeasonalColor;
+    c.season = vanaspati_season_from_day_latitude(day_of_year, latitude_deg);
+    match c.season {
+        VANASPATI_SEASON_SPRING => { c.red = 0.4; c.green = 0.8; c.blue = 0.3; }
+        VANASPATI_SEASON_SUMMER => { c.red = 0.2; c.green = 0.6; c.blue = 0.15; }
+        VANASPATI_SEASON_AUTUMN => { c.red = 0.8; c.green = 0.5; c.blue = 0.15; }
+        _ => { c.red = 0.5; c.green = 0.45; c.blue = 0.35; }
+    }
+    c.growth_modifier = vanaspati_growth_modifier_at(day_of_year, latitude_deg);
+    c.daylight_hours = vanaspati_daylight_hours_at(day_of_year, latitude_deg);
+    return c;
+}
+
+# Whether every field of `a` equals b's; a NaN equals nothing.
+#must_use
+fn vanaspati_seasonal_color_eq(a: *VanaspatiSeasonalColor, b: *VanaspatiSeasonalColor): bool {
+    if (a.season != b.season || a.red != b.red || a.green != b.green || a.blue != b.blue) { return false; }
+    return a.growth_modifier == b.growth_modifier && a.daylight_hours == b.daylight_hours;
+}
+
+# Appends `m` as JSON.
+fn vanaspati_seasonal_color_to_json(m: *VanaspatiSeasonalColor, out: *VanaspatiBuf): i64 {
+    var before = out.len;
+    var rgb: f64[3];
+    rgb[0] = m.red;
+    rgb[1] = m.green;
+    rgb[2] = m.blue;
+    var e = _vanaspati_buf_cstr(out, "{");
+    e = e | _vanaspati_json_put_key(out, "season") | vanaspati_season_to_json(m.season, out);
+    e = e | _vanaspati_json_put_key(out, "foliage_rgb") | _vanaspati_json_put_f64_array(out, &rgb, 3);
+    e = e | _vanaspati_json_put_key(out, "growth_modifier") | _vanaspati_json_put_f64(out, m.growth_modifier);
+    e = e | _vanaspati_json_put_key(out, "daylight_hours") | _vanaspati_json_put_f64(out, m.daylight_hours);
+    e = e | _vanaspati_buf_cstr(out, "}");
+    if (e != VANASPATI_ERR_NONE) { out.len = before; }
+    return e;
+}
+
+# Reads the `n` bytes at `p` as such a JSON document into `m`, which a failure leaves as it was.
+fn vanaspati_seasonal_color_from_json(m: *VanaspatiSeasonalColor, p, n, err: *VanaspatiError): i64 {
+    var t: VanaspatiSeasonalColor;
+    var r: VanaspatiJson;
+    var v = _vanaspati_json_struct(&r, _vanaspati_json_open(&r, p, n, err), 4);
+    t.season = _vanaspati_json_variant(&r, _vanaspati_json_field(&r, v, 0, "season"), &vanaspati_season_name, 4);
+    var rgb = _vanaspati_json_array(&r, _vanaspati_json_field(&r, v, 1, "foliage_rgb"), 3);
+    if (r.code == VANASPATI_ERR_NONE) {
+        t.red = _vanaspati_json_f64(&r, bayan_json_v_arr_get(rgb, 0));
+        t.green = _vanaspati_json_f64(&r, bayan_json_v_arr_get(rgb, 1));
+        t.blue = _vanaspati_json_f64(&r, bayan_json_v_arr_get(rgb, 2));
+    }
+    t.growth_modifier = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 2, "growth_modifier"));
+    t.daylight_hours = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 3, "daylight_hours"));
+    var e = _vanaspati_json_close(&r);
+    if (e == VANASPATI_ERR_NONE) { memcpy(m, &t, sizeof(VanaspatiSeasonalColor)); }
+    return e;
+}

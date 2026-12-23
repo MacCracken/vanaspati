@@ -1,0 +1,239 @@
+# stomata.tcyr — the scenarios of 1.0.1's stomata tests.
+
+include "src/vanaspati.cyr"
+include "tests/checks.cyr"
+
+fn test_svp_at_20c(): i64 {
+    var es: f64 = vanaspati_saturation_vapor_pressure(20.0);
+    # Bolton 1980: e_s(20°C) ≈ 2.338 kPa
+    near(es, 2.338, 0.05, "svp at 20c");
+    return 0;
+}
+
+fn test_svp_increases_with_temp(): i64 {
+    var cold: f64 = vanaspati_saturation_vapor_pressure(10.0);
+    var warm: f64 = vanaspati_saturation_vapor_pressure(30.0);
+    less(cold, warm, "svp increases with temp");
+    return 0;
+}
+
+fn test_vpd_basic(): i64 {
+    var vpd: f64 = vanaspati_vapor_pressure_deficit(2.338, 1.5);
+    near(vpd, 0.838, 0.01, "vpd basic");
+    return 0;
+}
+
+fn test_vpd_saturated_is_zero(): i64 {
+    var vpd: f64 = vanaspati_vapor_pressure_deficit(2.0, 2.0);
+    same(vpd, 0.0, "vpd saturated is zero");
+    return 0;
+}
+
+fn test_vpd_supersaturated_clamped(): i64 {
+    var vpd: f64 = vanaspati_vapor_pressure_deficit(2.0, 3.0);
+    same(vpd, 0.0, "vpd supersaturated clamped");
+    return 0;
+}
+
+fn test_ball_berry_basic(): i64 {
+    # g0=0.02, g1=9, A=15 µmol/m²/s, RH=0.7, CO2=400 ppm
+    var gs: f64 = vanaspati_ball_berry_conductance(0.02, 9.0, 15.0, 0.7, 400.0);
+    # gs = 0.02 + 9 × (15 × 0.7 / 400) = 0.02 + 9 × 0.02625 = 0.02 + 0.236 = 0.256
+    near(gs, 0.256, 0.01, "ball berry basic");
+    return 0;
+}
+
+fn test_ball_berry_no_photosynthesis(): i64 {
+    var gs: f64 = vanaspati_ball_berry_conductance(0.02, 9.0, 0.0, 0.7, 400.0);
+    near(gs, 0.02, 0.001, "ball berry no photosynthesis: should return g0");
+    return 0;
+}
+
+fn test_ball_berry_dry_air_reduces_conductance(): i64 {
+    var humid: f64 = vanaspati_ball_berry_conductance(0.02, 9.0, 15.0, 0.9, 400.0);
+    var dry: f64 = vanaspati_ball_berry_conductance(0.02, 9.0, 15.0, 0.3, 400.0);
+    less(dry, humid, "ball berry dry air reduces conductance: dry air should reduce conductance");
+    return 0;
+}
+
+fn test_ball_berry_high_co2_reduces_conductance(): i64 {
+    var low_co2: f64 = vanaspati_ball_berry_conductance(0.02, 9.0, 15.0, 0.7, 280.0);
+    var high_co2: f64 = vanaspati_ball_berry_conductance(0.02, 9.0, 15.0, 0.7, 800.0);
+    less(high_co2, low_co2, "ball berry high co2 reduces conductance: high CO2 reduces stomatal opening");
+    return 0;
+}
+
+fn test_ball_berry_zero_co2(): i64 {
+    var gs: f64 = vanaspati_ball_berry_conductance(0.02, 9.0, 15.0, 0.7, 0.0);
+    near(gs, 0.02, 0.001, "ball berry zero co2: zero CO2 should return g0");
+    return 0;
+}
+
+fn test_transpiration_basic(): i64 {
+    # gs=0.25 mol/m²/s, VPD=1.5 kPa, P=101.3 kPa
+    var e: f64 = vanaspati_transpiration_rate(0.25, 1.5, 101.3);
+    # E = 0.25 × 1.5 / 101.3 × 1000 ≈ 3.70 mmol/m²/s
+    near(e, 3.70, 0.1, "transpiration basic");
+    return 0;
+}
+
+fn test_transpiration_zero_conductance(): i64 {
+    same(vanaspati_transpiration_rate(0.0, 1.5, 101.3), 0.0, "transpiration zero conductance");
+    return 0;
+}
+
+fn test_transpiration_zero_vpd(): i64 {
+    same(vanaspati_transpiration_rate(0.25, 0.0, 101.3), 0.0, "transpiration zero vpd");
+    return 0;
+}
+
+fn test_transpiration_increases_with_vpd(): i64 {
+    var low: f64 = vanaspati_transpiration_rate(0.25, 0.5, 101.3);
+    var high: f64 = vanaspati_transpiration_rate(0.25, 3.0, 101.3);
+    less(low, high, "transpiration increases with vpd");
+    return 0;
+}
+
+fn test_wue_basic(): i64 {
+    # A=15 µmol/m²/s, E=3.7 mmol/m²/s → WUE ≈ 4.05
+    var wue: f64 = vanaspati_instantaneous_wue(15.0, 3.7);
+    near(wue, 4.05, 0.1, "wue basic");
+    return 0;
+}
+
+fn test_wue_zero_transpiration(): i64 {
+    same(vanaspati_instantaneous_wue(15.0, 0.0), 0.0, "wue zero transpiration");
+    return 0;
+}
+
+fn test_drought_factor_wet(): i64 {
+    var f: f64 = vanaspati_drought_stomatal_factor(0.4, 0.15, 0.35, VANASPATI_STOMATAL_BEHAVIOR_ANISOHYDRIC);
+    same(f, 1.0, "drought factor wet: above field capacity gives fully open");
+    return 0;
+}
+
+fn test_drought_factor_wilted(): i64 {
+    var f: f64 = vanaspati_drought_stomatal_factor(0.10, 0.15, 0.35, VANASPATI_STOMATAL_BEHAVIOR_ANISOHYDRIC);
+    same(f, 0.0, "drought factor wilted: below wilting gives fully closed");
+    return 0;
+}
+
+fn test_drought_factor_mid(): i64 {
+    var f: f64 = vanaspati_drought_stomatal_factor(0.25, 0.15, 0.35, VANASPATI_STOMATAL_BEHAVIOR_ANISOHYDRIC);
+    near(f, 0.5, 0.01, "drought factor mid: linear midpoint for anisohydric");
+    return 0;
+}
+
+fn test_isohydric_closes_earlier(): i64 {
+    var aniso: f64 = vanaspati_drought_stomatal_factor(0.25, 0.15, 0.35, VANASPATI_STOMATAL_BEHAVIOR_ANISOHYDRIC);
+    var iso: f64 = vanaspati_drought_stomatal_factor(0.25, 0.15, 0.35, VANASPATI_STOMATAL_BEHAVIOR_ISOHYDRIC);
+    less(iso, aniso, "isohydric closes earlier: isohydric should close earlier");
+    return 0;
+}
+
+fn test_vpd_factor_no_deficit(): i64 {
+    same(vanaspati_vpd_stomatal_factor(0.0, 1.5), 1.0, "vpd factor no deficit");
+    return 0;
+}
+
+fn test_vpd_factor_at_d0(): i64 {
+    var f: f64 = vanaspati_vpd_stomatal_factor(1.5, 1.5);
+    near(f, 0.5, 0.01, "vpd factor at d0: at D0, conductance should halve");
+    return 0;
+}
+
+fn test_vpd_factor_high_deficit(): i64 {
+    var f: f64 = vanaspati_vpd_stomatal_factor(5.0, 1.5);
+    less(f, 0.3, "vpd factor high deficit: high VPD should strongly reduce conductance");
+    return 0;
+}
+
+fn test_boundary_layer_basic(): i64 {
+    # wind=2 m/s, leaf=0.05m → gb = 0.147 × sqrt(2/0.05) = 0.147 × 6.32 = 0.929
+    var gb: f64 = vanaspati_boundary_layer_conductance(2.0, 0.05);
+    near(gb, 0.929, 0.05, "boundary layer basic");
+    return 0;
+}
+
+fn test_boundary_layer_zero_wind(): i64 {
+    same(vanaspati_boundary_layer_conductance(0.0, 0.05), 0.0, "boundary layer zero wind");
+    return 0;
+}
+
+fn test_boundary_layer_increases_with_wind(): i64 {
+    var calm: f64 = vanaspati_boundary_layer_conductance(0.5, 0.05);
+    var windy: f64 = vanaspati_boundary_layer_conductance(5.0, 0.05);
+    less(calm, windy, "boundary layer increases with wind");
+    return 0;
+}
+
+fn test_small_leaves_higher_boundary_conductance(): i64 {
+    var small: f64 = vanaspati_boundary_layer_conductance(2.0, 0.02);
+    var large: f64 = vanaspati_boundary_layer_conductance(2.0, 0.10);
+    less(large, small, "small leaves higher boundary conductance: small leaves have thinner boundary layers");
+    return 0;
+}
+
+fn test_total_conductance_series(): i64 {
+    # 1/g = 1/0.3 + 1/0.9 = 3.33 + 1.11 = 4.44 → g = 0.225
+    var g: f64 = vanaspati_total_leaf_conductance(0.3, 0.9);
+    near(g, 0.225, 0.01, "total conductance series");
+    return 0;
+}
+
+fn test_total_conductance_limited_by_smaller(): i64 {
+    var g: f64 = vanaspati_total_leaf_conductance(0.1, 10.0);
+    less(g, 0.1, "total conductance limited by smaller: total should be less than the smaller component");
+    return 0;
+}
+
+fn test_total_conductance_zero_stomatal(): i64 {
+    same(vanaspati_total_leaf_conductance(0.0, 0.9), 0.0, "total conductance zero stomatal");
+    return 0;
+}
+
+fn test_total_conductance_zero_boundary(): i64 {
+    same(vanaspati_total_leaf_conductance(0.3, 0.0), 0.0, "total conductance zero boundary");
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    test_group("stomata");
+    test_svp_at_20c();
+    test_svp_increases_with_temp();
+    test_vpd_basic();
+    test_vpd_saturated_is_zero();
+    test_vpd_supersaturated_clamped();
+    test_ball_berry_basic();
+    test_ball_berry_no_photosynthesis();
+    test_ball_berry_dry_air_reduces_conductance();
+    test_ball_berry_high_co2_reduces_conductance();
+    test_ball_berry_zero_co2();
+    test_transpiration_basic();
+    test_transpiration_zero_conductance();
+    test_transpiration_zero_vpd();
+    test_transpiration_increases_with_vpd();
+    test_wue_basic();
+    test_wue_zero_transpiration();
+    test_drought_factor_wet();
+    test_drought_factor_wilted();
+    test_drought_factor_mid();
+    test_isohydric_closes_earlier();
+    test_vpd_factor_no_deficit();
+    test_vpd_factor_at_d0();
+    test_vpd_factor_high_deficit();
+    test_boundary_layer_basic();
+    test_boundary_layer_zero_wind();
+    test_boundary_layer_increases_with_wind();
+    test_small_leaves_higher_boundary_conductance();
+    test_total_conductance_series();
+    test_total_conductance_limited_by_smaller();
+    test_total_conductance_zero_stomatal();
+    test_total_conductance_zero_boundary();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -1,0 +1,354 @@
+# pft.cyr — plant functional types: whole sets of parameters for the kinds of plant a vegetation model tells apart.
+#
+# spec: pft.rs
+
+# A plant functional type.
+enum VanaspatiPftType {
+    # Rainforest trees.
+    VANASPATI_PFT_TYPE_TROPICAL_BROADLEAF_EVERGREEN = 0;
+    # Oak, beech, maple.
+    VANASPATI_PFT_TYPE_TEMPERATE_BROADLEAF_DECIDUOUS = 1;
+    # Pine, spruce, fir.
+    VANASPATI_PFT_TYPE_TEMPERATE_NEEDLELEAF_EVERGREEN = 2;
+    # Black spruce, jack pine.
+    VANASPATI_PFT_TYPE_BOREAL_NEEDLELEAF_EVERGREEN = 3;
+    # Cool grasses, wheat, rice.
+    VANASPATI_PFT_TYPE_C3_GRASS = 4;
+    # Warm grasses, maize, sugar cane.
+    VANASPATI_PFT_TYPE_C4_GRASS = 5;
+    # Of the Mediterranean, chaparral and heath.
+    VANASPATI_PFT_TYPE_SHRUB = 6;
+}
+
+# The variant's name, as Rust's `{:?}` and serde write it; "" for a value that is none.
+#must_use
+#pure
+fn vanaspati_pft_type_name(k): cstring {
+    match k {
+        VANASPATI_PFT_TYPE_TROPICAL_BROADLEAF_EVERGREEN => { return "TropicalBroadleafEvergreen"; }
+        VANASPATI_PFT_TYPE_TEMPERATE_BROADLEAF_DECIDUOUS => { return "TemperateBroadleafDeciduous"; }
+        VANASPATI_PFT_TYPE_TEMPERATE_NEEDLELEAF_EVERGREEN => { return "TemperateNeedleleafEvergreen"; }
+        VANASPATI_PFT_TYPE_BOREAL_NEEDLELEAF_EVERGREEN => { return "BorealNeedleleafEvergreen"; }
+        VANASPATI_PFT_TYPE_C3_GRASS => { return "C3Grass"; }
+        VANASPATI_PFT_TYPE_C4_GRASS => { return "C4Grass"; }
+        VANASPATI_PFT_TYPE_SHRUB => { return "Shrub"; }
+        _ => { return ""; }
+    }
+    return "";
+}
+
+# Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+fn vanaspati_pft_type_to_json(k, out: *VanaspatiBuf): i64 {
+    return _vanaspati_json_write_variant(k, &vanaspati_pft_type_name, 7, out);
+}
+
+# Reads the `n` bytes at `p` as a variant into the word at `out`.
+fn vanaspati_pft_type_from_json(out, p, n, err: *VanaspatiError): i64 {
+    return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_pft_type_name, 7);
+}
+
+# Everything vanaspati's functions want to know about a kind of plant.
+struct VanaspatiPftParams {
+    # The VANASPATI_PFT_TYPE_* these are of.
+    pft_type;
+    # How it fixes carbon, a VANASPATI_PHOTOSYNTHESIS_PATHWAY_*.
+    pathway;
+    # Its greatest photosynthesis (umol CO2/m2/s), quantum yield (mol CO2/mol photons) and best temperature (degrees C).
+    pmax: f64; quantum_yield: f64; temp_optimum: f64;
+    # Its greatest height (m), growth rate (per day) and VANASPATI_SUCCESSIONAL_STAGE_*.
+    max_height: f64; growth_rate: f64; successional_stage;
+    # Its VANASPATI_LEAF_HABIT_*, specific leaf area (m2/kg), greatest leaf area index (m2/m2) and leaf nitrogen
+    # (kg/kg).
+    leaf_habit; sla: f64; lai_max: f64; leaf_n: f64;
+    # The parts of its carbon that go to leaves, stem and roots; the rest is for reproduction.
+    alloc_leaf: f64; alloc_stem: f64; alloc_root: f64;
+    # Its greatest root depth (m) and its life (years).
+    root_depth: f64; lifespan_years: f64;
+    # The parts of its leaves and of its fine roots replaced in a year.
+    leaf_turnover: f64; root_turnover: f64;
+    # Its wood's nitrogen (kg/kg), cold hardiness (degrees C) and critical nitrogen (kg/kg).
+    wood_n: f64; frost_threshold: f64; critical_n: f64;
+}
+
+# The parameters of a type. Every number is NaN, and every kind -1, for a value that is no type.
+#must_use
+fn vanaspati_pft_params_from_type(pft_type): VanaspatiPftParams {
+    var p: VanaspatiPftParams;
+    p.pft_type = pft_type;
+    match pft_type {
+        VANASPATI_PFT_TYPE_TROPICAL_BROADLEAF_EVERGREEN => {
+            p.pathway = VANASPATI_PHOTOSYNTHESIS_PATHWAY_C3;
+            p.pmax = 18.0;
+            p.quantum_yield = 0.05;
+            p.temp_optimum = 28.0;
+            p.max_height = 40.0;
+            p.growth_rate = 0.008;
+            p.successional_stage = VANASPATI_SUCCESSIONAL_STAGE_CLIMAX;
+            p.leaf_habit = VANASPATI_LEAF_HABIT_EVERGREEN;
+            p.sla = 18.0;
+            p.lai_max = 8.0;
+            p.leaf_n = 0.020;
+            p.alloc_leaf = 0.25;
+            p.alloc_stem = 0.45;
+            p.alloc_root = 0.25;
+            p.root_depth = 3.0;
+            p.lifespan_years = 500.0;
+            p.leaf_turnover = 0.5;
+            p.root_turnover = 0.5;
+            p.wood_n = 0.003;
+            p.frost_threshold = 2.0;
+            p.critical_n = 0.012;
+        }
+        VANASPATI_PFT_TYPE_TEMPERATE_BROADLEAF_DECIDUOUS => {
+            p.pathway = VANASPATI_PHOTOSYNTHESIS_PATHWAY_C3;
+            p.pmax = 20.0;
+            p.quantum_yield = 0.05;
+            p.temp_optimum = 25.0;
+            p.max_height = 25.0;
+            p.growth_rate = 0.005;
+            p.successional_stage = VANASPATI_SUCCESSIONAL_STAGE_MID_SUCCESSIONAL;
+            p.leaf_habit = VANASPATI_LEAF_HABIT_DECIDUOUS;
+            p.sla = 25.0;
+            p.lai_max = 7.0;
+            p.leaf_n = 0.025;
+            p.alloc_leaf = 0.30;
+            p.alloc_stem = 0.35;
+            p.alloc_root = 0.30;
+            p.root_depth = 2.5;
+            p.lifespan_years = 200.0;
+            p.leaf_turnover = 1.0;
+            p.root_turnover = 0.6;
+            p.wood_n = 0.004;
+            p.frost_threshold = -15.0;
+            p.critical_n = 0.012;
+        }
+        VANASPATI_PFT_TYPE_TEMPERATE_NEEDLELEAF_EVERGREEN => {
+            p.pathway = VANASPATI_PHOTOSYNTHESIS_PATHWAY_C3;
+            p.pmax = 12.0;
+            p.quantum_yield = 0.04;
+            p.temp_optimum = 22.0;
+            p.max_height = 30.0;
+            p.growth_rate = 0.004;
+            p.successional_stage = VANASPATI_SUCCESSIONAL_STAGE_CLIMAX;
+            p.leaf_habit = VANASPATI_LEAF_HABIT_EVERGREEN;
+            p.sla = 8.0;
+            p.lai_max = 10.0;
+            p.leaf_n = 0.012;
+            p.alloc_leaf = 0.20;
+            p.alloc_stem = 0.45;
+            p.alloc_root = 0.30;
+            p.root_depth = 2.0;
+            p.lifespan_years = 400.0;
+            p.leaf_turnover = 0.25;
+            p.root_turnover = 0.5;
+            p.wood_n = 0.003;
+            p.frost_threshold = -30.0;
+            p.critical_n = 0.008;
+        }
+        VANASPATI_PFT_TYPE_BOREAL_NEEDLELEAF_EVERGREEN => {
+            p.pathway = VANASPATI_PHOTOSYNTHESIS_PATHWAY_C3;
+            p.pmax = 8.0;
+            p.quantum_yield = 0.04;
+            p.temp_optimum = 18.0;
+            p.max_height = 20.0;
+            p.growth_rate = 0.003;
+            p.successional_stage = VANASPATI_SUCCESSIONAL_STAGE_CLIMAX;
+            p.leaf_habit = VANASPATI_LEAF_HABIT_EVERGREEN;
+            p.sla = 6.0;
+            p.lai_max = 8.0;
+            p.leaf_n = 0.010;
+            p.alloc_leaf = 0.20;
+            p.alloc_stem = 0.40;
+            p.alloc_root = 0.35;
+            p.root_depth = 1.5;
+            p.lifespan_years = 300.0;
+            p.leaf_turnover = 0.15;
+            p.root_turnover = 0.4;
+            p.wood_n = 0.002;
+            p.frost_threshold = -45.0;
+            p.critical_n = 0.008;
+        }
+        VANASPATI_PFT_TYPE_C3_GRASS => {
+            p.pathway = VANASPATI_PHOTOSYNTHESIS_PATHWAY_C3;
+            p.pmax = 20.0;
+            p.quantum_yield = 0.05;
+            p.temp_optimum = 22.0;
+            p.max_height = 0.8;
+            p.growth_rate = 0.08;
+            p.successional_stage = VANASPATI_SUCCESSIONAL_STAGE_PIONEER;
+            p.leaf_habit = VANASPATI_LEAF_HABIT_DECIDUOUS;
+            p.sla = 30.0;
+            p.lai_max = 4.0;
+            p.leaf_n = 0.025;
+            p.alloc_leaf = 0.45;
+            p.alloc_stem = 0.10;
+            p.alloc_root = 0.40;
+            p.root_depth = 0.5;
+            p.lifespan_years = 5.0;
+            p.leaf_turnover = 1.0;
+            p.root_turnover = 0.8;
+            p.wood_n = 0.005;
+            p.frost_threshold = -10.0;
+            p.critical_n = 0.015;
+        }
+        VANASPATI_PFT_TYPE_C4_GRASS => {
+            p.pathway = VANASPATI_PHOTOSYNTHESIS_PATHWAY_C4;
+            p.pmax = 40.0;
+            p.quantum_yield = 0.06;
+            p.temp_optimum = 32.0;
+            p.max_height = 1.5;
+            p.growth_rate = 0.10;
+            p.successional_stage = VANASPATI_SUCCESSIONAL_STAGE_PIONEER;
+            p.leaf_habit = VANASPATI_LEAF_HABIT_DECIDUOUS;
+            p.sla = 28.0;
+            p.lai_max = 5.0;
+            p.leaf_n = 0.015;
+            p.alloc_leaf = 0.40;
+            p.alloc_stem = 0.15;
+            p.alloc_root = 0.40;
+            p.root_depth = 1.0;
+            p.lifespan_years = 3.0;
+            p.leaf_turnover = 1.0;
+            p.root_turnover = 0.8;
+            p.wood_n = 0.004;
+            p.frost_threshold = -2.0;
+            p.critical_n = 0.010;
+        }
+        VANASPATI_PFT_TYPE_SHRUB => {
+            p.pathway = VANASPATI_PHOTOSYNTHESIS_PATHWAY_C3;
+            p.pmax = 15.0;
+            p.quantum_yield = 0.05;
+            p.temp_optimum = 25.0;
+            p.max_height = 3.0;
+            p.growth_rate = 0.02;
+            p.successional_stage = VANASPATI_SUCCESSIONAL_STAGE_PIONEER;
+            p.leaf_habit = VANASPATI_LEAF_HABIT_EVERGREEN;
+            p.sla = 12.0;
+            p.lai_max = 4.0;
+            p.leaf_n = 0.018;
+            p.alloc_leaf = 0.30;
+            p.alloc_stem = 0.30;
+            p.alloc_root = 0.35;
+            p.root_depth = 2.0;
+            p.lifespan_years = 50.0;
+            p.leaf_turnover = 0.4;
+            p.root_turnover = 0.5;
+            p.wood_n = 0.004;
+            p.frost_threshold = -10.0;
+            p.critical_n = 0.010;
+        }
+        _ => {
+            p.pft_type = -1;
+            p.pathway = -1;
+            p.pmax = F64_NAN;
+            p.quantum_yield = F64_NAN;
+            p.temp_optimum = F64_NAN;
+            p.max_height = F64_NAN;
+            p.growth_rate = F64_NAN;
+            p.successional_stage = -1;
+            p.leaf_habit = -1;
+            p.sla = F64_NAN;
+            p.lai_max = F64_NAN;
+            p.leaf_n = F64_NAN;
+            p.alloc_leaf = F64_NAN;
+            p.alloc_stem = F64_NAN;
+            p.alloc_root = F64_NAN;
+            p.root_depth = F64_NAN;
+            p.lifespan_years = F64_NAN;
+            p.leaf_turnover = F64_NAN;
+            p.root_turnover = F64_NAN;
+            p.wood_n = F64_NAN;
+            p.frost_threshold = F64_NAN;
+            p.critical_n = F64_NAN;
+        }
+    }
+    return p;
+}
+
+# Appends `m` as JSON.
+fn vanaspati_pft_params_to_json(m: *VanaspatiPftParams, out: *VanaspatiBuf): i64 {
+    var before = out.len;
+    var e = _vanaspati_buf_cstr(out, "{");
+    e = e | _vanaspati_json_put_key(out, "pft_type") | vanaspati_pft_type_to_json(m.pft_type, out);
+    e = e | _vanaspati_json_put_key(out, "pathway") | vanaspati_photosynthesis_pathway_to_json(m.pathway, out);
+    e = e | _vanaspati_json_put_key(out, "pmax") | _vanaspati_json_put_f64(out, m.pmax);
+    e = e | _vanaspati_json_put_key(out, "quantum_yield") | _vanaspati_json_put_f64(out, m.quantum_yield);
+    e = e | _vanaspati_json_put_key(out, "temp_optimum") | _vanaspati_json_put_f64(out, m.temp_optimum);
+    e = e | _vanaspati_json_put_key(out, "max_height") | _vanaspati_json_put_f64(out, m.max_height);
+    e = e | _vanaspati_json_put_key(out, "growth_rate") | _vanaspati_json_put_f64(out, m.growth_rate);
+    e = e | _vanaspati_json_put_key(out, "successional_stage")
+    | vanaspati_successional_stage_to_json(m.successional_stage, out);
+    e = e | _vanaspati_json_put_key(out, "leaf_habit") | vanaspati_leaf_habit_to_json(m.leaf_habit, out);
+    e = e | _vanaspati_json_put_key(out, "sla") | _vanaspati_json_put_f64(out, m.sla);
+    e = e | _vanaspati_json_put_key(out, "lai_max") | _vanaspati_json_put_f64(out, m.lai_max);
+    e = e | _vanaspati_json_put_key(out, "leaf_n") | _vanaspati_json_put_f64(out, m.leaf_n);
+    e = e | _vanaspati_json_put_key(out, "alloc_leaf") | _vanaspati_json_put_f64(out, m.alloc_leaf);
+    e = e | _vanaspati_json_put_key(out, "alloc_stem") | _vanaspati_json_put_f64(out, m.alloc_stem);
+    e = e | _vanaspati_json_put_key(out, "alloc_root") | _vanaspati_json_put_f64(out, m.alloc_root);
+    e = e | _vanaspati_json_put_key(out, "root_depth") | _vanaspati_json_put_f64(out, m.root_depth);
+    e = e | _vanaspati_json_put_key(out, "lifespan_years") | _vanaspati_json_put_f64(out, m.lifespan_years);
+    e = e | _vanaspati_json_put_key(out, "leaf_turnover") | _vanaspati_json_put_f64(out, m.leaf_turnover);
+    e = e | _vanaspati_json_put_key(out, "root_turnover") | _vanaspati_json_put_f64(out, m.root_turnover);
+    e = e | _vanaspati_json_put_key(out, "wood_n") | _vanaspati_json_put_f64(out, m.wood_n);
+    e = e | _vanaspati_json_put_key(out, "frost_threshold") | _vanaspati_json_put_f64(out, m.frost_threshold);
+    e = e | _vanaspati_json_put_key(out, "critical_n") | _vanaspati_json_put_f64(out, m.critical_n);
+    e = e | _vanaspati_buf_cstr(out, "}");
+    if (e != VANASPATI_ERR_NONE) { out.len = before; }
+    return e;
+}
+
+# Reads the `n` bytes at `p` as such a JSON document into `m`, which a failure leaves as it was.
+fn vanaspati_pft_params_from_json(m: *VanaspatiPftParams, p, n, err: *VanaspatiError): i64 {
+    var t: VanaspatiPftParams;
+    var r: VanaspatiJson;
+    var v = _vanaspati_json_struct(&r, _vanaspati_json_open(&r, p, n, err), 22);
+    t.pft_type = _vanaspati_json_variant(&r, _vanaspati_json_field(&r, v, 0, "pft_type"), &vanaspati_pft_type_name, 7);
+    t.pathway = _vanaspati_json_variant(&r, _vanaspati_json_field(&r, v, 1, "pathway"),
+      &vanaspati_photosynthesis_pathway_name, 3);
+    t.pmax = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 2, "pmax"));
+    t.quantum_yield = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 3, "quantum_yield"));
+    t.temp_optimum = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 4, "temp_optimum"));
+    t.max_height = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 5, "max_height"));
+    t.growth_rate = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 6, "growth_rate"));
+    t.successional_stage = _vanaspati_json_variant(&r, _vanaspati_json_field(&r, v, 7, "successional_stage"),
+      &vanaspati_successional_stage_name, 3);
+    t.leaf_habit = _vanaspati_json_variant(&r, _vanaspati_json_field(&r, v, 8, "leaf_habit"),
+      &vanaspati_leaf_habit_name, 3);
+    t.sla = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 9, "sla"));
+    t.lai_max = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 10, "lai_max"));
+    t.leaf_n = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 11, "leaf_n"));
+    t.alloc_leaf = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 12, "alloc_leaf"));
+    t.alloc_stem = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 13, "alloc_stem"));
+    t.alloc_root = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 14, "alloc_root"));
+    t.root_depth = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 15, "root_depth"));
+    t.lifespan_years = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 16, "lifespan_years"));
+    t.leaf_turnover = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 17, "leaf_turnover"));
+    t.root_turnover = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 18, "root_turnover"));
+    t.wood_n = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 19, "wood_n"));
+    t.frost_threshold = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 20, "frost_threshold"));
+    t.critical_n = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 21, "critical_n"));
+    var e = _vanaspati_json_close(&r);
+    if (e == VANASPATI_ERR_NONE) { memcpy(m, &t, sizeof(VanaspatiPftParams)); }
+    return e;
+}
+
+# The part of its carbon that goes to reproduction: what leaves, stem and roots leave of 1, and never below 0.
+#must_use
+fn vanaspati_pft_params_alloc_reproductive(p: *VanaspatiPftParams): f64 {
+    var rest = _vanaspati_sum(_vanaspati_i(1), _vanaspati_neg(_vanaspati_n(p.alloc_leaf)),
+      _vanaspati_neg(_vanaspati_n(p.alloc_stem)), _vanaspati_neg(_vanaspati_n(p.alloc_root)));
+    return _vanaspati_f(_vanaspati_max(rest, _vanaspati_zero()));
+}
+
+# Whether it is woody, a tree or a shrub, which is to say taller than 2 m.
+#must_use
+fn vanaspati_pft_params_is_woody(p: *VanaspatiPftParams): bool {
+    return p.max_height > 2.0;
+}
+
+# Whether it is a conifer.
+#must_use
+fn vanaspati_pft_params_is_conifer(p: *VanaspatiPftParams): bool {
+    return p.pft_type == VANASPATI_PFT_TYPE_TEMPERATE_NEEDLELEAF_EVERGREEN
+    || p.pft_type == VANASPATI_PFT_TYPE_BOREAL_NEEDLELEAF_EVERGREEN;
+}

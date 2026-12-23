@@ -1,0 +1,57 @@
+# ecosystem.cyr — competition between two species, diversity, and net productivity.
+#
+# spec: ecosystem.rs
+
+# The growth of a population in competition, by Lotka and Volterra: dN/dt = r N (1 - (N + a M) / K), where N is
+# `population`, r `growth_rate` (per unit of time), K `carrying_capacity`, M `competitor`, all three in individuals, and
+# a `alpha`, the weight of one competitor. 0, with a warning, when K is 0 or below.
+#must_use
+fn vanaspati_competition_growth(population: f64, growth_rate: f64, carrying_capacity: f64, competitor: f64,
+  alpha: f64): f64 {
+    if (carrying_capacity <= 0.0) {
+        _vanaspati_warn("ecosystem: competition_growth called with a carrying capacity that is not positive",
+          "carrying_capacity", carrying_capacity);
+        return 0.0;
+    }
+    var n = _vanaspati_n(population);
+    var k = _vanaspati_n(carrying_capacity);
+    var others = _vanaspati_n(alpha) * _vanaspati_n(competitor);
+    var free = _vanaspati_n(growth_rate) * n;                  # what it would be with all the room there is
+    if (k.e != _VANASPATI_E_INF) {
+        free = free * _vanaspati_sum(k, _vanaspati_neg(n), _vanaspati_neg(others), _vanaspati_zero()) / k;
+    }
+    var result: f64 = _vanaspati_f(free);
+    _vanaspati_trace("ecosystem: competition_growth",
+      "population growth_rate carrying_capacity competitor alpha result", population, growth_rate, carrying_capacity,
+      competitor, alpha, result);
+    return result;
+}
+
+# The Shannon-Wiener diversity, -sum(p ln p), of the `n` f64s at `proportions`, each species' share of the whole. The
+# caller sees to it that they add up to 1; those that are NaN, 0 or below are passed over.
+#must_use
+fn vanaspati_shannon_diversity(proportions, n): f64 {
+    var sum = _vanaspati_zero();
+    var i = 0;
+    while (i < n) {
+        var p: f64 = _vanaspati_at(proportions, i);
+        if (p > 0.0) {
+            var share = _vanaspati_n(p);
+            sum = sum - share * _vanaspati_ln(share);
+        }
+        i = i + 1;
+    }
+    var diversity: f64 = _vanaspati_f(sum);
+    _vanaspati_trace("ecosystem: shannon_diversity", "species_count diversity", f64_from(n), diversity);
+    return diversity;
+}
+
+# Net primary productivity, what respiration leaves of the gross: never below 0. All in g C/m2/year.
+#must_use
+fn vanaspati_net_primary_productivity(gross_productivity: f64, respiration: f64): f64 {
+    var left = _vanaspati_n(gross_productivity) - _vanaspati_n(respiration);
+    var npp: f64 = _vanaspati_f(_vanaspati_max(left, _vanaspati_zero()));
+    _vanaspati_trace("ecosystem: net_primary_productivity", "gross_productivity respiration npp", gross_productivity,
+      respiration, npp);
+    return npp;
+}

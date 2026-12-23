@@ -1,0 +1,157 @@
+# root.tcyr — the scenarios of 1.0.1's root tests.
+
+include "src/vanaspati.cyr"
+include "tests/checks.cyr"
+
+fn test_fibrous_better_stabilization(): i64 {
+    var t1: VanaspatiRootSystem = vanaspati_root_system_grass();
+    var t2: VanaspatiRootSystem = vanaspati_root_system_oak();
+    less(vanaspati_root_system_stabilization_factor(&t2), vanaspati_root_system_stabilization_factor(&t1),
+      "fibrous better stabilization");
+    return 0;
+}
+
+fn test_oak_deeper_than_grass(): i64 {
+    var t1: VanaspatiRootSystem = vanaspati_root_system_oak();
+    var t2: VanaspatiRootSystem = vanaspati_root_system_grass();
+    less(t2.max_depth_m, t1.max_depth_m, "oak deeper than grass");
+    return 0;
+}
+
+fn test_oak_wider_spread(): i64 {
+    var t1: VanaspatiRootSystem = vanaspati_root_system_oak();
+    var t2: VanaspatiRootSystem = vanaspati_root_system_grass();
+    less(t2.spread_radius_m, t1.spread_radius_m, "oak wider spread");
+    return 0;
+}
+
+fn test_oak_higher_water_uptake(): i64 {
+    var t1: VanaspatiRootSystem = vanaspati_root_system_oak();
+    var t2: VanaspatiRootSystem = vanaspati_root_system_grass();
+    less(t2.water_uptake_rate, t1.water_uptake_rate, "oak higher water uptake");
+    return 0;
+}
+
+fn test_root_zone_fraction_deep_roots_shallow_soil(): i64 {
+    var oak: VanaspatiRootSystem = vanaspati_root_system_oak();
+    # 5m roots
+    var frac: f64 = vanaspati_root_system_root_zone_fraction(&oak, 1.0);
+    # 1m soil
+    same(frac, 1.0, "root zone fraction deep roots shallow soil: deep roots in shallow soil gives full access");
+    return 0;
+}
+
+fn test_root_zone_fraction_shallow_roots_deep_soil(): i64 {
+    var grass: VanaspatiRootSystem = vanaspati_root_system_grass();
+    # 0.3m roots
+    var frac: f64 = vanaspati_root_system_root_zone_fraction(&grass, 1.0);
+    # 1m soil
+    near(frac, 0.3, 0.01, "root zone fraction shallow roots deep soil");
+    return 0;
+}
+
+fn test_root_zone_fraction_zero_depth(): i64 {
+    var t1: VanaspatiRootSystem = vanaspati_root_system_oak();
+    same(vanaspati_root_system_root_zone_fraction(&t1, 0.0), 0.0, "root zone fraction zero depth");
+    return 0;
+}
+
+fn test_uptake_limited_by_demand(): i64 {
+    var oak: VanaspatiRootSystem = vanaspati_root_system_oak();
+    # 200 L/day capacity
+    var soil: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    # at field capacity, plenty of water
+    var uptake: f64 = vanaspati_root_system_water_uptake_mm(&oak, &soil, 3.0);
+    # only need 3mm
+    near(uptake, 3.0, 0.01, "uptake limited by demand");
+    return 0;
+}
+
+fn test_uptake_limited_by_capacity(): i64 {
+    var grass: VanaspatiRootSystem = vanaspati_root_system_grass();
+    # 0.5 L/day capacity
+    var soil: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    var uptake: f64 = vanaspati_root_system_water_uptake_mm(&grass, &soil, 100.0);
+    # huge demand
+    near(uptake, 0.5, 0.01, "uptake limited by capacity");
+    return 0;
+}
+
+fn test_uptake_limited_by_available_water(): i64 {
+    var oak: VanaspatiRootSystem = vanaspati_root_system_oak();
+    var soil: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    soil.water_content_mm = soil.wilting_point_mm + 1.0;
+    # barely any available
+    var uptake: f64 = vanaspati_root_system_water_uptake_mm(&oak, &soil, 100.0);
+    at_most(uptake, 1.0, "uptake limited by available water: can't extract more than available");
+    return 0;
+}
+
+fn test_uptake_zero_demand(): i64 {
+    var oak: VanaspatiRootSystem = vanaspati_root_system_oak();
+    var soil: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    same(vanaspati_root_system_water_uptake_mm(&oak, &soil, 0.0), 0.0, "uptake zero demand");
+    return 0;
+}
+
+fn test_uptake_at_wilting_point(): i64 {
+    var oak: VanaspatiRootSystem = vanaspati_root_system_oak();
+    var soil: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    soil.water_content_mm = soil.wilting_point_mm;
+    same(vanaspati_root_system_water_uptake_mm(&oak, &soil, 5.0), 0.0, "uptake at wilting point");
+    return 0;
+}
+
+fn test_shallow_roots_less_uptake_in_deep_soil(): i64 {
+    var soil: VanaspatiSoilWater = vanaspati_soil_water_new(VANASPATI_SOIL_TYPE_LOAM, 2.0);
+    # 2m deep
+    # Set to half available water
+    var t1: f64 = vanaspati_soil_water_available_capacity_mm(&soil);
+    soil.water_content_mm = soil.wilting_point_mm + t1 * 0.5;
+    var deep: VanaspatiRootSystem = vanaspati_root_system_oak();
+    # 5m roots → full access
+    var shallow: VanaspatiRootSystem = vanaspati_root_system_grass();
+    # 0.3m roots → 15% access
+    var demand: f64 = 3.0;
+    var deep_up: f64 = vanaspati_root_system_water_uptake_mm(&deep, &soil, demand);
+    var shallow_up: f64 = vanaspati_root_system_water_uptake_mm(&shallow, &soil, demand);
+    # Shallow roots limited by zone available water (and capacity 0.5)
+    less(shallow_up, deep_up, "shallow roots less uptake in deep soil");
+    return 0;
+}
+
+fn test_stabilization_in_valid_range(): i64 {
+    var oak: VanaspatiRootSystem = vanaspati_root_system_oak();
+    var grass: VanaspatiRootSystem = vanaspati_root_system_grass();
+    var of_oak: f64 = vanaspati_root_system_stabilization_factor(&oak);
+    var of_grass: f64 = vanaspati_root_system_stabilization_factor(&grass);
+    at_most(0.0, of_oak, "stabilization in valid range: oak");
+    at_most(of_oak, 1.0, "stabilization in valid range: oak");
+    at_most(0.0, of_grass, "stabilization in valid range: grass");
+    at_most(of_grass, 1.0, "stabilization in valid range: grass");
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    test_group("root");
+    test_fibrous_better_stabilization();
+    test_oak_deeper_than_grass();
+    test_oak_wider_spread();
+    test_oak_higher_water_uptake();
+    test_root_zone_fraction_deep_roots_shallow_soil();
+    test_root_zone_fraction_shallow_roots_deep_soil();
+    test_root_zone_fraction_zero_depth();
+    test_uptake_limited_by_demand();
+    test_uptake_limited_by_capacity();
+    test_uptake_limited_by_available_water();
+    test_uptake_zero_demand();
+    test_uptake_at_wilting_point();
+    test_shallow_roots_less_uptake_in_deep_soil();
+    test_stabilization_in_valid_range();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

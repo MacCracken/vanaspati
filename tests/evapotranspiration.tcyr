@@ -1,0 +1,181 @@
+# evapotranspiration.tcyr — the scenarios of 1.0.1's evapotranspiration tests.
+
+include "src/vanaspati.cyr"
+include "tests/checks.cyr"
+
+fn test_svp_slope_at_20c(): i64 {
+    var s: f64 = vanaspati_svp_slope(20.0);
+    # Expected: ~0.145 kPa/°C
+    near(s, 0.145, 0.01, "svp slope at 20c");
+    return 0;
+}
+
+fn test_svp_slope_increases_with_temp(): i64 {
+    var cool: f64 = vanaspati_svp_slope(10.0);
+    var warm: f64 = vanaspati_svp_slope(30.0);
+    less(cool, warm, "svp slope increases with temp");
+    return 0;
+}
+
+fn test_psychrometric_at_sea_level(): i64 {
+    var gamma: f64 = vanaspati_psychrometric_constant(101.3);
+    near(gamma, 0.0674, 0.002, "psychrometric at sea level");
+    return 0;
+}
+
+fn test_pm_typical_summer_day(): i64 {
+    # Typical temperate summer: Rn=15 MJ/m²/day, T=25°C, VPD=1.5 kPa, u=2 m/s
+    var et: f64 = vanaspati_penman_monteith_et(15.0, 1.5, 25.0, 1.5, 2.0, 70.0, 101.3);
+    # ET₀ should be ~4-6 mm/day in summer
+    at_most(2.0, et, "pm typical summer day: typical summer ET");
+    at_most(et, 8.0, "pm typical summer day: typical summer ET");
+    return 0;
+}
+
+fn test_pm_zero_vpd_keeps_radiation_term(): i64 {
+    # Saturated air over a sunlit surface still evaporates:
+    # ET = Δ(Rn − G) / (λ (Δ + γ(1 + r_s/r_a)))
+    var et: f64 = vanaspati_penman_monteith_et(15.0, 0.0, 25.0, 0.0, 2.0, 70.0, 101.3);
+    var delta: f64 = vanaspati_svp_slope(25.0);
+    var gamma: f64 = vanaspati_psychrometric_constant(101.3);
+    var expected: f64 = (delta * 15.0 / (delta + gamma * (1.0 + 70.0 / 104.0))) / 2.45;
+    near(et, expected, 0.0001, "pm zero vpd keeps radiation term");
+    less(3.0, et, "pm zero vpd keeps radiation term: radiation alone drives ~3.8 mm/day");
+    return 0;
+}
+
+fn test_pm_zero_radiation_keeps_aerodynamic_term(): i64 {
+    # Advection only: hot, dry, windy air with no net radiation.
+    var et: f64 = vanaspati_penman_monteith_et(0.0, 0.0, 30.0, 3.0, 5.0, 70.0, 101.3);
+    less(5.0, et, "pm zero radiation keeps aerodynamic term: dry wind alone drives ~7 mm/day");
+    return 0;
+}
+
+fn test_pm_fao56_example_18(): i64 {
+    # FAO-56 Example 18 (Brussels, 6 July): T = 16.9 °C, P = 100.1 kPa,
+    # Rn = 13.28 MJ/m²/day, G = 0, u₂ = 2.078 m/s, es − ea = 0.589 kPa
+    # → ET₀ = 3.9 mm/day. (1.0.0 returned 2.87 mm/day.)
+    var et0: f64 = vanaspati_penman_monteith_et(13.28, 0.0, 16.9, 0.589, 2.078, 70.0, 100.1);
+    near(et0, 3.88, 0.03, "pm fao56 example 18");
+    return 0;
+}
+
+fn test_pm_never_negative_or_nan(): i64 {
+    same(vanaspati_penman_monteith_et(-5.0, 0.0, 10.0, -1.0, 2.0, 70.0, 101.3), 0.0, "pm never negative or nan");
+    var et: f64 = vanaspati_penman_monteith_et(10.0, 0.0, 20.0, 1.0, F64_NAN, 70.0, 101.3);
+    assert(f64_is_finite(et), "pm never negative or nan: NaN wind floors to 0.5 m/s");
+    less(0.0, et, "pm never negative or nan: NaN wind floors to 0.5 m/s");
+    return 0;
+}
+
+fn test_pm_higher_vpd_more_et(): i64 {
+    var low: f64 = vanaspati_penman_monteith_et(15.0, 0.0, 25.0, 0.5, 2.0, 70.0, 101.3);
+    var high: f64 = vanaspati_penman_monteith_et(15.0, 0.0, 25.0, 3.0, 2.0, 70.0, 101.3);
+    less(low, high, "pm higher vpd more et");
+    return 0;
+}
+
+fn test_pm_higher_resistance_less_et(): i64 {
+    var open_: f64 = vanaspati_penman_monteith_et(15.0, 0.0, 25.0, 1.5, 2.0, 50.0, 101.3);
+    var closed: f64 = vanaspati_penman_monteith_et(15.0, 0.0, 25.0, 1.5, 2.0, 500.0, 101.3);
+    less(closed, open_, "pm higher resistance less et: closed stomata should reduce ET");
+    return 0;
+}
+
+fn test_pm_more_radiation_more_et(): i64 {
+    var cloudy: f64 = vanaspati_penman_monteith_et(5.0, 0.0, 25.0, 1.5, 2.0, 70.0, 101.3);
+    var sunny: f64 = vanaspati_penman_monteith_et(20.0, 0.0, 25.0, 1.5, 2.0, 70.0, 101.3);
+    less(cloudy, sunny, "pm more radiation more et");
+    return 0;
+}
+
+fn test_surface_resistance_basic(): i64 {
+    # gs = 0.25 mol/m²/s, LAI = 4
+    var rs: f64 = vanaspati_surface_resistance(0.25, 4.0);
+    # canopy_g = 0.25 × 4 × 0.0224 = 0.0224, rs = 1/0.0224 ≈ 44.6
+    near(rs, 44.6, 1.0, "surface resistance basic");
+    return 0;
+}
+
+fn test_surface_resistance_decreases_with_lai(): i64 {
+    var sparse: f64 = vanaspati_surface_resistance(0.25, 1.0);
+    var dense: f64 = vanaspati_surface_resistance(0.25, 6.0);
+    less(dense, sparse, "surface resistance decreases with lai: more leaves = less resistance");
+    return 0;
+}
+
+fn test_reference_et_summer(): i64 {
+    var et0: f64 = vanaspati_reference_et(15.0, 25.0, 1.5, 2.0);
+    # FAO-56 Eq. 6 gives 5.85 mm/day for these inputs
+    near(et0, 5.85, 0.05, "reference et summer");
+    return 0;
+}
+
+fn test_reference_et_winter_low(): i64 {
+    var et0: f64 = vanaspati_reference_et(3.0, 5.0, 0.3, 1.0);
+    less(et0, 2.0, "reference et winter low: winter ET should be low");
+    return 0;
+}
+
+# The full FAO-56 Eq. 3, with the density of air from the gas law and a surface resistance of 70 s/m, is within 1% of
+# the paper's rounded Eq. 6, whose 900 is 891 unrounded. 1.0.1 gave Eq. 3 for the reference; Eq. 6 defines it.
+fn test_pm_near_reference_et(): i64 {
+    var rn: f64[4];
+    var t: f64[4];
+    var vpd: f64[4];
+    var u2: f64[4];
+    rn[0] = 15.0; t[0] = 25.0; vpd[0] = 1.5; u2[0] = 2.0;
+    rn[1] = 3.0; t[1] = 5.0; vpd[1] = 0.3; u2[1] = 1.0;
+    rn[2] = 0.0; t[2] = 30.0; vpd[2] = 3.0; u2[2] = 5.0;
+    rn[3] = 20.0; t[3] = 35.0; vpd[3] = 4.0; u2[3] = 4.0;
+    var i = 0;
+    while (i < 4) {
+        var pm: f64 = vanaspati_penman_monteith_et(rn[i], 0.0, t[i], vpd[i], u2[i], 70.0, 101.3);
+        var eq6: f64 = vanaspati_reference_et(rn[i], t[i], vpd[i], u2[i]);
+        near(pm / eq6, 1.0, 0.01, "penman monteith near the reference ET");
+        differ(pm, eq6, "penman monteith is not the reference ET");
+        i = i + 1;
+    }
+    return 0;
+}
+
+# FAO-56 Example 18 (Brussels, 6 July): 3.88 mm/day by Eq. 6. The example is at 100.1 kPa, the function at 101.3.
+fn test_reference_et_example_18(): i64 {
+    near(vanaspati_reference_et(13.28, 16.9, 0.589, 2.078), 3.88, 0.01, "reference et example 18");
+    return 0;
+}
+
+# With nothing open to the air no vapour passes at all; 1.0.1 has f32::MAX.
+fn test_surface_resistance_with_nothing_to_divide_by(): i64 {
+    same(vanaspati_surface_resistance(0.0, 4.0), F64_INFINITY, "surface resistance zero conductance");
+    same(vanaspati_surface_resistance(0.25, 0.0), F64_INFINITY, "surface resistance zero lai");
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    test_group("evapotranspiration");
+    test_svp_slope_at_20c();
+    test_svp_slope_increases_with_temp();
+    test_psychrometric_at_sea_level();
+    test_pm_typical_summer_day();
+    test_pm_zero_vpd_keeps_radiation_term();
+    test_pm_zero_radiation_keeps_aerodynamic_term();
+    test_pm_fao56_example_18();
+    test_pm_never_negative_or_nan();
+    test_pm_higher_vpd_more_et();
+    test_pm_higher_resistance_less_et();
+    test_pm_more_radiation_more_et();
+    test_surface_resistance_basic();
+    test_surface_resistance_decreases_with_lai();
+    test_reference_et_summer();
+    test_reference_et_winter_low();
+    test_pm_near_reference_et();
+    test_reference_et_example_18();
+    test_surface_resistance_with_nothing_to_divide_by();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

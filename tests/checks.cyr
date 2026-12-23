@@ -1,0 +1,33 @@
+# checks.cyr — what the test files say of numbers. Each fails for a NaN.
+
+# got is want.
+fn same(got: f64, want: f64, what: cstring): i64 {
+    assert(got == want, what);
+    return 0;
+}
+
+# a and b are different numbers.
+fn differ(a: f64, b: f64, what: cstring): i64 {
+    assert(a < b || a > b, what);
+    return 0;
+}
+
+# a < b.
+fn less(a: f64, b: f64, what: cstring): i64 {
+    assert(a < b, what);
+    return 0;
+}
+
+# a <= b.
+fn at_most(a: f64, b: f64, what: cstring): i64 {
+    assert(a <= b, what);
+    return 0;
+}
+
+# got is less than `within` from want.
+fn near(got: f64, want: f64, within: f64, what: cstring): i64 {
+    var off: f64 = got - want;
+    if (off < 0.0) { off = 0.0 - off; }
+    assert(off < within, what);
+    return 0;
+}

@@ -4,18 +4,28 @@
 
 **Vanaspati** (वनस्पति — Sanskrit: lord of the forest, plant/tree) — botany and plant behavior engine for growth, photosynthesis, seasonal cycles, and ecosystems
 
-- **Type**: Library crate
+- **Type**: Cyrius library, consumed as `dist/vanaspati.cyr`; a port of the Rust crate 1.0.1
 - **License**: GPL-3.0
-- **MSRV**: 1.100
+- **Toolchain**: Cyrius 6.7.24, pinned in `cyrius.cyml`
 - **Version**: 1.0.1
 
 ## Consumers
 
 kiran (game engine), joshua (ecosystem simulation), garjan (sound synthesis), jantu (creature AI)
 
-**Depends on**: hisab (math primitives)
+**Depends on**: the Cyrius standard library alone
 
-**Modules**: growth, photosynthesis, season, root, pollination, ecosystem, logging (optional)
+**Modules**: the list is `[lib] modules` in `cyrius.cyml`; `docs/architecture/overview.md` says what each holds
+
+## Accuracy (the goal of this library)
+
+- **Truth is exact mathematics and cited sources, never an implementation's output**: not the Rust crate's, not the port's own.
+- **One error limit for every function, never raised**: less than 1 ulp from the exact value of the documented model (`docs/adr/002-one-error-limit.md`).
+- **Results are identical on every target.** Slower is acceptable.
+- Models documented as simplified stay as they are; better ones go on the roadmap. Every conflict goes to the maintainer with both values, and into `docs/development/conflicts.md`.
+- Formulas are worked in `VanaspatiNum` (`src/num.cyr`) and rounded once: integers over an integer, dividing last; `_vanaspati_sum` for three or more terms of mixed sign.
+- A new function needs its definition in `scripts/truth/model.py`, written from the source and not from the code; then `python3 scripts/truth/gen.py`.
+- `rust-old/` is frozen: read it as text, never build it for a check.
 
 ## Development Process
 
@@ -23,7 +33,7 @@ kiran (game engine), joshua (ecosystem simulation), garjan (sound synthesis), ja
 
 0. Read roadmap, CHANGELOG, and open issues — know what was intended before auditing what was built
 1. Test + benchmark sweep of existing code
-2. Cleanliness check: `cargo fmt --check`, `cargo clippy --all-features --all-targets -- -D warnings`, `cargo audit`, `cargo deny check`, `RUSTDOCFLAGS="-D warnings" cargo doc --all-features --no-deps`
+2. Cleanliness check: `bash scripts/gates.sh` (the lock, the truth rows, build and bundle, the suites on three targets, fmt, lint, docs, fuzzing, coverage, benches)
 3. Get baseline benchmarks (`./scripts/bench-history.sh`)
 4. Internal deep review — gaps, optimizations, security, logging/errors, docs
 5. External research — domain completeness, missing capabilities, best practices, world-class accuracy
@@ -35,7 +45,7 @@ kiran (game engine), joshua (ecosystem simulation), garjan (sound synthesis), ja
 ### Work Loop (continuous)
 
 1. Work phase — new features, roadmap items, bug fixes
-2. Cleanliness check: `cargo fmt --check`, `cargo clippy --all-features --all-targets -- -D warnings`, `cargo audit`, `cargo deny check`, `RUSTDOCFLAGS="-D warnings" cargo doc --all-features --no-deps`
+2. Cleanliness check: `bash scripts/gates.sh` (the lock, the truth rows, build and bundle, the suites on three targets, fmt, lint, docs, fuzzing, coverage, benches)
 3. Test + benchmark additions for new code
 4. Run benchmarks (`./scripts/bench-history.sh`)
 5. Internal review — performance, memory, security, throughput, correctness
@@ -44,7 +54,7 @@ kiran (game engine), joshua (ecosystem simulation), garjan (sound synthesis), ja
 8. Run benchmarks again — prove the wins
 9. If audit heavy → return to step 5
 10. Documentation — update CHANGELOG, roadmap, docs
-11. Version check — VERSION, Cargo.toml, recipe all in sync
+11. Version check — `VERSION` (which `cyrius.cyml` reads), this file, the bundle and the recipe all in sync: `./scripts/version-bump.sh`
 12. Return to step 1
 
 ### Task Sizing
@@ -64,17 +74,13 @@ kiran (game engine), joshua (ecosystem simulation), garjan (sound synthesis), ja
 
 - **Never skip benchmarks.** Numbers don't lie. The CSV history is the proof.
 - **Tests + benchmarks are the way.** Minimum 80%+ coverage target.
-- **Own the stack.** If an AGNOS crate wraps an external lib, depend on the AGNOS crate.
+- **Own the stack.** If an AGNOS library does it, depend on that rather than on something outside.
 - **No magic.** Every operation is measurable, auditable, traceable.
-- **`#[non_exhaustive]`** on all public enums.
-- **`#[must_use]`** on all pure functions.
-- **`#[inline]`** on hot-path functions.
-- **`write!` over `format!`** — avoid temporary allocations.
-- **Cow over clone** — borrow when you can, allocate only when you must.
-- **Vec arena over HashMap** — when indices are known, direct access beats hashing.
-- **Feature-gate optional deps** — consumers pull only what they need.
-- **tracing on all operations** — structured logging for audit trail.
-- **No `unwrap()` or `panic!()`** in library code — return errors or safe defaults.
+- **`#must_use`** on all pure functions, and a doc comment on every function.
+- **Borrow when you can, allocate only when you must.** Only JSON, messages and the drawing records allocate.
+- **Optional parts behind a define** — consumers pull only what they need.
+- **An event for every operation** (`_vanaspati_trace`), compiled with `-D VANASPATI_LOGGING`.
+- **Library code never ends the program** — it returns error codes, documented numbers or NaN.
 - **Units in comments** — always annotate physical quantities (meters, kg, Newtons, radians, mol, W/m2).
 
 ## DO NOT
@@ -82,9 +88,10 @@ kiran (game engine), joshua (ecosystem simulation), garjan (sound synthesis), ja
 - **Do not commit or push** — the user handles all git operations (commit, push, tag)
 - **NEVER use `gh` CLI** — use `curl` to GitHub API only
 - Do not add unnecessary dependencies — keep it lean
-- Do not `unwrap()` or `panic!()` in library code
+- Do not exit or abort in library code
 - Do not skip benchmarks before claiming performance improvements
-- Do not commit `target/` or `Cargo.lock` (library crates only)
+- Do not commit `build/` or `tests/golden/`; `lib/`, `cyrius.lock` and `dist/` are committed
+- Do not edit `lib/` or `dist/` by hand: `cyrius deps` and `cyrius distlib` write them
 
 ## Documentation Structure
 
@@ -93,7 +100,7 @@ Root files (required):
   README.md          — quick start, features, dependency stack, consumers, license
   CHANGELOG.md       — per-version changes (Added/Changed/Fixed/Removed)
   CLAUDE.md          — this file (development process, principles, DO NOTs)
-  CONTRIBUTING.md    — fork, branch, make check, PR workflow
+  CONTRIBUTING.md    — fork, branch, gates, PR workflow
   SECURITY.md        — supported versions, scope, reporting
   CODE_OF_CONDUCT.md — Contributor Covenant
   LICENSE            — GPL-3.0
