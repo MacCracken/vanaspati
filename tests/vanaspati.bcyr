@@ -137,6 +137,16 @@ fn run_dispersal_distance_gravity(): i64 {
     return load64(&x);
 }
 
+fn run_seed_profile_dispersal_distance(): i64 {
+    var seed: VanaspatiSeedProfile = vanaspati_seed_profile_maple();
+    var x: f64 = vanaspati_seed_profile_dispersal_distance(&seed, 20.0, 5.0);
+    return load64(&x);
+}
+
+fn run_event_to_growth_stage_perennial(): i64 {
+    return vanaspati_event_to_growth_stage_perennial(VANASPATI_PHENOLOGICAL_EVENT_LEAF_OUT);
+}
+
 fn run_dispersal_probability_wind(): i64 {
     var x: f64 = vanaspati_dispersal_probability(VANASPATI_DISPERSAL_METHOD_WIND, 50.0);
     return load64(&x);
@@ -479,6 +489,11 @@ fn run_light_compensation_point(): i64 {
     return load64(&x);
 }
 
+fn run_light_compensation_point_saturating(): i64 {
+    var x: f64 = vanaspati_light_compensation_point_saturating(1.5, 0.05, 20.0);
+    return load64(&x);
+}
+
 fn run_pft_from_type(): i64 {
     var x: VanaspatiPftParams = vanaspati_pft_params_from_type(VANASPATI_PFT_TYPE_TEMPERATE_BROADLEAF_DECIDUOUS);
     return load64(&x);
@@ -515,6 +530,12 @@ fn run_daily_som_turnover(): i64 {
     var sc: VanaspatiSoilCarbon = vanaspati_soil_carbon_temperate_forest();
     var f: VanaspatiSomFluxes = vanaspati_daily_som_turnover(&sc, 0.005, 20.0, 0.5);
     return load64(&f);
+}
+
+fn run_daily_som_budget(): i64 {
+    var sc: VanaspatiSoilCarbon = vanaspati_soil_carbon_temperate_forest();
+    var b: VanaspatiSomBudget = vanaspati_daily_som_budget(&sc, 0.005, 20.0, 0.5);
+    return load64(&b);
 }
 
 # What a simulated year of days costs.
@@ -665,6 +686,10 @@ fn main(): i64 {
     measure("som_turnover_365_days", &run_som_turnover_365_days, YEARS);
     measure("water_balance_365_days", &run_water_balance_365_days, YEARS);
     measure("nitrogen_balance_365_days", &run_nitrogen_balance_365_days, YEARS);
+    measure("light_compensation_point_saturating", &run_light_compensation_point_saturating, CALLS);
+    measure("seed_profile_dispersal_distance", &run_seed_profile_dispersal_distance, CALLS);
+    measure("daily_som_budget", &run_daily_som_budget, CALLS);
+    measure("event_to_growth_stage_perennial", &run_event_to_growth_stage_perennial, CALLS);
     return 0;
 }
 

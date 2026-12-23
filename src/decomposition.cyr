@@ -335,8 +335,8 @@ fn vanaspati_som_transfer_fractions(pool): (f64, f64) {
 }
 
 # A day's soil carbon, in kg C/m2: what was respired, what went from the active pool to the slow and from the slow to
-# the passive, and the litter that came in. The pools' total changes by the litter less what was respired; what the slow
-# and passive pools give back to the active one stays inside and has no field.
+# the passive, and the litter that came in. The pools' total changes by the litter less what was respired. What the slow
+# and passive pools give back to the active one stays inside and has no field: VanaspatiSomBudget has it.
 struct VanaspatiSomFluxes {
     heterotrophic_respiration: f64; active_to_slow: f64; slow_to_passive: f64; litter_to_active: f64;
 }
@@ -368,6 +368,48 @@ fn vanaspati_som_fluxes_from_json(m: *VanaspatiSomFluxes, p, n, err: *VanaspatiE
     t.litter_to_active = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 3, "litter_to_active"));
     var e = _vanaspati_json_close(&r);
     if (e == VANASPATI_ERR_NONE) { memcpy(m, &t, sizeof(VanaspatiSomFluxes)); }
+    return e;
+}
+
+# All of a day's soil carbon, in kg C/m2: the four flows of VanaspatiSomFluxes, and what the slow and the passive pool
+# give back to the active one. Each pool's change follows from them: the slow pool gains active_to_slow, and loses
+# slow_to_passive and slow_to_active and what of its own is respired, which is 55 for each 3 and 42 of these.
+struct VanaspatiSomBudget {
+    heterotrophic_respiration: f64; active_to_slow: f64; slow_to_passive: f64; litter_to_active: f64;
+    slow_to_active: f64; passive_to_active: f64;
+}
+
+# Appends `m` as JSON, a NaN or an infinity as null, which the reader refuses. Returns VANASPATI_ERR_NONE or
+# VANASPATI_ERR_OUT_OF_MEMORY.
+#must_use
+fn vanaspati_som_budget_to_json(m: *VanaspatiSomBudget, out: *VanaspatiBuf): i64 {
+    var before = out.len;
+    var e = _vanaspati_buf_cstr(out, "{");
+    e = e | _vanaspati_json_put_key(out, "heterotrophic_respiration")
+    | _vanaspati_json_put_f64(out, m.heterotrophic_respiration);
+    e = e | _vanaspati_json_put_key(out, "active_to_slow") | _vanaspati_json_put_f64(out, m.active_to_slow);
+    e = e | _vanaspati_json_put_key(out, "slow_to_passive") | _vanaspati_json_put_f64(out, m.slow_to_passive);
+    e = e | _vanaspati_json_put_key(out, "litter_to_active") | _vanaspati_json_put_f64(out, m.litter_to_active);
+    e = e | _vanaspati_json_put_key(out, "slow_to_active") | _vanaspati_json_put_f64(out, m.slow_to_active);
+    e = e | _vanaspati_json_put_key(out, "passive_to_active") | _vanaspati_json_put_f64(out, m.passive_to_active);
+    e = e | _vanaspati_buf_cstr(out, "}");
+    return _vanaspati_json_wrote(out, before, e);
+}
+
+# Reads the `n` bytes at `p` as such a JSON document into `m`, which a failure leaves as it was.
+#must_use
+fn vanaspati_som_budget_from_json(m: *VanaspatiSomBudget, p, n, err: *VanaspatiError): i64 {
+    var t: VanaspatiSomBudget;
+    var r: VanaspatiJson;
+    var v = _vanaspati_json_struct(&r, _vanaspati_json_open(&r, p, n, err), 6);
+    t.heterotrophic_respiration = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 0, "heterotrophic_respiration"));
+    t.active_to_slow = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 1, "active_to_slow"));
+    t.slow_to_passive = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 2, "slow_to_passive"));
+    t.litter_to_active = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 3, "litter_to_active"));
+    t.slow_to_active = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 4, "slow_to_active"));
+    t.passive_to_active = _vanaspati_json_f64(&r, _vanaspati_json_field(&r, v, 5, "passive_to_active"));
+    var e = _vanaspati_json_close(&r);
+    if (e == VANASPATI_ERR_NONE) { memcpy(m, &t, sizeof(VanaspatiSomBudget)); }
     return e;
 }
 
@@ -418,7 +460,7 @@ fn _vanaspati_som_part(held: VanaspatiNum, parts): VanaspatiNum {
     return held * _vanaspati_i(parts);
 }
 
-# What is in the pool `pool` after the day, where that is so: vanaspati_daily_som_turnover's sum again, from what the
+# What is in the pool `pool` after the day, where that is so: _vanaspati_som_day's sum again, from what the
 # pools hold. A pool that gives nothing or all it holds has a whole part of that in the sum, and its terms are exact.
 # Only a pool that gives a part, by an exponential, takes wide numbers. `here` is the day's part of a year at the best
 # moisture and 25 degrees C.
@@ -498,15 +540,10 @@ fn _vanaspati_som_left(s: *VanaspatiSoilCarbon, litter: VanaspatiNum, here: Vana
       _vanaspati_som_part(_vanaspati_n(s.passive), stays[VANASPATI_SOM_POOL_PASSIVE])) / _vanaspati_i(100);
 }
 
-# One day of `s`: `litter_input_kg_c_m2` (kg C/m2) joins the active pool, a negative input or a NaN being none, and then
-# each pool loses its turnover's share, times what temperature (degrees C) and moisture do to decay, to respiration, to
-# the next pool and back to the active one, by vanaspati_som_transfer_fractions. `moisture_fraction` is the share of the
-# pore space that holds water (water_content_mm / saturation_mm), held to 0 to 1, not the relative water content.
-# Returns the day's fluxes. The pools and what passes between them are CENTURY's, simplified: its litter goes through
-# pools of its own first, and the rates and the two factors here are not its.
+# One day of `s`, as vanaspati_daily_som_turnover and vanaspati_daily_som_budget have it. It sends no event.
 #must_use
-fn vanaspati_daily_som_turnover(s: *VanaspatiSoilCarbon, litter_input_kg_c_m2: f64, temp_celsius: f64,
-  moisture_fraction: f64): VanaspatiSomFluxes {
+fn _vanaspati_som_day(s: *VanaspatiSoilCarbon, litter_input_kg_c_m2: f64, temp_celsius: f64,
+  moisture_fraction: f64): VanaspatiSomBudget {
     var moisture = _vanaspati_unit(_vanaspati_n(moisture_fraction));
     var here = _vanaspati_soil_warmth(temp_celsius) * _vanaspati_soil_damp(moisture) / _vanaspati_i(365);
     var litter = _vanaspati_some(litter_input_kg_c_m2);
@@ -524,7 +561,9 @@ fn vanaspati_daily_som_turnover(s: *VanaspatiSoilCarbon, litter_input_kg_c_m2: f
     var hundred = _vanaspati_i(100);
     var to_slow = active_gone * _vanaspati_i(40) / hundred;
     var to_passive = slow_gone * _vanaspati_i(3) / hundred;
-    var back = (slow_gone * _vanaspati_i(42) + passive_gone * _vanaspati_i(45)) / hundred;
+    var slow_back = slow_gone * _vanaspati_i(42);
+    var passive_back = passive_gone * _vanaspati_i(45);
+    var back = (slow_back + passive_back) / hundred;
     var respired = (active_gone * _vanaspati_i(60) + (slow_gone + passive_gone) * _vanaspati_i(55)) / hundred;
 
     var active_left = _vanaspati_som_rest(active, active_gone, here, VANASPATI_SOM_POOL_ACTIVE) + back;
@@ -543,13 +582,46 @@ fn vanaspati_daily_som_turnover(s: *VanaspatiSoilCarbon, litter_input_kg_c_m2: f
     s.active = _vanaspati_f(active_left);
     s.slow = _vanaspati_f(slow_left);
     s.passive = _vanaspati_f(passive_left);
-    var f: VanaspatiSomFluxes;
+    var f: VanaspatiSomBudget;
     f.heterotrophic_respiration = _vanaspati_f(respired);
     f.active_to_slow = _vanaspati_f(to_slow);
     f.slow_to_passive = _vanaspati_f(to_passive);
     f.litter_to_active = _vanaspati_f(litter);
+    f.slow_to_active = _vanaspati_f(slow_back / hundred);
+    f.passive_to_active = _vanaspati_f(passive_back / hundred);
+    return f;
+}
+
+# One day of `s`: `litter_input_kg_c_m2` (kg C/m2) joins the active pool, a negative input or a NaN being none, and then
+# each pool loses its turnover's share, times what temperature (degrees C) and moisture do to decay, to respiration, to
+# the next pool and back to the active one, by vanaspati_som_transfer_fractions. `moisture_fraction` is the share of the
+# pore space that holds water (water_content_mm / saturation_mm), held to 0 to 1, not the relative water content.
+# Returns the day's fluxes. The pools and what passes between them are CENTURY's, simplified: its litter goes through
+# pools of its own first, and the rates and the two factors here are not its.
+#must_use
+fn vanaspati_daily_som_turnover(s: *VanaspatiSoilCarbon, litter_input_kg_c_m2: f64, temp_celsius: f64,
+  moisture_fraction: f64): VanaspatiSomFluxes {
+    var b: VanaspatiSomBudget = _vanaspati_som_day(s, litter_input_kg_c_m2, temp_celsius, moisture_fraction);
+    var f: VanaspatiSomFluxes;
+    f.heterotrophic_respiration = b.heterotrophic_respiration;
+    f.active_to_slow = b.active_to_slow;
+    f.slow_to_passive = b.slow_to_passive;
+    f.litter_to_active = b.litter_to_active;
     _vanaspati_trace("decomposition: daily_som_turnover",
       "litter_input temp_celsius moisture_fraction rh active slow passive", f.litter_to_active, temp_celsius,
       moisture_fraction, f.heterotrophic_respiration, s.active, s.slow, s.passive);
     return f;
+}
+
+# The same day of `s`, with all of its flows: what vanaspati_daily_som_turnover returns, and what the slow and the
+# passive pool give back to the active one.
+#must_use
+fn vanaspati_daily_som_budget(s: *VanaspatiSoilCarbon, litter_input_kg_c_m2: f64, temp_celsius: f64,
+  moisture_fraction: f64): VanaspatiSomBudget {
+    var b: VanaspatiSomBudget = _vanaspati_som_day(s, litter_input_kg_c_m2, temp_celsius, moisture_fraction);
+    _vanaspati_trace("decomposition: daily_som_budget",
+      "litter_input temp_celsius moisture_fraction rh slow_to_active passive_to_active active slow passive",
+      b.litter_to_active, temp_celsius, moisture_fraction, b.heterotrophic_respiration, b.slow_to_active,
+      b.passive_to_active, s.active, s.slow, s.passive);
+    return b;
 }

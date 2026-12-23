@@ -42,16 +42,21 @@ fn vanaspati_mortality_cause_from_json(out, p, n, err: *VanaspatiError): i64 {
     return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_mortality_cause_name, 7);
 }
 
-# The probability of dying of age in a day: Weibull's hazard (NIST/SEMATECH e-Handbook, 8.1.6.2), (3 / l) (t / l)^2 with
-# l = 0.8 times the longest life, at most 1. `current_age_days` is t and both are in days. A hazard is a rate, and the
-# day's probability while it is small. The 3 and the 0.8 are the library's own; with them one plant in seven outlives
-# `max_lifespan_days`. 0 when either is 0 or below.
+# The probability that a plant `current_age_days` (days) old, t, dies of age within the next day: 1 - e^(-(H(t + 1) -
+# H(t))) with H(t) = (t / s)^3, Weibull's cumulative hazard (NIST/SEMATECH e-Handbook, 8.1.6.2), and s = 0.8 times
+# `max_lifespan_days` (days), the longest life. So the days of a life multiply to what outlives it. The 3 and the 0.8
+# are the library's own; with them one plant in seven outlives `max_lifespan_days`. 0 when the age is below 0, or the
+# longest life 0 or below.
 #must_use
 fn vanaspati_age_mortality_rate(current_age_days: f64, max_lifespan_days: f64): f64 {
-    if (_vanaspati_no(current_age_days) || _vanaspati_no(max_lifespan_days)) { return 0.0; }
-    var scale = _vanaspati_n(max_lifespan_days) * _vanaspati_i(4) / _vanaspati_i(5);
-    var ratio = _vanaspati_n(current_age_days) / scale;
-    var rate: f64 = _vanaspati_f(_vanaspati_unit(_vanaspati_i(3) * ratio * ratio / scale));
+    if (_vanaspati_less(current_age_days, 0.0) || _vanaspati_no(max_lifespan_days)) { return 0.0; }
+    var age = _vanaspati_n(current_age_days);
+    var longest = _vanaspati_n(max_lifespan_days);
+    var one = _vanaspati_i(1);
+    # (t + 1)^3 - t^3 is 3 t (t + 1) + 1, and s^3 is 64 / 125 of the longest life's cube.
+    var cubes = _vanaspati_i(3) * age * (age + one) + one;
+    var hazard = cubes * _vanaspati_i(125) / _vanaspati_scale(longest * longest * longest, 6);
+    var rate: f64 = _vanaspati_f(_vanaspati_taken(hazard));
     _vanaspati_trace("mortality: age_mortality_rate", "current_age_days max_lifespan_days rate", current_age_days,
       max_lifespan_days, rate);
     return rate;
@@ -160,26 +165,26 @@ fn vanaspati_disease_mortality(stress_level: f64): f64 {
     return prob;
 }
 
-# The probability that a wind of `wind_speed_ms` (m/s) throws a tree: (speed / critical)^3 above half the critical
-# speed, at most 1, and 0 up to it, a simplification of the library's own. `critical_speed_ms` (m/s) is the speed that
-# surely throws it on dry soil, and `soil_saturation`, the share of the pore space that holds water, held to 0 to 1,
-# lowers it by up to 30%. The ratio is rounded to an f64 before it is compared with a half. 0 when either speed is 0 or
-# below.
+# The probability that a wind of `wind_speed_ms` (m/s) throws a tree: 0 up to half the critical speed, and from there on
+# (8 r^3 - 1) / 7, with r the wind over that speed, which rises from 0 to 1 at the critical speed and stays there. It is
+# a simplification of the library's own: what the cube of the wind has above its value at the half. `critical_speed_ms`
+# (m/s) is the speed that surely throws the tree on dry soil, and `soil_saturation`, the share of the pore space that
+# holds water, held to 0 to 1, lowers it by up to 30%. 0 when either speed is 0 or below.
 #must_use
 fn vanaspati_windthrow_mortality(wind_speed_ms: f64, critical_speed_ms: f64, soil_saturation: f64): f64 {
     if (_vanaspati_no(wind_speed_ms) || _vanaspati_no(critical_speed_ms)) { return 0.0; }
-    var wind = _vanaspati_n(wind_speed_ms) * _vanaspati_i(10);
+    var wind = _vanaspati_n(wind_speed_ms) * _vanaspati_i(20);
     var dry = _vanaspati_n(critical_speed_ms);
     var soaked = _vanaspati_unit(_vanaspati_n(soil_saturation));
     if (dry.e == _VANASPATI_E_INF && wind.e < _VANASPATI_E_INF && soaked.e < _VANASPATI_E_INF) { return 0.0; }
+    var ten = dry * _vanaspati_i(10);
     var wet = dry * soaked * _vanaspati_i(3);
-    # As an f64 the ratio is above a half when it is above 1/2 + 2^-54: when 2^54 wind > (2^53 + 1)(10 dry - wet), whose
-    # terms are exact.
-    var past = _vanaspati_sum(_vanaspati_scale(wind, 54), _vanaspati_neg(dry * _vanaspati_i(90071992547409930)),
-      _vanaspati_scale(wet, 53), wet);
-    if (_vanaspati_none(past)) { return 0.0; }
-    var ratio = wind / (dry * _vanaspati_i(10) - wet);
-    var prob: f64 = _vanaspati_f(_vanaspati_unit(ratio * ratio * ratio));
+    # u = 2 r - 1 is (20 wind - 10 dry + wet) / (10 dry - wet), of exact terms, and 8 r^3 - 1 is u (3 + u (3 + u)).
+    var over = _vanaspati_sum(wind, _vanaspati_neg(ten), wet, _vanaspati_zero());
+    if (_vanaspati_none(over)) { return 0.0; }
+    var three = _vanaspati_i(3);
+    var u = over / (ten - wet);
+    var prob: f64 = _vanaspati_f(_vanaspati_unit(u * (three + u * (three + u)) / _vanaspati_i(7)));
     _vanaspati_trace("mortality: windthrow_mortality", "wind_speed_ms critical_speed_ms soil_saturation prob",
       wind_speed_ms, critical_speed_ms, soil_saturation, prob);
     return prob;

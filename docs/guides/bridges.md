@@ -36,7 +36,7 @@ modules = ["dist/badal.cyr"]
 
 [deps.vanaspati]
 git = "https://github.com/MacCracken/vanaspati.git"
-tag = "2.1.0"
+tag = "2.2.0"
 modules = ["dist/vanaspati.cyr", "dist/vanaspati-weather.cyr"]
 ```
 
@@ -103,7 +103,7 @@ modules = ["dist/ushma.cyr"]
 
 [deps.vanaspati]
 git = "https://github.com/MacCracken/vanaspati.git"
-tag = "2.1.0"
+tag = "2.2.0"
 modules = ["dist/vanaspati.cyr", "dist/vanaspati-thermo.cyr"]
 ```
 
@@ -172,7 +172,7 @@ modules = ["dist/pravash.cyr"]
 
 [deps.vanaspati]
 git = "https://github.com/MacCracken/vanaspati.git"
-tag = "2.1.0"
+tag = "2.2.0"
 modules = ["dist/vanaspati.cyr", "dist/vanaspati-fluids.cyr"]
 ```
 

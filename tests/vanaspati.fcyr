@@ -257,6 +257,9 @@ fn main() {
     record(&vanaspati_soil_water_to_json, &vanaspati_soil_water_from_json, "soil_water", 6,
       "{\"soil_type\":\"SandyLoam\",\"depth_m\":0.1,\"water_content_mm\":25.0,"
       + "\"saturation_mm\":1e+300,\"field_capacity_mm\":-3.25,\"wilting_point_mm\":0.0}");
+    record(&vanaspati_som_budget_to_json, &vanaspati_som_budget_from_json, "som_budget", 6,
+      "{\"heterotrophic_respiration\":0.1,\"active_to_slow\":25.0,\"slow_to_passive\":1e+300,"
+      + "\"litter_to_active\":-3.25,\"slow_to_active\":0.0,\"passive_to_active\":1234567.875}");
     record(&vanaspati_som_fluxes_to_json, &vanaspati_som_fluxes_from_json, "som_fluxes", 4,
       "{\"heterotrophic_respiration\":0.1,\"active_to_slow\":25.0,\"slow_to_passive\":1e+300,"
       + "\"litter_to_active\":-3.25}");

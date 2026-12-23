@@ -2,7 +2,7 @@
 #
 # Rust 1.0.1: src/biomass.rs
 
-# A plant's biomass by organ, in kg: of dry mass in the presets, and of carbon from vanaspati_allocate.
+# A plant's biomass by organ, in kg of dry mass.
 struct VanaspatiBiomassPool { leaf_kg: f64; stem_kg: f64; root_kg: f64; reproductive_kg: f64; }
 
 # The pool of these four masses (kg).
@@ -105,15 +105,18 @@ fn vanaspati_allocation_strategy_from_json(out, p, n, err: *VanaspatiError): i64
     return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_allocation_strategy_name, 3);
 }
 
-# `hundredths` of a hundred of `total_carbon_g` (g), in kg.
+# The dry mass (kg) that `hundredths` of a hundred of `total_carbon_g` (g C) make, where ten thousand parts of it hold
+# `carbon` parts of carbon.
 #must_use
-fn _vanaspati_share_kg(total_carbon_g: f64, hundredths): f64 {
-    return _vanaspati_f(_vanaspati_n(total_carbon_g) * _vanaspati_i(hundredths) / _vanaspati_i(100000));
+fn _vanaspati_share_kg(total_carbon_g: f64, hundredths, carbon): f64 {
+    return _vanaspati_f(_vanaspati_n(total_carbon_g) * _vanaspati_i(hundredths) / _vanaspati_i(10 * carbon));
 }
 
-# A carbon gain of `total_carbon_g` (g C) shared among the organs, in kg of carbon. For a pool of dry mass divide by the
-# carbon in it, 0.50 kg/kg in wood and 0.39 in crops (Ryan 1991, Table 1). Nothing when the gain is 0 or below. NaN, all
-# four, for a value that is no strategy.
+# The dry mass (kg) that a carbon gain of `total_carbon_g` (g C) makes of each organ: its share of the carbon over the
+# carbon in a kilogram of it, 0.4685 kg in leaves, 0.4788 in stems, 0.4564 in roots and 0.4501 in flowers and fruits,
+# the means of all plants in Ma et al. (2018, Biogeosciences 15:693, Table 1). In their woody plants it is 0.474 to
+# 0.486, and in their crops 0.382 to 0.433. Nothing when the gain is 0 or below. NaN, all four, for a value that is no
+# strategy.
 #must_use
 fn vanaspati_allocate(total_carbon_g: f64, strategy): VanaspatiBiomassPool {
     var leaf = 0;
@@ -127,10 +130,10 @@ fn vanaspati_allocate(total_carbon_g: f64, strategy): VanaspatiBiomassPool {
     }
     if (_vanaspati_no(total_carbon_g)) { return _vanaspati_pool(0.0, 0.0, 0.0, 0.0); }
     var p: VanaspatiBiomassPool;
-    p.leaf_kg = _vanaspati_share_kg(total_carbon_g, leaf);
-    p.stem_kg = _vanaspati_share_kg(total_carbon_g, stem);
-    p.root_kg = _vanaspati_share_kg(total_carbon_g, root);
-    p.reproductive_kg = _vanaspati_share_kg(total_carbon_g, 100 - leaf - stem - root);
+    p.leaf_kg = _vanaspati_share_kg(total_carbon_g, leaf, 4685);
+    p.stem_kg = _vanaspati_share_kg(total_carbon_g, stem, 4788);
+    p.root_kg = _vanaspati_share_kg(total_carbon_g, root, 4564);
+    p.reproductive_kg = _vanaspati_share_kg(total_carbon_g, 100 - leaf - stem - root, 4501);
     _vanaspati_trace_of("biomass: allocate", "strategy", vanaspati_allocation_strategy_name(strategy),
       "total_carbon_g leaf_kg stem_kg root_kg reproductive_kg", total_carbon_g, p.leaf_kg, p.stem_kg, p.root_kg,
       p.reproductive_kg);

@@ -9,6 +9,9 @@ port; a NaN or an infinity follows from the rule beside it.
   text, since the crate is not built again. No test or gate uses any of them.
 - **2.0.0** is the first release in Cyrius. Its values come from the bundle it was released with.
 
+Sections 1 to 5 were written for 2.0.0 and 2.0.1. Where 2.2.0 changed the model of a function they name, section 9 has
+its values since.
+
 The decisions are explained in [ADR 003](../adr/003-accuracy-wins.md), and the error limit in [ADR
 002](../adr/002-one-error-limit.md).
 
@@ -22,6 +25,7 @@ The decisions are explained in [ADR 003](../adr/003-accuracy-wins.md), and the e
 | [6](#6-kept-although-a-published-number-differs) | What is kept although a published number differs |
 | [7](#7-documented-simplifications-kept) | Documented simplifications |
 | [8](#8-the-bridges-own-choices) | What the bridges of 2.1.0 choose for themselves |
+| [9](#9-at-odds-with-itself-changed-in-220) | Where the library was at odds with itself, changed in 2.2.0 |
 
 ## 1. A cited source says otherwise: changed in 2.0.0
 
@@ -187,7 +191,8 @@ The nine more are `dispersal_distance`, `dispersal_probability`, `daily_input`, 
 ## 5. Numbers that 2.0.0 computed wrongly
 
 2.0.0 claimed the error limit for all finite arguments. Twelve functions missed it at some, where terms of opposite
-sign cancel nearly all of 128 bits. They keep it in 2.0.1; [ADR 002](../adr/002-one-error-limit.md) says how.
+sign cancel nearly all of 128 bits. They keep it in 2.0.1; [ADR 002](../adr/002-one-error-limit.md) says how. The two
+rows of `windthrow_mortality` are of the model it had until 2.1.0, with its jump; both are 4.758098676964957e-17 now.
 
 | Function and arguments | 2.0.0 | Exact |
 |---|---|---|
@@ -226,14 +231,13 @@ no source. The better models are on [the roadmap](roadmap.md).
 | Carbon that mycorrhiza costs: ecto-, arbuscular, ericoid | 0.20, 0.15, 0.12 of net primary productivity | ecto-: 0.01 to 0.21 of it; arbuscular: up to 0.20 of the carbon fixed; ecto- and ericoid in the arctic: 0.08 to 0.17 of the carbon fixed | Hobbie (2006); Parniske (2008); Hobbie & Hobbie (2006). They count from two different wholes, and no source has the set |
 | Years between fires where plants are adapted to them | 15 | 15 for ponderosa pine savanna; 55 for chaparral (30 to 90) | USDA Forest Service, Fire Effects Information System. One number stands for all of them. The 200 years elsewhere have no source |
 | How far a pod throws its seed | 12 / √m metres, m in grams: 10.95 m for 1.2 g, 75.9 m for 0.025 g | 45 m at most for 1.2 g; 4 to 12 m for 0.025 g | Swaine & Beer (1977), *Hura crepitans*; Box et al. (2024), squirting cucumber. Heavier seeds go further, by about 42 m^(1/3), which comes near the greatest distances of these two (44.6 and 12.3 m) and is no published law |
-| Falling speed from a seed's mass | 4 m^0.3 m/s, m in grams: 2.0 for a maple key of 0.1 g | about 1.0 | Sipe & Linnerooth (1995): 0.99 m/s for silver maple. It has no source, and suits a seed without wings. The presets have speeds of their own |
+| Falling speed from a seed's mass | 4 m^0.3 m/s, m in grams: 2.0 for a maple key of 0.1 g | about 1.0 | Sipe & Linnerooth (1995): 0.99 m/s for silver maple. It has no source, and suits a seed without wings. The presets have speeds of their own, which `seed_profile_dispersal_distance` uses since 2.2.0 |
 | Falling speed of an acorn and of a coconut | 8 and 12 m/s | about 16 to 23, and 35 to 50 | A sphere's drag, by arithmetic; no measured speed was found |
 | What allelopathy hits first | germination, twice as sensitive as growth | the seedling's root or length | Haugland & Brandsæter (1996); Dornbos & Spencer (1990). They have the order the other way round, and no factor |
 | Half-life of an allelochemical | 30 days at 25 °C | juglone goes far faster in living soil | Von Kiparski et al. (2007); Schmidt (1988). No number of days was found |
 | Least light of a pioneer, a mid-successional and a climax species | 0.85, 0.5 and 0.2 of full light | eastern hemlock survives at 0.05; paper birch grows as much at 0.45 as in full light | USDA Forest Service, *Silvics of North America*. They are single species, and survival is not establishment |
 | Usual life of the three | 30, 150 and 500 years | paper birch matures at 60 to 70 and few pass 140 to 200; sugar maple 300 to 400, hemlock 800 and more | The same |
 | How much faster a pioneer grows, and slower a climax species | 2, 1 and 0.5 times | none found | |
-| Upkeep below 0 °C | 0.1 of the rate at 20 °C, in one step from 0.25 | 2^((T − 20)/10), which is 0.1 at −13.2 °C | Biome-BGC, as Golinkoff (2010) describes it. Nobody's measurement of frozen tissue was found |
 | Upkeep of wood | 0.010 kg C per kg N a day | 0.218 for living tissue (Ryan 1991), of which a twentieth, about what of wood is alive, is 0.0109 | With wood's nitrogen of 0.2 to 0.5% it gives 2e-5 to 5e-5 kg C per kg of wood a day, and the stems of four conifers that Ryan et al. (1995) measured come to about 2e-5 to 6e-5 at 20 °C |
 | Decay of litter at 25 °C: leaves, fine roots, wood, fruit | 1.5, 0.8, 0.1 and 3.0 a year | field means of about 0.8 for broad leaves, 0.4 for roots and 0.07 for wood, from 0.006 to 4.99 in all; none for fruit | Zhang et al. (2008), read off its Fig. 4, at whatever climate each site had, which is colder than 25 °C on the whole |
 | Decay of the active, slow and passive pools of soil carbon | 0.5, 0.02 and 0.001 a year: 2, 50 and 1,000 years | in the field 1 to 5, 20 to 40 and 200 to 1,500 years; at CENTURY's best 7.3, 0.2 and 0.0066 a year | Parton et al. (1987) and, for CENTURY's greatest rates, its manual (Metherell et al. 1993). Those hold at 35 °C and are reduced by CENTURY's own factors for warmth, moisture and texture. The library has other factors, so it has CENTURY's pools and not its rates |
@@ -254,8 +258,8 @@ no source. The better models are on [the roadmap](roadmap.md).
 
 ## 7. Documented simplifications: kept
 
-These are models that 1.0.1 documents as simplified. They are ported as they are, and the better ones are on [the
-roadmap](roadmap.md), with both values where there are two.
+These are models that 1.0.1 documents as simplified. They were ported as they are, and stay so until a release takes a
+better one from [the roadmap](roadmap.md), which has both values where there are two. Section 9 has those of 2.2.0.
 
 ## 8. The bridges' own choices
 
@@ -274,3 +278,55 @@ here are both values.
 | Density of a dry soil in `vanaspati_soil_material`: sand, sandy loam, loam, clay loam, clay | 1,458, 1,485, 1,458, 1,404 and 1,350 kg/m³ | 1,430, 1,460, 1,430, 1,390 and 1,330 | Saxton & Rawls (2006), Table 3, whose grains have 2,650 kg/m³. The heat properties are CLM5.0's (Technical Note, 2.6.3), whose grains have 2,700, a number that its formula for the conductivity of dry soil has in it too |
 | How long a rate lasts in `vanaspati_soak_ground` | the step: 261.7 mm soak into a metre of sand at 100 mm in an hour of six steps, 258.0 of sixty | 257.6 for the same rate followed second by second | Arithmetic. The rate falls as the soil fills, and a step has the one of its start. The guide asks for a step of a minute |
 | The straight line between two nodes in `vanaspati_soil_grid_celsius` | linear | a curve through more nodes | ushma's own scheme is of second order, as the line is |
+
+## 9. At odds with itself: changed in 2.2.0
+
+Units that did not meet, a jump where nothing jumps, a probability that was none. The column **2.1.0** is from the
+bundle it was released with, and 1.0.1 has the same models.
+
+### Five functions answer differently
+
+| Function and arguments | 2.1.0 | Now | Why |
+|---|---|---|---|
+| `allocate(1000, balanced)`: leaf, stem, root, reproductive (kg) | 0.3, 0.35, 0.3, 0.05: carbon, in a pool of dry mass | 0.6403415154749199, 0.7309941520467836, 0.6573181419807187, 0.11108642523883581 | Ma et al. (2018), Biogeosciences 15:693–702, Table 1, all plants: 46.85% of a leaf's dry mass is carbon, 47.88% of a stem's, 45.64% of a root's and 45.01% of a reproductive organ's |
+| `age_mortality_rate(0, 36500)` | 0 | 4.0165339818053417e-14 | The hazard at one moment is no probability of a day. Weibull's own is 1 − e^(−(H(t + 1) − H(t))), H(t) = (t / s)³, with s the same 0.8 of the greatest age |
+| `age_mortality_rate(30000, 36500)` | 0.0001084464175087464 | 0.00010844415193731017 | |
+| `age_mortality_rate(9, 10)` | 0.474609375 | 0.4109810219195675 | |
+| `maintenance_respiration(1, 1, −5)` (kg C a day) | 0.0218 | 0.03853731957466684 | A tenth of the rate at 20 °C below 0 °C and a quarter at 0 °C was a jump. Biome-BGC 4.2 has the one Q10 at every temperature, in `maint_resp.c` too. `partitioned_maintenance_respiration` follows |
+| `maintenance_respiration(1, 1, −20)` | 0.0218 | 0.013625 | |
+| `windthrow_mortality(15.1, 30, 0)` | 0.1275167037037037 | 0.002876232804232794 | r³ from half the critical speed on, and 0 below, jumped by 0.125 there |
+| `windthrow_mortality(24, 30, 0)` | 0.512 | 0.4422857142857143 | |
+
+**Settled by the maintainer: the shape of `windthrow_mortality`.** That the jump goes follows from the model's own words, a threshold and a
+certain fall. What replaces it does not: no source gives the probability for a tree in this form. Both of these are 0 at
+half the critical speed and 1 at it:
+
+| Wind over critical speed | 2.1.0: r³ | Now: (8 r³ − 1) / 7 | The other: (2 r − 1)³ |
+|---|---|---|---|
+| 0.5 | 0 | 0 | 0 |
+| 0.6 | 0.216 | 0.104 | 0.008 |
+| 0.75 | 0.421875 | 0.3392857142857143 | 0.125 |
+| 0.8 | 0.512 | 0.4422857142857143 | 0.216 |
+| 0.9 | 0.729 | 0.6902857142857143 | 0.512 |
+| 1 | 1 | 1 | 1 |
+
+The first is the least change: the same cube, less its value at the half. The second is the form that Klawa & Ulbrich
+(2003), Natural Hazards and Earth System Sciences 3:725–732, have for insured losses in storms, the cube of what the
+wind has above a threshold; it is for buildings, and starts far more gently. The maintainer had both and kept the first,
+on 2026-12-23.
+
+**Not taken: other shares of carbon.** The roadmap named 0.50 for wood and 0.39 for crops (Ryan 1991), which gives 2,000
+and 2,564 g of dry mass for 1,000 g of carbon where the library now gives 2,140. `allocate` does not know a tree from a
+crop, and Ma et al. have a number for each organ. In the same table woody plants have 47.4 to 48.6% and crops 38.2 to
+43.3%.
+
+### Four functions beside the old ones
+
+The old ones are as they were, since each says what it does.
+
+| What | The old one | The new one |
+|---|---|---|
+| Light that pays for respiration of 1, quantum yield 0.05, 20 at most (µmol/m²/s) | `light_compensation_point`: 20, by the curve's first slope | `light_compensation_point_saturating`: 20.517317755020212, where `photosynthesis_rate` gives 1 |
+| How far the wind takes a maple key from 20 m up at 5 m/s | `dispersal_distance`: 49.88155787422199 m, falling at the 2.0 m/s of its mass | `seed_profile_dispersal_distance`: 111.11111111111111 m, at its own 0.9 m/s |
+| What the slow and the passive pool give back to the active one | `daily_som_turnover`: in the pools, and not in its record | `daily_som_budget`: `slow_to_active` and `passive_to_active` too |
+| A tree at bud break and at leaf-out | `event_to_growth_stage`: germination and seedling, as in a first year | `event_to_growth_stage_perennial`: vegetative growth |

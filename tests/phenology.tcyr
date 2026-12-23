@@ -236,6 +236,21 @@ fn test_event_maps_to_stage(): i64 {
     return 0;
 }
 
+# A tree in spring is no seedling: bud break and leaf-out make it vegetative, and the rest is as in the first year.
+fn test_event_maps_to_stage_of_a_perennial(): i64 {
+    var event = VANASPATI_PHENOLOGICAL_EVENT_DORMANCY_BREAK;
+    while (event <= VANASPATI_PHENOLOGICAL_EVENT_DORMANCY_ONSET) {
+        var want = vanaspati_event_to_growth_stage(event);
+        if (event == VANASPATI_PHENOLOGICAL_EVENT_BUD_BREAK || event == VANASPATI_PHENOLOGICAL_EVENT_LEAF_OUT) {
+            assert(want != VANASPATI_GROWTH_STAGE_VEGETATIVE, "a first year's leaves are not yet vegetative growth");
+            want = VANASPATI_GROWTH_STAGE_VEGETATIVE;
+        }
+        assert_eq(vanaspati_event_to_growth_stage_perennial(event), want, "event maps to stage of a perennial");
+        event = event + 1;
+    }
+    return 0;
+}
+
 # 45 degrees F is 65/9 degrees C, and an hour there counts.
 fn test_chilling_ends_at_45_fahrenheit(): i64 {
     same(vanaspati_chilling_contribution(7.21), 1.0, "chilling ends at 45 F: 7.21");
@@ -277,6 +292,7 @@ fn main() {
     test_progress_dormancy_returns_zero();
     test_full_season_cycle();
     test_event_maps_to_stage();
+    test_event_maps_to_stage_of_a_perennial();
     test_chilling_ends_at_45_fahrenheit();
     return assert_summary();
 }

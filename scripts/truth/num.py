@@ -31,7 +31,7 @@ NONE = (ZERO, 0, 0)
 OPS = ["add", "sub", "mul", "div", "sqrt", "exp", "expm1", "ln", "pow", "sin_deg", "cos_deg", "acos", "f64", "exp2",
        "sin_turn", "cos_turn", "sum", "four", "taken", "expm1_near", "sin_near", "cos_near", "sin_part", "cos_part",
        "short", "scale", "neg", "times", "left", "of_left", "whole", "entry", "cmp", "lt", "max", "min", "clamp",
-       "unit", "some", "none", "ln2", "pi"]
+       "unit", "some", "none", "ln2", "pi", "ln_next"]
 # A term of _vanaspati_sum has its last bit at 2^-2304 or above, and is below 2^2112.
 LEAST, MOST = -2176, 2112
 
@@ -464,6 +464,16 @@ def directed(n, g, any_number, odd):
     add("four", NONE)
     add("expm1_near", number(-2, 0, 0x96F23EEFBDE5C09968CA1083DE5D2942))
     add("expm1_near", number(-2, 1, 0xB5DB50CCF1446BED4077131BF82BE873))
+    # ln(1 + x) from -1/4 to 1/2: both ends and their neighbours, 0, and an x of every size down to 2^-200 and far below.
+    for x in (number(-1, 1, TOP), number(-2, 1, ALL), number(-1, 0, ALL), number(-1, 0, TOP), NONE):
+        add("ln_next", x)
+    for e in (*range(-200, -1), -1074, -2100, -3300):
+        for s in (0, 1):
+            for m in (TOP, ALL, full()):
+                add("ln_next", number(e, s, m))
+    for _ in range(n):
+        add("ln_next", number(-1, 0, full()))
+        add("ln_next", any_number(-6, -2))
     return out
 
 
@@ -545,6 +555,8 @@ def answer(op, a, b, c, d):
         return v, 0 if exact(v) else 3
     if op == "ln":
         return mp.log(x), 7
+    if op == "ln_next":
+        return (x, 0) if x == R(0) else (mp.log1p(x), 7)
     if op == "pow":
         t = y * mp.log(x)                  # NaN for 1 to an infinite power, and for an infinity to the power 0
         if size(t) < R(1 << 20):

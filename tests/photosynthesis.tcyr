@@ -58,6 +58,26 @@ fn test_light_compensation_zero_yield(): i64 {
     return 0;
 }
 
+# At the curve's own point photosynthesis gives what is respired, and at the first slope's it falls short.
+fn test_light_compensation_on_the_curve(): i64 {
+    var k = 1;
+    while (k < 20) {
+        var rd: f64 = f64_from(k);
+        var point: f64 = vanaspati_light_compensation_point_saturating(rd, 0.05, 20.0);
+        near(vanaspati_photosynthesis_rate(20.0, 0.05, point), rd, 0.0000000000001,
+          "light compensation: the curve pays");
+        var slope: f64 = vanaspati_light_compensation_point(rd, 0.05);
+        less(slope, point, "light compensation: above the first slope's");
+        less(vanaspati_photosynthesis_rate(20.0, 0.05, slope), rd, "light compensation: the slope's falls short");
+        k = k + 1;
+    }
+    same(vanaspati_light_compensation_point_saturating(20.0, 0.05, 20.0), F64_INFINITY,
+      "light compensation: never paid");
+    near(vanaspati_light_compensation_point_saturating(0.000000001, 0.05, 20.0) / 0.00000002, 1.0, 0.000000001,
+      "light compensation: the first slope's for a little respiration");
+    return 0;
+}
+
 fn test_water_use_efficiency_basic(): i64 {
     var wue: f64 = vanaspati_water_use_efficiency(6.0, 3.0);
     near(wue, 2.0, 0.01, "water use efficiency basic");
@@ -388,6 +408,7 @@ fn main() {
     test_negative_light_returns_zero();
     test_light_compensation_point_basic();
     test_light_compensation_zero_yield();
+    test_light_compensation_on_the_curve();
     test_water_use_efficiency_basic();
     test_water_use_efficiency_zero_water();
     test_temp_factor_symmetric();

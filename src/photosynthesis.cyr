@@ -29,8 +29,7 @@ fn _vanaspati_light_curve(max_rate: VanaspatiNum, quantum_yield: VanaspatiNum, l
 
 # The light at which photosynthesis pays for respiration (umol photons/m2/s), Rd / a, by the light curve's first slope.
 # `respiration_rate` is Rd (umol CO2/m2/s) and `quantum_yield` a (mol CO2/mol photons). The curve itself bends, and its
-# point is higher, -(Pmax / a) ln(1 - Rd / Pmax): 20.5 and not 20 for Rd 1, a 0.05 and Pmax 20. 0 when either is 0 or
-# below.
+# point is higher: vanaspati_light_compensation_point_saturating has it. 0 when either is 0 or below.
 #must_use
 fn vanaspati_light_compensation_point(respiration_rate: f64, quantum_yield: f64): f64 {
     if (_vanaspati_no(quantum_yield) || _vanaspati_no(respiration_rate)) { return 0.0; }
@@ -38,6 +37,34 @@ fn vanaspati_light_compensation_point(respiration_rate: f64, quantum_yield: f64)
     _vanaspati_trace("photosynthesis: light_compensation_point", "respiration_rate quantum_yield point",
       respiration_rate, quantum_yield, point);
     return point;
+}
+
+# The same (umol photons/m2/s) on the curve itself, -(Pmax / a) ln(1 - Rd / Pmax): the light at which
+# vanaspati_photosynthesis_rate gives Rd. `max_rate` is Pmax (umol CO2/m2/s). It is 20.5 for Rd 1, a 0.05 and Pmax 20,
+# where the first slope has 20. Infinity when Rd is Pmax or more, since no light pays for it then. 0 when
+# `respiration_rate` or `quantum_yield` is 0 or below.
+#must_use
+fn vanaspati_light_compensation_point_saturating(respiration_rate: f64, quantum_yield: f64, max_rate: f64): f64 {
+    if (_vanaspati_no(quantum_yield) || _vanaspati_no(respiration_rate)) { return 0.0; }
+    var yield = _vanaspati_n(quantum_yield);
+    var light = _vanaspati_light_for(_vanaspati_n(respiration_rate), _vanaspati_n(max_rate));
+    if (light.e != _VANASPATI_E_INF || _vanaspati_is_nan(yield)) { light = light / yield; }
+    var point: f64 = _vanaspati_f(light);
+    _vanaspati_trace("photosynthesis: light_compensation_point_saturating",
+      "respiration_rate quantum_yield max_rate point", respiration_rate, quantum_yield, max_rate, point);
+    return point;
+}
+
+# What the light must bring at the curve's first slope for it to reach `rate`, above 0: -max_rate ln(1 - rate /
+# max_rate), all three in umol CO2/m2/s. The logarithm is taken of what is next to 1 while the ratio is small.
+#must_use
+fn _vanaspati_light_for(rate: VanaspatiNum, max_rate: VanaspatiNum): VanaspatiNum {
+    if (_vanaspati_is_nan(rate) || _vanaspati_is_nan(max_rate)) { return _vanaspati_nan(); }
+    if (_vanaspati_lt(rate, max_rate) == false) { return _vanaspati_inf(0); }
+    if (max_rate.e == _VANASPATI_E_INF) { return rate; }
+    var part = rate / max_rate;
+    if (part.e <= -2) { return _vanaspati_neg(max_rate * _vanaspati_ln_next(_vanaspati_neg(part))); }
+    return _vanaspati_neg(max_rate * _vanaspati_ln(_vanaspati_left(rate, max_rate)));
 }
 
 # Carbon gained for the water lost (g CO2/g H2O), both in grams over one area and time. 0 when the water is 0 or below.

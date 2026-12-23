@@ -1,12 +1,20 @@
-# biomass.tcyr — the scenarios of 1.0.1's biomass tests.
+# biomass.tcyr — the scenarios of 1.0.1's biomass tests, and the carbon in what vanaspati_allocate makes.
 
 include "src/vanaspati.cyr"
 include "tests/checks.cyr"
 
-fn test_allocate_balanced_sums_to_input(): i64 {
-    var pool_: VanaspatiBiomassPool = vanaspati_allocate(1000.0, VANASPATI_ALLOCATION_STRATEGY_BALANCED);
-    var total: f64 = vanaspati_biomass_pool_total_kg(&pool_);
-    near(total, 1.0, 0.001, "allocate balanced sums to input: 1000g should yield 1.0kg total");
+# The carbon in the organs is the carbon given, whatever the strategy: Ma et al. 2018, Table 1, has what each holds. A
+# kilogram of it makes 2.1 to 2.2 kg of dry mass, where 1.0.1 and 2.1.0 gave 1 kg, of carbon.
+fn test_allocate_keeps_the_carbon(): i64 {
+    var strategy = VANASPATI_ALLOCATION_STRATEGY_BALANCED;
+    while (strategy <= VANASPATI_ALLOCATION_STRATEGY_REPRODUCTIVE) {
+        var p: VanaspatiBiomassPool = vanaspati_allocate(1000.0, strategy);
+        var carbon: f64 = p.leaf_kg * 0.4685 + p.stem_kg * 0.4788 + p.root_kg * 0.4564 + p.reproductive_kg * 0.4501;
+        near(carbon, 1.0, 0.000000000000001, "allocate: the carbon given is in the organs");
+        less(2.13, vanaspati_biomass_pool_total_kg(&p), "allocate: dry mass is more than twice its carbon");
+        less(vanaspati_biomass_pool_total_kg(&p), 2.2, "allocate: and not much more");
+        strategy = strategy + 1;
+    }
     return 0;
 }
 
@@ -142,7 +150,7 @@ fn test_total_past_the_middle(): i64 {
 fn main() {
     alloc_init();
     test_group("biomass");
-    test_allocate_balanced_sums_to_input();
+    test_allocate_keeps_the_carbon();
     test_allocate_stressed_root_dominant();
     test_allocate_reproductive_dominant();
     test_allocate_zero_carbon();

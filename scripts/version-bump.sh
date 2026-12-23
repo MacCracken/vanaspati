@@ -3,7 +3,8 @@
 #
 # VERSION holds it, and cyrius.cyml reads it from there. CLAUDE.md, docs/development/state.md, the `tag` a reader of the
 # README or of a guide copies, and the bundles' headers name it too: the script writes all of them, or none when one of
-# the lines is not there. CHANGELOG.md is written by hand. scripts/gates.sh fails while any of them differs.
+# the lines is not there. CHANGELOG.md and the line X.Y.x in SECURITY.md are written by hand. scripts/gates.sh
+# fails while any of them differs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 VERSION="${1:?usage: ./scripts/version-bump.sh X.Y.Z}"

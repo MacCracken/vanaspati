@@ -45,8 +45,8 @@ mortality_cause litter_type som_pool respiration_component leaf_habit succession
 phenological_event herbivory_type fire_strategy mycorrhizal_type allelopathic_potency vegetative_method
 """.split()
 RECORDS = """
-growth_model soil_water water_fluxes root_system seed_profile biomass_pool soil_carbon som_fluxes pft_params
-soil_nitrogen nitrogen_fluxes growth_visualization root_visualization ecosystem_map seasonal_color
+growth_model soil_water water_fluxes root_system seed_profile biomass_pool soil_carbon som_fluxes som_budget
+pft_params soil_nitrogen nitrogen_fluxes growth_visualization root_visualization ecosystem_map seasonal_color
 """.split()
 OTHER = [e + end for e in ENUMS for end in ("_name", "_to_json", "_from_json")]
 OTHER += [r + end for r in RECORDS for end in ("_to_json", "_from_json")]
@@ -98,10 +98,14 @@ def signatures(which=""):
             structs.update(records(read("lib", partner + ".cyr")))
     for text in [read(m) for m in MANIFEST["lib"][which]["modules"]] if which else core:
         structs.update(records(text, "Vanaspati"))
+        # The private functions that write to the struct they are given first: who hands one on to them writes to it too.
+        helpers = [f for f, p, body in re.findall(r"^fn (_vanaspati_\w+)\((\w+): \*Vanaspati\w+(?:,[^)]*)?\)[^{]*\{(.*?)^\}",
+                                                  text, re.M | re.S) if re.search(r"\b%s\.\w+ = " % p, body)]
         for m in re.finditer(r"^fn vanaspati_(\w+)\(([^)]*)\)(?:: ([^{]+))? \{(.*?)^\}", text, re.M | re.S):
             params = [tuple((p.strip() + ":").split(":")[:2]) for p in m[2].replace("\n", " ").split(",") if p.strip()]
             params = [(n.strip(), t.strip()) for n, t in params]
-            writes = any(t.startswith("*") and re.search(r"\b%s\.\w+ = " % n, m[4]) for n, t in params)
+            writes = any(t.startswith("*") and (re.search(r"\b%s\.\w+ = " % n, m[4])
+                                                or any("%s(%s," % (f, n) in m[4] for f in helpers)) for n, t in params)
             fns[m[1]] = (params, (m[3] or "i64").strip(), writes)
         code = re.sub(r'"(?:\\.|[^"\\\n])*"|#[ \t#].*$', "", text, flags=re.M)              # no strings and comments
         named += re.findall(r"\bfn\s+vanaspati_(\w+)", code)

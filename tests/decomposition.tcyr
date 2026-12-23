@@ -352,6 +352,44 @@ fn test_som_transfer_fractions_match_century(): i64 {
     return 0;
 }
 
+# With what comes back from the slow and the passive pool every pool's own balance closes: what is respired of each is
+# 0.6 to 0.4, 0.55 to 0.03 + 0.42 and 0.55 to 0.45 of what goes on.
+fn test_som_budget_closes_each_pool(): i64 {
+    var sc: VanaspatiSoilCarbon = vanaspati_soil_carbon_temperate_forest();
+    var was: VanaspatiSoilCarbon = vanaspati_soil_carbon_temperate_forest();
+    var b: VanaspatiSomBudget = vanaspati_daily_som_budget(&sc, 0.002, 18.0, 0.5);
+    var back: f64 = b.slow_to_active + b.passive_to_active;
+    near(sc.active - was.active, b.litter_to_active - b.active_to_slow / 0.4 + back, 0.000000000000001,
+      "som budget: active");
+    near(sc.slow - was.slow, b.active_to_slow - (b.slow_to_passive + b.slow_to_active) / 0.45, 0.000000000000001,
+      "som budget: slow");
+    near(sc.passive - was.passive, b.slow_to_passive - b.passive_to_active / 0.45, 0.000000000000005,
+      "som budget: passive");
+    near(b.slow_to_active / b.slow_to_passive, 14.0, 0.0000000000001, "som budget: 0.42 back to 0.03 on");
+    return 0;
+}
+
+# The two functions have the same day.
+fn test_som_budget_is_the_turnover(): i64 {
+    var one: VanaspatiSoilCarbon = vanaspati_soil_carbon_grassland();
+    var two: VanaspatiSoilCarbon = vanaspati_soil_carbon_grassland();
+    var day = 0;
+    while (day < 365) {
+        var warm: f64 = f64_from(day % 40) - 10.0;
+        var f: VanaspatiSomFluxes = vanaspati_daily_som_turnover(&one, 0.001, warm, 0.5);
+        var b: VanaspatiSomBudget = vanaspati_daily_som_budget(&two, 0.001, warm, 0.5);
+        same(b.heterotrophic_respiration, f.heterotrophic_respiration, "som budget: respired");
+        same(b.active_to_slow, f.active_to_slow, "som budget: to the slow pool");
+        same(b.slow_to_passive, f.slow_to_passive, "som budget: to the passive pool");
+        same(b.litter_to_active, f.litter_to_active, "som budget: litter");
+        day = day + 1;
+    }
+    same(two.active, one.active, "som budget: the active pool after a year");
+    same(two.slow, one.slow, "som budget: the slow pool after a year");
+    same(two.passive, one.passive, "som budget: the passive pool after a year");
+    return 0;
+}
+
 # Carbon in less carbon out is the change of the pools, over 30 years of days.
 fn test_som_conservation_over_decades(): i64 {
     var sc: VanaspatiSoilCarbon = vanaspati_soil_carbon_grassland();
@@ -422,6 +460,8 @@ fn main() {
     test_som_multi_year_reaches_equilibrium();
     test_som_transfer_fractions_match_century();
     test_som_conservation_over_decades();
+    test_som_budget_closes_each_pool();
+    test_som_budget_is_the_turnover();
     return assert_summary();
 }
 

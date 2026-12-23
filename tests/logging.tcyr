@@ -219,6 +219,8 @@ fn test_plants(): i64 {
       vanaspati_photosynthesis_rate(20.0, 0.05, 500.0));
     row("photosynthesis: light_compensation_point respiration_rate=1.5 quantum_yield=0.05 point=#",
       vanaspati_light_compensation_point(1.5, 0.05));
+    row("photosynthesis: light_compensation_point_saturating respiration_rate=1.5 quantum_yield=0.05 max_rate=20"
+      + " point=#", vanaspati_light_compensation_point_saturating(1.5, 0.05, 20.0));
     row("photosynthesis: water_use_efficiency carbon_fixed=10 water_transpired=4 wue=2.5",
       vanaspati_water_use_efficiency(10.0, 4.0));
     row("photosynthesis: temperature_factor temp_celsius=18 optimum=25 factor=#",
@@ -293,6 +295,9 @@ fn test_water(): i64 {
       vanaspati_pollination_probability(VANASPATI_POLLINATION_METHOD_INSECT, 300.0));
     row("dispersal: dispersal_distance method=Wind seed_mass_g=0.05 release_height_m=20 wind_speed_m_s=4 distance=#",
       vanaspati_dispersal_distance(VANASPATI_DISPERSAL_METHOD_WIND, 0.05, 20.0, 4.0));
+    var seed: VanaspatiSeedProfile = vanaspati_seed_profile_maple();
+    row("dispersal: seed_profile_dispersal_distance method=Wind mass_g=0.1 terminal_velocity=0.9 release_height_m=20"
+      + " wind_speed_m_s=4 distance=#", vanaspati_seed_profile_dispersal_distance(&seed, 20.0, 4.0));
     row("dispersal: dispersal_probability method=Animal distance_m=300 prob=#",
       vanaspati_dispersal_probability(VANASPATI_DISPERSAL_METHOD_ANIMAL, 300.0));
 
@@ -353,6 +358,10 @@ fn test_carbon(): i64 {
     var som: VanaspatiSomFluxes = vanaspati_daily_som_turnover(&c, 0.25, 18.0, 0.4);
     row("decomposition: daily_som_turnover litter_input=0.25 temp_celsius=18 moisture_fraction=0.4 rh=# active=#"
       + " slow=# passive=#", som.heterotrophic_respiration, c.active, c.slow, c.passive);
+    var flows: VanaspatiSomBudget = vanaspati_daily_som_budget(&c, 0.25, 18.0, 0.4);
+    row("decomposition: daily_som_budget litter_input=0.25 temp_celsius=18 moisture_fraction=0.4 rh=#"
+      + " slow_to_active=# passive_to_active=# active=# slow=# passive=#", flows.heterotrophic_respiration,
+      flows.slow_to_active, flows.passive_to_active, c.active, c.slow, c.passive);
 
     row("respiration: maintenance_respiration biomass_kg=12 nitrogen_concentration=0.02 temp_celsius=18 r_m=#",
       vanaspati_maintenance_respiration(12.0, 0.02, 18.0));

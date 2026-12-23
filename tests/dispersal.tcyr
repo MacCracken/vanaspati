@@ -1,4 +1,4 @@
-# dispersal.tcyr — the scenarios of 1.0.1's dispersal tests.
+# dispersal.tcyr — the scenarios of 1.0.1's dispersal tests, and seeds that fall at their own speed.
 
 include "src/vanaspati.cyr"
 include "tests/checks.cyr"
@@ -99,6 +99,30 @@ fn test_animal_dispersal_constant(): i64 {
     return 0;
 }
 
+# The wind carries a seed for as long as it falls at its own speed; no other carrier asks for it.
+fn test_seed_falls_at_its_own_speed(): i64 {
+    var maple: VanaspatiSeedProfile = vanaspati_seed_profile_maple();
+    var own: f64 = vanaspati_seed_profile_dispersal_distance(&maple, 20.0, 5.0);
+    var by_mass: f64 = vanaspati_dispersal_distance(maple.method, maple.mass_g, 20.0, 5.0);
+    same(own, 111.11111111111111, "a maple key: 20 m x 5 m/s / 0.9 m/s");
+    near(own / by_mass, 2.2275, 0.0001, "a maple key: more than twice as far as by its mass");
+    maple.terminal_velocity = 0.45;
+    same(vanaspati_seed_profile_dispersal_distance(&maple, 20.0, 5.0), own * 2.0, "half the speed, twice as far");
+    return 0;
+}
+
+fn test_seed_profile_goes_as_its_mass_without_wind(): i64 {
+    var method = VANASPATI_DISPERSAL_METHOD_ANIMAL;
+    while (method <= VANASPATI_DISPERSAL_METHOD_EXPLOSIVE) {
+        var seed: VanaspatiSeedProfile = vanaspati_seed_profile_acorn();
+        seed.method = method;
+        same(vanaspati_seed_profile_dispersal_distance(&seed, 12.0, 3.0),
+          vanaspati_dispersal_distance(method, seed.mass_g, 12.0, 3.0), "another carrier: the same distance");
+        method = method + 1;
+    }
+    return 0;
+}
+
 fn main() {
     alloc_init();
     test_group("dispersal");
@@ -116,6 +140,8 @@ fn main() {
     test_water_dispersal_long_range();
     test_preset_masses_positive();
     test_animal_dispersal_constant();
+    test_seed_falls_at_its_own_speed();
+    test_seed_profile_goes_as_its_mass_without_wind();
     return assert_summary();
 }
 

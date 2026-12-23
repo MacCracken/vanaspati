@@ -1,4 +1,5 @@
-# mortality.tcyr — the scenarios of 1.0.1's mortality tests.
+# mortality.tcyr — the scenarios of 1.0.1's mortality tests, and what 2.2.0 changed: a day's deaths of age, and no jump
+# in the wind's.
 
 include "src/vanaspati.cyr"
 include "tests/checks.cyr"
@@ -10,8 +11,30 @@ fn test_age_mortality_increases_with_age(): i64 {
     return 0;
 }
 
-fn test_age_mortality_zero_at_birth(): i64 {
-    same(vanaspati_age_mortality_rate(0.0, 36500.0), 0.0, "age mortality zero at birth");
+# The first day has a probability too: 1.0.1's hazard at the age 0 is 0, and a day later it is not.
+fn test_age_mortality_next_to_none_at_birth(): i64 {
+    less(0.0, vanaspati_age_mortality_rate(0.0, 36500.0), "age mortality at birth: more than none");
+    less(vanaspati_age_mortality_rate(0.0, 36500.0), 0.0000000000001, "age mortality at birth: next to none");
+    return 0;
+}
+
+# What outlives every day of the longest life is Weibull's e^(-(1 / 0.8)^3), one plant in seven, however few the days.
+fn test_age_mortality_days_make_a_life(): i64 {
+    var life: i64[3];
+    life[0] = 1;
+    life[1] = 10;
+    life[2] = 3650;
+    var k = 0;
+    while (k < 3) {
+        var alive: f64 = 1.0;
+        var day = 0;
+        while (day < life[k]) {
+            alive = alive * (1.0 - vanaspati_age_mortality_rate(f64_from(day), f64_from(life[k])));
+            day = day + 1;
+        }
+        near(alive, 0.14183015908734254, 0.00000001, "age mortality: the days of a life multiply to what outlives it");
+        k = k + 1;
+    }
     return 0;
 }
 
@@ -156,6 +179,23 @@ fn test_windthrow_calm_is_zero(): i64 {
     return 0;
 }
 
+# From half the critical speed on the probability rises from 0 to 1, and no small step of the wind makes it jump: at no
+# speed does it rise by more than 24 / 7 of the wind's share of the critical speed.
+fn test_windthrow_does_not_jump(): i64 {
+    same(vanaspati_windthrow_mortality(15.0, 30.0, 0.0), 0.0, "windthrow: none at half the critical speed");
+    same(vanaspati_windthrow_mortality(30.0, 30.0, 0.0), 1.0, "windthrow: sure at the critical speed");
+    var before: f64 = 0.0;
+    var k = 1400;
+    while (k <= 3100) {
+        var now: f64 = vanaspati_windthrow_mortality(f64_from(k) / 100.0, 30.0, 0.0);
+        at_most(before, now, "windthrow: more wind, no less thrown");
+        less(now - before, 0.01 / 30.0 * 24.0 / 7.0, "windthrow: no jump");
+        before = now;
+        k = k + 1;
+    }
+    return 0;
+}
+
 fn test_windthrow_strong_wind(): i64 {
     var p: f64 = vanaspati_windthrow_mortality(35.0, 30.0, 0.0);
     less(0.5, p, "windthrow strong wind: wind above critical should cause high mortality");
@@ -184,7 +224,8 @@ fn main() {
     alloc_init();
     test_group("mortality");
     test_age_mortality_increases_with_age();
-    test_age_mortality_zero_at_birth();
+    test_age_mortality_next_to_none_at_birth();
+    test_age_mortality_days_make_a_life();
     test_age_mortality_high_near_max();
     test_age_mortality_zero_max_lifespan();
     test_age_mortality_negative_age();
@@ -209,6 +250,7 @@ fn main() {
     test_disease_stressed_higher();
     test_disease_max_stress_rate();
     test_windthrow_calm_is_zero();
+    test_windthrow_does_not_jump();
     test_windthrow_strong_wind();
     test_windthrow_saturated_soil_worse();
     test_windthrow_zero_wind();

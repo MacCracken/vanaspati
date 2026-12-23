@@ -275,6 +275,22 @@ def light_compensation_point(rd, a):
     return R(0) if rd <= R(0) or a <= R(0) else rd / a
 
 
+def hard_to_pay_for(g):
+    """A respiration next to the greatest rate, past which no light pays for it, or far below it, where the curve is straight."""
+    pmax, a = g.choice((20.0, 40.0, g.uniform(1, 60))), g.choice((0.05, g.uniform(0.01, 0.1)))
+    if g.random() < 0.5:
+        return [step(pmax, g.choice((0, -1, 1, -2, -g.randint(3, 10**6)))), a, pmax]
+    return [pmax * 2.0 ** -g.uniform(1, 200), a, pmax]
+
+
+@fn(F(0, 5), QY, PMAX, near=hard_to_pay_for)
+def light_compensation_point_saturating(rd, a, pmax):
+    """Where pmax (1 - e^(-a light / pmax)) is rd: at no light when rd is pmax or more."""
+    if rd <= R(0) or a <= R(0):
+        return R(0)
+    return INF() if rd >= pmax else -pmax * log1p(-rd / pmax) / a
+
+
 @fn(F(-5, 50), F(0, 500))
 def water_use_efficiency(carbon, water):
     return R(0) if water <= R(0) else carbon / water
@@ -611,6 +627,16 @@ def dispersal_distance(method, mass, height, wind):
     return (None, R(5000), height / 2, R(10000), 12 / sqrt(mass))[method]
 
 
+@fn(I(0, 4), F(0, 1500, 1.0, 0.001, 6.0), F(0, 15, 0.39, 0.9), F(0, 60), F(0, 20))
+def seed_profile_dispersal_distance(method, mass, falls, height, wind):
+    """The wind carries a seed for as long as it falls, at the speed that is its own."""
+    if method != 0:
+        return dispersal_distance(method, mass, height, wind)
+    if mass <= R(0) or height < R(0) or wind <= R(0) or falls <= R(0):
+        return R(0)
+    return height / falls * wind
+
+
 @fn(I(0, 4), F(0, 5000, 100.0))
 def dispersal_probability(method, far):
     return R(0) if far < R(0) else exp(-far / (100, 500, 3, 1000, 2)[method])
@@ -626,8 +652,10 @@ def biomass_pool_total_kg(leaf, stem, root, fruit):
 
 @fn(F(0, 1000, 100.0), I(0, 2))
 def allocate(grams, strategy):
+    """Dry mass, by the carbon in it: Ma et al. 2018, Biogeosciences 15:693, Table 1, all plants."""
     shares = (("0.30", "0.35", "0.30", "0.05"), ("0.15", "0.15", "0.65", "0.05"), ("0.15", "0.15", "0.10", "0.60"))
-    return [some(grams) * R(s) / 1000 for s in shares[strategy]]
+    carbon = ("0.4685", "0.4788", "0.4564", "0.4501")
+    return [some(grams) * R(s) / 1000 / R(c) for s, c in zip(shares[strategy], carbon)]
 
 
 @fn(F(0, 60, 25.0, 1.0), F(0, 0.01, 0.0048, 0.004))
@@ -645,10 +673,11 @@ def height_to_leaf_area(h, c):
 
 @fn(F(0, 80000), F(0, 180000, 73000.0))
 def age_mortality_rate(age, longest):
-    if age <= R(0) or longest <= R(0):
+    """1 - S(age + 1) / S(age) with Weibull's S(t) = e^(-(t / scale)^3)."""
+    if age < R(0) or longest <= R(0):
         return R(0)
     scale = R("0.8") * longest
-    return held(3 / scale * (age / scale) * (age / scale))
+    return gone((3 * age * age + 3 * age + 1) / (scale * scale * scale))
 
 
 def on_the_line(g):
@@ -696,7 +725,7 @@ def disease_mortality(stress):
 
 
 def half_the_speed(g):
-    """A wind at the middle between a half of the critical speed and the next f64, where the jump is."""
+    """A wind next to half the critical speed, from where on it throws trees."""
     if g.random() < 0.2:
         half = 2.0 ** -g.randint(0, 3)
         return [half * x if i < 2 else x for i, x in enumerate(g.choice((
@@ -711,7 +740,7 @@ def windthrow_mortality(wind, critical, wet):
     if wind <= R(0) or critical <= R(0):
         return R(0)
     part = wind / (critical * (1 - R("0.3") * held(wet)))
-    return R(0) if f64(part) <= R("0.5") else held(part * part * part)
+    return held((part * part * part - R("0.125")) / R("0.875"))
 
 
 # ── decomposition and soil carbon ───────────────────────────────────────────────────────────────────────────────────
@@ -842,22 +871,34 @@ def nearly_all_decays(g):
         pools = [x if i == which or g.random() < 0.5 else 0.0 for i, x in enumerate(pools)]
         return [*pools, g.choice((0.0, 0.002, trace(g))), t, m]
     pools[which] = 0.0
-    comes = daily_som_turnover(*map(R, (*pools, 0.0, t, m)))[4 + which]
+    comes = soil_day(*map(R, (*pools, 0.0, t, m)))[1][which]
     pools[which] = nudge(g, -comes)
     return [*pools, 0.0, t, m]
 
 
-@fn(POOL, POOL, POOL, F(0, 0.05, 0.002), TEMP, WETNESS, near=nearly_all_decays)
-def daily_som_turnover(a, s, p, litter, t, m):
+def soil_day(a, s, p, litter, t, m):
+    """The day's flows, the last two what the slow and the passive pool give back, and the pools after it."""
     here = warmth(t) * damp(m) / 365
     litter = some(litter)
     pools = [a + litter, s, p]
     lost = [some(least(x * R(k) * here, x)) for x, k in zip(pools, SOM)]
     air = lost[0] * R(CO2_LOST[0]) + lost[1] * R(CO2_LOST[1]) + lost[2] * R(CO2_LOST[2])
     to_slow, to_passive = lost[0] * R(ON[0]), lost[1] * R(ON[1])
-    back = lost[1] * (1 - R(ON[1]) - R(CO2_LOST[1])) + lost[2] * (1 - R(CO2_LOST[2]))
-    return [air, to_slow, to_passive, litter,
-            pools[0] - lost[0] + back, pools[1] - lost[1] + to_slow, pools[2] - lost[2] + to_passive]
+    back = [lost[1] * (1 - R(ON[1]) - R(CO2_LOST[1])), lost[2] * (1 - R(CO2_LOST[2]))]
+    return [air, to_slow, to_passive, litter, *back], [
+        pools[0] - lost[0] + back[0] + back[1], pools[1] - lost[1] + to_slow, pools[2] - lost[2] + to_passive]
+
+
+@fn(POOL, POOL, POOL, F(0, 0.05, 0.002), TEMP, WETNESS, near=nearly_all_decays)
+def daily_som_turnover(a, s, p, litter, t, m):
+    flows, pools = soil_day(a, s, p, litter, t, m)
+    return flows[:4] + pools
+
+
+@fn(POOL, POOL, POOL, F(0, 0.05, 0.002), TEMP, WETNESS, near=nearly_all_decays)
+def daily_som_budget(a, s, p, litter, t, m):
+    flows, pools = soil_day(a, s, p, litter, t, m)
+    return flows + pools
 
 
 # ── respiration ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -866,7 +907,8 @@ NCONC = F(0, 0.05, 0.02, 0.003)
 
 
 def upkeep(t):
-    return R("0.1") if t < R(0) else two_to((t - 20) / 10)
+    """A Q10 of 2 about 20 degrees C at any temperature, as maint_resp.c of Biome-BGC 4.2 has it."""
+    return two_to((t - 20) / 10)
 
 
 @fn(I(0, 1))
@@ -1173,6 +1215,12 @@ def phenological_progress(gdd, event):
 @fn(I(0, 6))
 def event_to_growth_stage(event):
     return (7, 1, 2, 4, 5, 6, 7)[event]
+
+
+@fn(I(0, 6))
+def event_to_growth_stage_perennial(event):
+    """What has roots and wood already puts out leaves: it is vegetative, and no seedling."""
+    return (7, 3, 3, 4, 5, 6, 7)[event]
 
 
 # ── nitrogen ────────────────────────────────────────────────────────────────────────────────────────────────────────

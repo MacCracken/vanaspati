@@ -58,7 +58,7 @@ dce = true
 
 [deps.vanaspati]
 git = "https://github.com/MacCracken/vanaspati.git"
-tag = "2.1.0"
+tag = "2.2.0"
 modules = ["dist/vanaspati.cyr"]
 ```
 
@@ -126,7 +126,7 @@ The gates need Python 3.11 or later with the system's MPFR (`libmpfr6`), `qemu-a
 
 ## Roadmap
 
-See [docs/development/roadmap.md](docs/development/roadmap.md) for completed work, better models and future features.
+See [docs/development/roadmap.md](docs/development/roadmap.md) for the work planned from 2.3.x on: better models and new features. What is done is in the [CHANGELOG](CHANGELOG.md).
 
 ## License
 

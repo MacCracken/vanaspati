@@ -40,7 +40,7 @@ use them up.
 - Coefficients are integers over an integer, and the division comes last, so an exact tie is seen as one.
 - State that changes daily (the soil's water, carbon and nitrogen) goes through the whole day unrounded.
 
-**Jumps.** Where a model jumps at a ratio (a growth stage, half the critical wind speed), the ratio counts as the f64
+**Jumps.** Where a model jumps at a ratio (a growth stage), the ratio counts as the f64
 nearest it, and is compared with the f64 nearest the documented threshold. That is what a caller who types such a
 number means: 0.15 m of 1 m is 15%. On which side of the threshold the ratio falls is decided exactly. A threshold
 that is itself no f64, such as the 45 °F of chilling hours, counts as the f64 nearest it.
@@ -57,8 +57,8 @@ processor's flush-to-zero or denormals-are-zero mode, and gets the same answers.
 - What an endless store of water, carbon or nitrogen holds after a part of it has left is endless, and 0 after all of it
   has: what a very large one tends to. A second argument that is infinite may make it NaN.
 - An enum value that is no variant is answered first, whatever the other arguments are: a number is NaN, a name is
-  `""`, a yes or no is false, a kind (`vanaspati_event_to_growth_stage`, the kinds among a plant type's parameters) is
-  -1, and a `_to_json` function returns `VANASPATI_ERR_INVALID_PARAMETER`.
+  `""`, a yes or no is false, a kind (`vanaspati_event_to_growth_stage` and its perennial fellow, the kinds among a
+  plant type's parameters) is -1, and a `_to_json` function returns `VANASPATI_ERR_INVALID_PARAMETER`.
 - A day of the year is a whole number, held to 1 to 365. One past 65,535 either way is no day: a number is NaN, and a
   season -1. It is what an f64 passed for a day looks like.
 - A count of elements below 0 or past 2^40 is no count: the answer is NaN, and nothing is read.

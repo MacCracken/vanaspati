@@ -39,7 +39,24 @@ fn test_maintenance_doubles_at_30c(): i64 {
 fn test_maintenance_frozen_reduced(): i64 {
     var warm: f64 = vanaspati_maintenance_respiration(100.0, 0.012, 20.0);
     var frozen: f64 = vanaspati_maintenance_respiration(100.0, 0.012, -5.0);
-    less(frozen, warm * 0.15, "maintenance frozen reduced: frozen should be ~10% of reference");
+    # 2^(-2.5): 1.0.1 and 2.1.0 had a flat 0.1 below 0 °C
+    near(frozen / warm, 0.17677669529663687, 0.000000000000001, "maintenance frozen reduced: by the same Q10");
+    return 0;
+}
+
+# The rate goes through 0 °C without a step, and halves for each 10 degrees on both sides of it.
+fn test_maintenance_has_no_step_at_freezing(): i64 {
+    var at: f64 = vanaspati_maintenance_respiration(100.0, 0.012, 0.0);
+    var below: f64 = vanaspati_maintenance_respiration(100.0, 0.012, -0.000001);
+    less(below, at, "maintenance at freezing: a little less below it");
+    near(below / at, 1.0, 0.0000001, "maintenance at freezing: no step");
+    var celsius: f64 = 20.0;
+    while (celsius > -40.0) {
+        near(vanaspati_partitioned_maintenance_respiration(2.0, 50.0, 10.0, 0.02, 0.003, celsius)
+          / vanaspati_partitioned_maintenance_respiration(2.0, 50.0, 10.0, 0.02, 0.003, celsius - 10.0), 2.0,
+          0.00000000000001, "maintenance at freezing: a Q10 of 2 on either side");
+        celsius = celsius - 5.0;
+    }
     return 0;
 }
 
@@ -137,10 +154,11 @@ fn test_partitioned_matches_single_pool_for_leaves(): i64 {
     return 0;
 }
 
-fn test_partitioned_frozen_is_ten_percent(): i64 {
+fn test_partitioned_frozen_by_the_same_q10(): i64 {
     var r20: f64 = vanaspati_partitioned_maintenance_respiration(5.0, 50.0, 20.0, 0.02, 0.004, 20.0);
     var frozen: f64 = vanaspati_partitioned_maintenance_respiration(5.0, 50.0, 20.0, 0.02, 0.004, -3.0);
-    near(frozen / r20, 0.1, 0.00001, "partitioned frozen is ten percent");
+    # 2^(-2.3)
+    near(frozen / r20, 0.20306309908861986, 0.000001, "partitioned frozen by the same q10");
     return 0;
 }
 
@@ -165,6 +183,7 @@ fn main() {
     test_maintenance_leaf_share_of_gpp_is_plausible();
     test_maintenance_doubles_at_30c();
     test_maintenance_frozen_reduced();
+    test_maintenance_has_no_step_at_freezing();
     test_maintenance_zero_biomass();
     test_maintenance_zero_nitrogen();
     test_maintenance_proportional_to_biomass();
@@ -180,7 +199,7 @@ fn main() {
     test_wood_cheaper_than_leaves();
     test_partitioned_leaf_dominant();
     test_partitioned_matches_single_pool_for_leaves();
-    test_partitioned_frozen_is_ten_percent();
+    test_partitioned_frozen_by_the_same_q10();
     test_partitioned_zero_biomass();
     test_partitioned_temperature_response();
     return assert_summary();

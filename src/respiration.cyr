@@ -35,11 +35,9 @@ fn vanaspati_respiration_component_from_json(out, p, n, err: *VanaspatiError): i
 }
 
 # What maintenance takes at a temperature (degrees C), given a thousand times what it takes at 20 degrees C: 2^((T - 20)
-# / 10) of that, a Q10 of 2 (Ryan 1991 advises 2.0 to 2.3), and a flat 0.1, a dormant plant's, below 0. The step there,
-# from 0.25 to 0.1, is a simplification of the library's own.
+# / 10) of that, a Q10 of 2 (Ryan 1991 advises 2.0 to 2.3), in frost too, as in Biome-BGC 4.2 (its maint_resp.c).
 #must_use
 fn _vanaspati_upkeep_at(thousandths: VanaspatiNum, temp_celsius: f64): VanaspatiNum {
-    if (_vanaspati_less(temp_celsius, 0.0)) { return thousandths / _vanaspati_i(10000); }
     var factor = _vanaspati_exp2((_vanaspati_n(temp_celsius) - _vanaspati_i(20)) / _vanaspati_i(10));
     return thousandths * factor / _vanaspati_i(1000);
 }
@@ -60,10 +58,10 @@ fn _vanaspati_upkeep(is_woody: bool): i64 {
     return 218;
 }
 
-# The maintenance respiration of live tissue (kg C/day): mass x N x 0.218 x 2^((T - 20) / 10), a tenth of the 20 degree
-# rate below 0. `biomass_kg` is dry mass (kg), `nitrogen_concentration` its nitrogen (kg N/kg dry) and `temp_celsius`
-# the tissue's temperature (degrees C). For a tree, whose stem is mostly dead, see
-# vanaspati_partitioned_maintenance_respiration. 0 when the mass or the nitrogen is 0 or below.
+# The maintenance respiration of live tissue (kg C/day): mass x N x 0.218 x 2^((T - 20) / 10). `biomass_kg` is dry mass
+# (kg), `nitrogen_concentration` its nitrogen (kg N/kg dry) and `temp_celsius` the tissue's temperature (degrees C). For
+# a tree, whose stem is mostly dead, see vanaspati_partitioned_maintenance_respiration. 0 when the mass or the nitrogen
+# is 0 or below.
 #must_use
 fn vanaspati_maintenance_respiration(biomass_kg: f64, nitrogen_concentration: f64, temp_celsius: f64): f64 {
     if (_vanaspati_no(biomass_kg) || _vanaspati_no(nitrogen_concentration)) { return 0.0; }

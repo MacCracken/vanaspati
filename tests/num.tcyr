@@ -10,7 +10,7 @@ include "src/vanaspati.cyr"
 
 const NUM_ROWS = "tests/golden/num.bin";
 const NUM_WORDS = 24;
-const NUM_OPS = 42;
+const NUM_OPS = 43;
 
 # Prints `text`.
 fn say(text: cstring): i64 {
@@ -64,6 +64,7 @@ fn op_name(op): cstring {
         39 => { return "none"; }
         40 => { return "ln2"; }
         41 => { return "pi"; }
+        42 => { return "ln_next"; }
         _ => { return ""; }
     }
     return "";
@@ -126,6 +127,7 @@ fn work(op, a: VanaspatiNum, b: VanaspatiNum, c: VanaspatiNum, d: VanaspatiNum):
         }
         40 => { return _vanaspati_ln2(); }
         41 => { return _vanaspati_pi(); }
+        42 => { return _vanaspati_ln_next(a); }
         _ => { return _vanaspati_nan(); }
     }
     return _vanaspati_nan();

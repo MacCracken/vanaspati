@@ -5,7 +5,8 @@
 
 - Every link to a file or a heading in the repository leads somewhere.
 - cyrius.cyml, CLAUDE.md, docs/development/state.md, each `tag` in the documents and the newest numbered section of
-  CHANGELOG.md give the version that VERSION holds, and that section says something.
+  CHANGELOG.md give the version that VERSION holds, and that section says something. SECURITY.md lists its line, X.Y.x,
+  as supported.
 - A document that names a version of Cyrius names the one that cyrius.cyml pins, and docs/development/state.md has the
   numbers of modules and of public functions that src/ has.
 - Every function in src/, private ones too, has a comment above it, and every public one is #must_use but those that
@@ -82,6 +83,9 @@ def versions(wrong, manifests):
     places.append(("cyrius.cyml", [found.replace("${file:VERSION}", version)
                                    for found in re.findall(r'^version = "(.*)"$', read("cyrius.cyml"), re.M)]))
     places.append(("CHANGELOG.md", [name for name, _ in numbered[:1]]))
+    line = version.rpartition(".")[0] + ".x"
+    if not re.search(r"^\| " + re.escape(line) + r" +\| Yes +\|$", read("SECURITY.md"), re.M):
+        wrong.append("SECURITY.md: it does not list %s as supported" % line)
     places += [(name, [tomllib.loads(block)["deps"]["vanaspati"].get("tag", "missing")]) for name, block in manifests]
     for name, found in places:
         if found != [version]:

@@ -78,6 +78,7 @@ fn no_variant(k): i64 {
     nan(p.pmax, "pft_params_from_type: pmax");
     nan(p.critical_n, "pft_params_from_type: critical_n");
     assert_eq(vanaspati_event_to_growth_stage(k), -1, "event_to_growth_stage");
+    assert_eq(vanaspati_event_to_growth_stage_perennial(k), -1, "event_to_growth_stage_perennial");
     assert(vanaspati_event_reached(10000.0, k) == false, "event_reached");
     return 0;
 }
@@ -86,6 +87,13 @@ fn no_variant(k): i64 {
 fn no_variant_of_nothing(k): i64 {
     nan(vanaspati_dispersal_distance(k, 0.0, 0.5, 0.5), "dispersal_distance: no seed");
     nan(vanaspati_dispersal_distance(k, 0.5, -1.0, 0.5), "dispersal_distance: from below the ground");
+    var seed: VanaspatiSeedProfile = vanaspati_seed_profile_maple();
+    seed.method = k;
+    seed.mass_g = 0.0;
+    nan(vanaspati_seed_profile_dispersal_distance(&seed, 0.5, 0.5), "seed_profile_dispersal_distance: no seed");
+    seed.mass_g = 0.5;
+    seed.terminal_velocity = 0.0;
+    nan(vanaspati_seed_profile_dispersal_distance(&seed, 0.5, 0.0), "seed_profile_dispersal_distance: no wind");
     nan(vanaspati_dispersal_probability(k, -1.0), "dispersal_probability: a distance below 0");
     nan(vanaspati_daily_input(0.0, k), "daily_input: no plant");
     nan(vanaspati_clonal_area_m2(k, 0.0), "clonal_area_m2: no years");
@@ -232,6 +240,12 @@ fn test_infinities(): i64 {
     same(peat.active, most, "daily_som_turnover: and stay endless");
     same(peat.slow, most, "daily_som_turnover: and stay endless");
     same(peat.passive, most, "daily_som_turnover: and stay endless");
+    var flows: VanaspatiSomBudget = vanaspati_daily_som_budget(&peat, 0.0, 20.0, 0.5);
+    same(flows.slow_to_active, most, "daily_som_budget: endless pools give back without end");
+    same(flows.passive_to_active, most, "daily_som_budget: endless pools give back without end");
+    flows = vanaspati_daily_som_budget(&peat, 0.0, -5.0, 0.5);
+    same(flows.slow_to_active, 0.0, "daily_som_budget: and nothing in frozen soil");
+    same(flows.passive_to_active, 0.0, "daily_som_budget: and nothing in frozen soil");
     var step = 0;
     while (step < 3) {
         var soaked: f64 = f64_from(step) / 2.0;

@@ -7,6 +7,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-23
+
+Where the library was at odds with itself: units that did not meet, a field that nothing used, a jump where nothing
+jumps. No name or signature has changed, but five functions answer differently. [The conflict
+register](docs/development/conflicts.md#9-at-odds-with-itself-changed-in-220) has both values and the sources.
+
+### Breaking
+What a caller has to do is in [the migration guide](docs/guides/migration-from-rust.md#from-210-to-220).
+- **biomass**: `allocate` gives dry mass, as its pool says, and not the carbon in it: 1,000 g of carbon, balanced, make
+  2.140 kg where 2.1.0 gave 1 kg. **Whoever divided by the carbon must stop.** By organ, from Ma et al. (2018): 0.4685
+  of a leaf, 0.4788 of a stem, 0.4564 of a root and 0.4501 of a reproductive organ
+- **mortality**: `age_mortality_rate` is the probability of the day, 1 − e^(−(H(t + 1) − H(t))), and not the hazard at
+  its start. At 30,000 of 36,500 days: 0.0001084464175087464 → 0.00010844415193731017; at birth 0 →
+  4.0165339818053417e-14; on the last of ten days, at the age 9, 0.474609375 →
+  0.4109810219195675
+- **mortality**: `windthrow_mortality` rises from 0 at half the critical speed, where it jumped to 0.125: r³ →
+  (8 r³ − 1) / 7. At 0.8 of that speed: 0.512 → 0.4422857142857143. The shape is the library's own, chosen
+  over (2 r − 1)³; the register has both
+- **respiration**: `maintenance_respiration` and `partitioned_maintenance_respiration` have one Q10 at every
+  temperature, as Biome-BGC has it, and no jump at 0 °C. Of the rate at 20 °C at −5 °C: 0.1 → 0.177; at −20 °C: 0.1 → 0.0625
+
+### Added
+- **photosynthesis**: `light_compensation_point_saturating` — the light at which the curve of `photosynthesis_rate` pays
+  for respiration, where `light_compensation_point` goes by its first slope
+- **dispersal**: `seed_profile_dispersal_distance` — how far a seed goes that falls at its own `terminal_velocity`
+- **decomposition**: `daily_som_budget`, with the record `SomBudget` and its JSON — the day of `daily_som_turnover`,
+  with what the slow and the passive pool give back to the active one, so that each pool's own balance closes
+- **phenology**: `event_to_growth_stage_perennial` — bud break and leaf-out are vegetative growth in a plant that lives
+  for years
+- An event for each of the first three
+- **num**: ln(1 + x) next to x = 0, for the light that pays for a little respiration, with rows of its own in `num.tcyr`
+
+### Changed
+- **docs**: the roadmap holds planned work alone, in release lines from 2.3.x to 2.x.x. What was under "Completed" is in
+  this changelog
+- **docs**: `scripts/docs.py` fails when SECURITY.md does not list the release's line as supported
+- **truth**: `gen.py` compares the pools of a function that hands them to a private one to change
+
+### Performance
+2.1.0 and 2.2.0 in turns on one host, three runs each, the least time of a call. Over 91 benches the median is 1.003 of
+2.1.0's.
+- age_mortality_rate: 459 ns → 1,113 ns (+142%), for the exponential that a probability takes
+- windthrow_mortality: 888 ns → 1,007 ns (+13%)
+- New: light_compensation_point_saturating 1.49 µs, seed_profile_dispersal_distance 0.28 µs, daily_som_budget 5.02 µs,
+  where daily_som_turnover takes 5.05, and event_to_growth_stage_perennial 4 ns
+
 ## [2.1.0] - 2026-12-23
 
 The bridges: three optional bundles that stand on badal, ushma and pravash themselves. The core is as it was. It needs

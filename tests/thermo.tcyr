@@ -452,7 +452,7 @@ fn test_freezing(): i64 {
     same(vanaspati_temperature_decomposition_factor(celsius), 0.0, "nothing decays");
     same(vanaspati_mineralization_rate(1.0, celsius, 0.5), 0.0, "nothing is freed");
     same(vanaspati_chilling_contribution(celsius), 0.0, "no chilling");
-    less(vanaspati_maintenance_respiration(1.0, 0.01, celsius), 0.0003, "little is breathed");
+    less(0.0005, vanaspati_maintenance_respiration(1.0, 0.01, celsius), "breath goes on in frost");
     less(0.0, vanaspati_soil_temperature_to_growth_factor(vanaspati_soil_grid_kelvin(&g, 1.0)), "but roots grow");
     us_grid1d_set_node(&g, 1, 273.15000000000003);
     celsius = vanaspati_soil_grid_celsius(&g, 1.0);

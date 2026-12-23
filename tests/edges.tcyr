@@ -47,6 +47,13 @@ fn turns_photosynthesis(): i64 {
     turn("photosynthesis_rate 20.0 0.05 ^0.0", "0 0 0");
     turn("light_compensation_point ^0.0 0.05", "0 0 1e-322");
     turn("light_compensation_point 1.0 ^0.0", "0 0 inf");
+    turn("light_compensation_point_saturating ^0.0 0.05 20.0", "0 0 1e-322");
+    turn("light_compensation_point_saturating 1.0 ^0.0 20.0", "0 0 inf");
+    turn("light_compensation_point_saturating ^20.0 0.05 20.0", "14506.718776172545 inf inf");
+    turn("light_compensation_point_saturating 1.0 0.05 ^1.0", "inf inf 720.8730677823432");
+    turn("light_compensation_point_saturating ^5.0 0.05 20.0",
+      "115.07282898071234 115.07282898071236 115.07282898071239");
+    turn("light_compensation_point_saturating 1.0 0.05 ^0.0", "inf inf inf");
     turn("water_use_efficiency 3.0 ^0.0", "0 0 inf");
     turn("co2_factor ^0.0 0", "0 0 0");
     turn("co2_factor ^400.0 1", "1.0 1.0 1.0");
@@ -259,6 +266,15 @@ fn turns_dispersal(): i64 {
     turn("dispersal_distance 4 4.0 ^0.0 2.0", "0 6.0 6.0");
     turn("dispersal_distance 0 1.0 10.0 ^0.0", "0 0 1e-323");
     turn("dispersal_distance 1 1.0 10.0 ^0.0", "5000.0 5000.0 5000.0");
+    turn("seed_profile_dispersal_distance 0 ^0.0 0.9 20.0 5.0", "0 0 111.11111111111111");
+    turn("seed_profile_dispersal_distance 0 0.1 ^0.0 20.0 5.0", "0 0 inf");
+    turn("seed_profile_dispersal_distance 0 0.1 0.9 ^0.0 5.0", "0 0 3e-323");
+    turn("seed_profile_dispersal_distance 0 0.1 0.9 20.0 ^0.0", "0 0 1.1e-322");
+    turn("seed_profile_dispersal_distance 1 ^0.0 0.9 20.0 5.0", "0 0 5000.0");
+    turn("seed_profile_dispersal_distance 1 0.1 ^0.0 20.0 5.0", "5000.0 5000.0 5000.0");
+    turn("seed_profile_dispersal_distance 2 0.1 0.9 ^20.0 5.0", "9.999999999999998 10.0 10.000000000000002");
+    turn("seed_profile_dispersal_distance 3 0.1 0.9 ^0.0 5.0", "0 10000.0 10000.0");
+    turn("seed_profile_dispersal_distance 4 ^4.0 0.9 20.0 0.0", "6.0 6.0 5.999999999999999");
     turn("dispersal_probability 0 ^0.0", "0 1.0 1.0");
     turn("dispersal_probability 1 ^0.0", "0 1.0 1.0");
     turn("dispersal_probability 2 ^0.0", "0 1.0 1.0");
@@ -279,9 +295,8 @@ fn turns_biomass(): i64 {
 
 # The thresholds in src/mortality.cyr, at each and on either side of it.
 fn turns_mortality(): i64 {
-    turn("age_mortality_rate ^0.0 1000.0", "0 0 0");
+    turn("age_mortality_rate ^0.0 1000.0", "0 1.9531249980926513e-09 1.9531249980926513e-09");
     turn("age_mortality_rate 100.0 ^0.0", "0 0 1.0");
-    turn("age_mortality_rate ^13063.945294843617 1000.0", "0.9999999999999999 1.0 1.0");
     turn("self_thinning_mortality ^0.0 4.0", "0 0 0");
     turn("self_thinning_mortality 2.0 ^0.0", "0 0 0");
     turn("self_thinning_mortality ^1.0 4.0", "0 0 2.2204460492503126e-16");
@@ -299,15 +314,17 @@ fn turns_mortality(): i64 {
     turn("disease_mortality ^1.0", "0.0004999999999999999 0.0005 0.0005");
     turn("windthrow_mortality ^0.0 20.0 0.0", "0 0 0");
     turn("windthrow_mortality 15.0 ^0.0 0.0", "0 0 1.0");
-    turn("windthrow_mortality ^15.0 30.0 0.0", "0 0 0.12500000000000006");
-    turn("windthrow_mortality 10.0 ^20.0 0.0", "0.12500000000000006 0 0");
+    turn("windthrow_mortality ^15.0 30.0 0.0", "0 0 5.0753052554292875e-17");
+    turn("windthrow_mortality 10.0 ^20.0 0.0", "7.612957883143933e-17 0 0");
     turn("windthrow_mortality ^2048.000506722844 4623.0255532913825 0.3799997308908648",
-      "0 0.12500000000000006 0.1250000000000001");
-    turn("windthrow_mortality ^2457.5993899876257 5060.536657417348 0.09573284895853329", "0 0 0.1250000000000001");
-    turn("windthrow_mortality ^30.0 30.0 0.0", "0.9999999999999997 1.0 1.0");
-    turn("windthrow_mortality ^0.35 1.0 1.0", "0 0 0");
-    turn("windthrow_mortality 15.0 20.0 ^0.0", "0.421875 0.421875 0.421875");
+      "0 4.758098676964957e-17 1.4274293676366852e-16");
+    turn("windthrow_mortality ^2457.5993899876257 5060.536657417348 0.09573284895853329",
+      "0 4.758098676964957e-17 1.268826510695687e-16");
+    turn("windthrow_mortality ^30.0 30.0 0.0", "0.9999999999999996 1.0 1.0");
+    turn("windthrow_mortality ^0.35 1.0 1.0", "0 0 4.0783702945413916e-17");
+    turn("windthrow_mortality 15.0 20.0 ^0.0", "0.3392857142857143 0.3392857142857143 0.3392857142857143");
     turn("windthrow_mortality 14.0 20.0 ^1.0", "0.9999999999999999 1.0 1.0");
+    turn("windthrow_mortality 10.5 20.0 ^1.0", "0.3392857142857142 0.3392857142857143 0.3392857142857143");
     return 0;
 }
 
@@ -353,6 +370,29 @@ fn turns_decomposition(): i64 {
       "23.907499999999978 14.599999999999987 0.08759999999999991 7.3 1.554900000000032 84.67999999999999 364.3576",
       "23.9075 14.6 0.08760000000000001 = 1.5549000000000002 = =",
       "23.907500000000002 = 0.0876000000000001 = 1.5549000000000017 = =");
+    turn_all("daily_som_budget 29.2 73.0 365.0 ^0.0 25.0 0.6",
+      "0.02675 0.016 0.00012 0 0.00168 0.00045 29.162129999999998 73.012 364.99912",
+      "=",
+      "= = = 5e-324 = = = = =");
+    turn_all("daily_som_budget 0.0 73.0 365.0 0.0 ^0.0 0.6",
+      "0 0 0 0 0 0 0 73.0 365.0",
+      "0.00048613591206575144 = 2.1213203435596424e-05 = 0.00029698484809835 7.95495128834866e-05"
+      + " 0.0003765343609818366 72.99929289321881 364.9998444365081",
+      "=");
+    turn_all("daily_som_budget 0.0 ^0.0 365.0 0.0 25.0 0.6",
+      "0.00055 0 0 0 0 0.00045 0.00045 -5e-324 364.999",
+      "= = = = = = = 0 =",
+      "= = = = = = = 5e-324 =");
+    turn_all("daily_som_budget 29.2 73.0 365.0 7.3 ^120.1175265376738 0.6",
+      "23.907499999999978 14.599999999999987 0.08759999999999991 7.3 1.2263999999999988 0.3284999999999997"
+      + " 1.554900000000032 84.67999999999999 364.3576",
+      "23.9075 14.6 0.08760000000000001 = 1.2264000000000002 0.3285 1.5549000000000002 = =",
+      "23.907500000000002 = 0.0876000000000001 = 1.2264000000000013 0.32850000000000035 1.5549000000000017 = =");
+    turn_all("daily_som_budget 0.0 3.0 0.0 0.0 ^166.55608843542106 0.5999999902119103",
+      "1.6499999999999968 0 0.08999999999999982 0 1.2599999999999976 0 1.2599999999999976 5.9101282520896625e-15"
+      + " 0.08999999999999982",
+      "1.65 = 0.09 = 1.26 = 1.26 0 0.09",
+      "=");
     return 0;
 }
 
@@ -360,13 +400,13 @@ fn turns_decomposition(): i64 {
 fn turns_respiration(): i64 {
     turn("maintenance_respiration ^0.0 0.01 30.0", "0 0 0");
     turn("maintenance_respiration 10.0 ^0.0 30.0", "0 0 2e-323");
-    turn("maintenance_respiration 10.0 0.01 ^0.0", "0.00218 0.00545 0.00545");
+    turn("maintenance_respiration 10.0 0.01 ^0.0", "0.00545 0.00545 0.00545");
     turn("partitioned_maintenance_respiration ^0.0 0.0 0.0 0.02 0.004 30.0", "0 0 0");
     turn("partitioned_maintenance_respiration 0.0 ^0.0 0.0 0.02 0.004 30.0", "0 0 0");
     turn("partitioned_maintenance_respiration 0.0 0.0 ^0.0 0.02 0.004 30.0", "0 0 0");
     turn("partitioned_maintenance_respiration 10.0 0.0 0.0 ^0.0 0.004 30.0", "0 0 2e-323");
     turn("partitioned_maintenance_respiration 0.0 100.0 0.0 0.02 ^0.0 30.0", "0 0 1e-323");
-    turn("partitioned_maintenance_respiration 10.0 100.0 50.0 0.02 0.004 ^0.0", "0.00496 0.0124 0.0124");
+    turn("partitioned_maintenance_respiration 10.0 100.0 50.0 0.02 0.004 ^0.0", "0.0124 0.0124 0.0124");
     turn("growth_respiration ^0.0", "0 0 0");
     turn("total_autotrophic_respiration ^0.0 0.0", "0 0 5e-324");
     turn("total_autotrophic_respiration 0.0 ^0.0", "0 0 5e-324");
@@ -777,6 +817,14 @@ fn test_two_at_once(): i64 {
     row("growth_model_height_at_day 25.0 nan 0.0 365.0", "0");
     row("growth_model_height_at_day 2.0 nan 2.0 365.0", "nan");
     row("light_compensation_point 0.0 nan", "0");
+    row("light_compensation_point_saturating 0.0 nan 20.0", "0");
+    row("light_compensation_point_saturating nan 0.0 20.0", "0");
+    row("light_compensation_point_saturating 0.0 0.05 nan", "0");
+    row("light_compensation_point_saturating 30.0 nan 20.0", "nan");
+    row("light_compensation_point_saturating 30.0 inf 20.0", "inf");
+    row("light_compensation_point_saturating inf 0.05 inf", "inf");
+    row("light_compensation_point_saturating 1.0 0.05 1.7976931348623157e308", "20.0");
+    row("light_compensation_point_saturating 5e-324 0.05 1.7976931348623157e308", "1e-322");
     row("photosynthesis_rate_co2 0.0 0.05 nan 800.0 0", "0");
     row("photosynthesis_rate_co2 nan 0.05 0.0 800.0 0", "0");
     row("photosynthesis_rate_co2 nan 0.0 800.0 800.0 0", "0");
@@ -796,18 +844,25 @@ fn test_two_at_once(): i64 {
     row("daily_water_balance 2 1.0 5.0 400.0 250.0 -10.0 0.0 100.0 0.0", "0 0 0 0 5.0 0 2 1.0 0 400.0 250.0 -10.0");
     row("dispersal_distance 0 1.0 nan 0.0", "0");
     row("dispersal_distance 0 nan 0.0 0.0", "0");
+    row("seed_profile_dispersal_distance 0 0.1 nan 20.0 0.0", "0");
+    row("seed_profile_dispersal_distance 0 0.1 0.9 nan 0.0", "0");
+    row("seed_profile_dispersal_distance 0 0.0 nan nan nan", "0");
+    row("seed_profile_dispersal_distance 2 0.1 nan 20.0 nan", "10.0");
     row("height_to_diameter 0.0 nan", "0");
     row("height_to_diameter nan 0.0", "0");
     row("height_to_leaf_area 0.0 nan", "0");
     row("height_to_leaf_area nan 0.0", "0");
-    row("age_mortality_rate 0.0 nan", "0");
+    row("age_mortality_rate 0.0 nan", "nan");
+    row("age_mortality_rate -1.0 nan", "0");
+    row("age_mortality_rate nan 0.0", "0");
+    row("age_mortality_rate 5e-324 1000.0", "1.9531249980926513e-09");
     row("self_thinning_mortality 0.0 nan", "0");
     row("self_thinning_mortality nan 0.0", "0");
     row("self_thinning_mortality inf 0.0", "0");
     row("drought_mortality 0.0 nan", "1.0");
     row("drought_mortality 0.0 0.0", "0");
     row("windthrow_mortality 0.0 nan 0.0", "0");
-    row("windthrow_mortality 15.0 32.213 32.21299999999972", "0.2943649784639862");
+    row("windthrow_mortality 15.0 32.213 32.21299999999972", "0.19355997538741276");
     row("windthrow_mortality 0.0 0.5 nan", "0");
     row("remaining_mass nan 0.01 0.0", "0");
     row("remaining_mass 0.0 nan 100.0", "0");
@@ -816,6 +871,7 @@ fn test_two_at_once(): i64 {
     row("mass_decomposed nan 0.0 0.0", "0");
     row("nitrogen_release 0.0 nan", "0");
     row("daily_som_turnover -inf 73.0 365.0 7.3 inf 0.6", "240.9 0 2.19 7.3 -inf 0 2.19");
+    row("daily_som_budget -inf 73.0 365.0 7.3 inf 0.6", "240.9 0 2.19 7.3 30.66 164.25 -inf 0 2.19");
     row("maintenance_respiration 0.0 nan 30.0", "0");
     row("maintenance_respiration nan 0.0 30.0", "0");
     row("lai_from_biomass nan 0.0 50.0", "0");
@@ -1198,6 +1254,7 @@ fn test_no_variants(): i64 {
     no_variant("infiltration_rate ^4 50.0 100.0 20.0", 1);
     no_variant("pollination_probability ^4 50.0", 1);
     no_variant("dispersal_distance ^4 0.5 10.0 3.0", 1);
+    no_variant("seed_profile_dispersal_distance ^4 0.5 0.9 10.0 3.0", 1);
     no_variant("dispersal_probability ^4 1.0", 1);
     no_variant("allocate 1000.0 ^2", 4);
     no_variant("daily_decomposition_rate ^3 20.0 0.5", 1);

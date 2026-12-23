@@ -1,8 +1,9 @@
-# Moving from the Rust crate 1.0.1, and from 2.0.0
+# Moving from the Rust crate 1.0.1, and between releases of 2.x
 
 The Cyrius port has every feature of 1.0.1. The numbers are more accurate, and some differ visibly:
 [the conflict register](../development/conflicts.md) has them with both values. Whoever has 2.0.0 needs only
-[the last section](#from-200-to-201).
+the last two sections, [from 2.0.0](#from-200-to-201) and [from 2.1.0](#from-210-to-220), and whoever has 2.0.1 or 2.1.0
+the last.
 
 ## Getting it
 
@@ -16,7 +17,7 @@ dce = true
 
 [deps.vanaspati]
 git = "https://github.com/MacCracken/vanaspati.git"
-tag = "2.1.0"
+tag = "2.2.0"
 modules = ["dist/vanaspati.cyr"]
 ```
 
@@ -229,3 +230,25 @@ level `trace` finds more of them.
 - `vanaspati_ecosystem_map_to_json` refuses a map whose `nx` or `ny` is negative, with
   `VANASPATI_ERR_INVALID_PARAMETER`. 2.0.0 wrote a text for it that is no JSON.
 - `vanaspati_error_display` gives `VANASPATI_ERR_INVALID_PARAMETER` for an `err` of 0, where it crashed.
+
+## From 2.1.0 to 2.2.0
+
+No name and no signature has changed, and every other number is 2.1.0's. Five functions answer differently, and
+[the register](../development/conflicts.md#9-at-odds-with-itself-changed-in-220) has the sources.
+
+| What | 2.1.0 | 2.2.0 | What to do |
+|---|---|---|---|
+| `vanaspati_allocate(1000.0, …BALANCED)`, in all (kg) | 1.0, of carbon | 2.139740235 of dry mass, as the pool's fields say | **Whoever divided the organs by their carbon must stop**, or gets twice too much. Whoever wants the carbon multiplies: 0.4685 of a leaf, 0.4788 of a stem, 0.4564 of a root, 0.4501 of a reproductive organ |
+| `vanaspati_age_mortality_rate` | the hazard at the day's start: 0.0001084464175087464 at 30,000 of 36,500 days, and 0 at birth | the day's probability: 0.00010844415193731017, and 4.0165339818053417e-14 at birth | Nothing for plants that live for years. For one of ten days it is 0.411 on the last, at the age 9, where it was 0.475. A test that wants 0 at the age 0 has to allow for it |
+| `vanaspati_maintenance_respiration` and `vanaspati_partitioned_maintenance_respiration` below 0 °C | 0.1 of the rate at 20 °C | 2^((T − 20) / 10) of it: 0.177 at −5 °C, 0.1 at −13.2 °C, 0.0625 at −20 °C | Look at a winter's balance again: mild frost costs up to 2.5 times as much, and a deep one less |
+| `vanaspati_windthrow_mortality` between half the critical speed and all of it | r³: 0.1275 just above the half, 0.512 at 0.8 | (8 r³ − 1) / 7: 0.0029 and 0.442 | Tune again what was tuned on it. Below the half it is 0 and from the critical speed on 1, as before |
+
+Four functions came beside old ones that stay as they are. Take the new one where the difference matters:
+
+- `vanaspati_light_compensation_point_saturating(respiration_rate, quantum_yield, max_rate)`, where the light curve
+  itself pays for respiration; infinity when it never does.
+- `vanaspati_seed_profile_dispersal_distance(&seed, release_height_m, wind_speed_m_s)`, by the seed's own
+  `terminal_velocity`.
+- `vanaspati_daily_som_budget(&soil, litter, temp, moisture)`: the day of `vanaspati_daily_som_turnover`, with what the
+  slow and the passive pool give back. Call one of the two for a day, since each moves the pools.
+- `vanaspati_event_to_growth_stage_perennial(event)`, for plants that live for years.

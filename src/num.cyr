@@ -965,25 +965,14 @@ fn _vanaspati_exp2(x: VanaspatiNum): VanaspatiNum {
     return _vanaspati_scale(_vanaspati_i(1) + _vanaspati_expm1_near(r), k);
 }
 
-# The natural logarithm of a: NaN below 0, and minus infinity at 0. a = m * 2^k with m in [3/4, 3/2); the f64 series
-# of ln m, in t = (m - 1)/(m + 1), is right to about 2^-50, and one step of Halley's method cubes that. Less than 7
-# units from the exact one, most of them from the step's e^y - 1.
+# ln(1 + x) for -1/4 <= x < 1/2, to the last bits near 0 as well: the f64 series, in t = x / (2 + x), is right to about
+# 2^-50, and one step of Halley's method cubes that. Less than 7 units from the exact one, most of them from the step's
+# e^y - 1.
 #must_use
-fn _vanaspati_ln(a: VanaspatiNum): VanaspatiNum {
-    if (_vanaspati_is_nan(a)) { return a; }
-    if (_vanaspati_is_zero(a)) { return _vanaspati_inf(1); }
-    if (a.s == 1) { return _vanaspati_nan(); }
-    if (a.e == _VANASPATI_E_INF) { return a; }
-    var one = _vanaspati_i(1);
-    var k = a.e;
-    var m = _vanaspati_make(0, 0, a.h, a.l);
-    if ((a.h & 0x4000000000000000) == 0) {
-        m.e = 1;
-        k = k - 1;
-    }
-    var over = m - one;                                       # exact
-    if (_vanaspati_is_zero(over)) { return _vanaspati_i(k) * _vanaspati_ln2(); }
-    var t: f64 = _vanaspati_f(over / (m + one));
+fn _vanaspati_ln_next(x: VanaspatiNum): VanaspatiNum {
+    if (_vanaspati_is_zero(x)) { return x; }
+    var two = _vanaspati_i(2) + x;
+    var t: f64 = _vanaspati_f(x / two);
     var t2: f64 = t * t;
     var sum: f64 = 0.0;
     var n = 23;
@@ -994,7 +983,24 @@ fn _vanaspati_ln(a: VanaspatiNum): VanaspatiNum {
     var first: f64 = 2.0 * t * sum;
     var y = _vanaspati_n(first);
     var w = _vanaspati_expm1_near(y);
-    y = y + _vanaspati_scale((over - w) / (m + one + w), 1);
+    return y + _vanaspati_scale((x - w) / (two + w), 1);
+}
+
+# The natural logarithm of a: NaN below 0, and minus infinity at 0. a = m * 2^k with m in [3/4, 3/2), and ln m is
+# _vanaspati_ln_next's. Less than 7 units from the exact one.
+#must_use
+fn _vanaspati_ln(a: VanaspatiNum): VanaspatiNum {
+    if (_vanaspati_is_nan(a)) { return a; }
+    if (_vanaspati_is_zero(a)) { return _vanaspati_inf(1); }
+    if (a.s == 1) { return _vanaspati_nan(); }
+    if (a.e == _VANASPATI_E_INF) { return a; }
+    var k = a.e;
+    var m = _vanaspati_make(0, 0, a.h, a.l);
+    if ((a.h & 0x4000000000000000) == 0) {
+        m.e = 1;
+        k = k - 1;
+    }
+    var y = _vanaspati_ln_next(m - _vanaspati_i(1));          # the difference is exact
     if (k == 0) { return y; }
     return y + _vanaspati_i(k) * _vanaspati_ln2();
 }

@@ -179,8 +179,9 @@ fn vanaspati_phenological_progress(accumulated_gdd: f64, event): f64 {
     return progress;
 }
 
-# The growth stage an event brings, a VANASPATI_GROWTH_STAGE_*, or -1 for a value that is no event. A simplification: a
-# tree's bud break is given as GERMINATION and its leaf-out as SEEDLING, as if it lived one year.
+# The growth stage an event brings, a VANASPATI_GROWTH_STAGE_*, or -1 for a value that is no event: that of a plant in
+# its first year, whose bud break is its GERMINATION and whose leaf-out makes it a SEEDLING. For a plant that has lived
+# through a winter take vanaspati_event_to_growth_stage_perennial.
 #must_use
 #pure
 fn vanaspati_event_to_growth_stage(event): i64 {
@@ -193,6 +194,20 @@ fn vanaspati_event_to_growth_stage(event): i64 {
         VANASPATI_PHENOLOGICAL_EVENT_LEAF_SENESCENCE => { return VANASPATI_GROWTH_STAGE_SENESCENCE; }
         VANASPATI_PHENOLOGICAL_EVENT_DORMANCY_ONSET => { return VANASPATI_GROWTH_STAGE_DORMANT; }
         _ => { return -1; }
+    }
+    return -1;
+}
+
+# The growth stage an event brings to a plant that has lived through a winter, a tree or a perennial herb, or -1 for a
+# value that is no event. It has its roots and its stem, so bud break and leaf-out make it VEGETATIVE; the other events
+# bring what vanaspati_event_to_growth_stage has. It stays DORMANT until its buds break, though its chilling is done.
+#must_use
+#pure
+fn vanaspati_event_to_growth_stage_perennial(event): i64 {
+    match event {
+        VANASPATI_PHENOLOGICAL_EVENT_BUD_BREAK => { return VANASPATI_GROWTH_STAGE_VEGETATIVE; }
+        VANASPATI_PHENOLOGICAL_EVENT_LEAF_OUT => { return VANASPATI_GROWTH_STAGE_VEGETATIVE; }
+        _ => { return vanaspati_event_to_growth_stage(event); }
     }
     return -1;
 }
