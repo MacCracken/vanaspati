@@ -4,14 +4,14 @@
 # Whatever the arguments, a function ends, gives the same answer when it is asked again after the stack has been written
 # over, and answers with one NaN and no -0.0 (a number that came in and was left alone may be either). JSON with a byte
 # changed, cut or put in is read or refused: refused, it leaves the record as it was; read, it is written again and
-# reads as the same numbers.
+# reads as the same record. Of every type some texts are read and some refused, and no block of memory is left behind.
 
 include "src/vanaspati.cyr"
 include "tests/golden_calls.cyr"
 
 const ROUNDS = 250;               # of every function, with new arguments
 const DAMAGES = 1500;             # of every type's text
-const WORDS = 32;                 # a call's arguments or answers; an array of up to 24 fits
+const WORDS = 32;                 # a call's arguments or answers, or a record; an array of up to 24 fits
 
 var state = 0x2545F4914F6CDD1D;
 var bad = 0;
@@ -33,6 +33,7 @@ fn below(n): i64 {
     return (roll() >> 1) % n;
 }
 
+# Counts a problem, and prints the first 20 of them as "<what>: <more>", when `ok` is not 1.
 fn want(ok, what: cstring, more: cstring): i64 {
     if (ok == 1) { return 0; }
     bad = bad + 1;
@@ -88,6 +89,7 @@ fn odd(x): i64 {
     return x != 0x7FF8000000000000;
 }
 
+# Calls function `id` of tests/golden_calls.cyr twice on the same random words.
 fn numbers_of(id): i64 {
     var name = golden_name(id);
     var array = streq(name, "accumulated_gdd") | streq(name, "accumulated_chill") | streq(name, "shannon_diversity");
@@ -152,6 +154,8 @@ fn damage(out, text: cstring): i64 {
 # The type whose reader and writer these are, of `n` words: DAMAGES damaged copies of `text`.
 fn record(to, from, what: cstring, n, text: cstring): i64 {
     var copy: i64[128];
+    var read_before = read_back;
+    var refused_before = refused;
     var round = 0;
     while (round < DAMAGES) {
         var w: i64[WORDS];
@@ -192,42 +196,98 @@ fn record(to, from, what: cstring, n, text: cstring): i64 {
         vanaspati_error_drop(&err);
         round = round + 1;
     }
+    want(read_back > read_before, "no damaged text was read", what);
+    want(refused > refused_before, "no damaged text was refused", what);
     return 0;
 }
 
-# The three types that own memory: read or refused, then dropped.
-fn owners(): i64 {
+# The writer of a variant that is in memory, as a record is.
+fn habit_to_json(at, out): i64 {
+    return vanaspati_leaf_habit_to_json(load64(at), out);
+}
+
+# A type whose records own memory: its functions, and a text of it.
+struct Owner {
+    what: cstring; init; drop; clone; eq; to; from; text: cstring;
+}
+
+# DAMAGES damaged copies of its text, each read into the record that the last one read left. In one round of four an
+# allocation is refused too.
+fn owner(t: *Owner): i64 {
     var copy: i64[128];
-    var growth = "{\"height\":1.5,\"max_height\":25.0,\"stage\":\"Seedling\","
-        + "\"diameter\":0.1,\"leaf_area\":2.0,\"maturity\":0.06}";
-    var root = "{\"root_type\":\"Taproot\",\"max_depth\":1.5,\"spread_radius\":2.0,"
-        + "\"water_uptake_rate\":0.5,\"stabilization\":0.25}";
-    var map = "{\"density\":[1.0,2.0],\"dimensions\":[2,1],\"cell_size\":10.0,"
-        + "\"species\":[\"oak\",\"ash\"],\"max_density\":2.0}";
+    var m: i64[WORDS];
+    var was: i64[WORDS];
+    var twin: i64[WORDS];
+    var again: i64[WORDS];
+    var read_before = read_back;
+    var refused_before = refused;
+    fncall2(t.init, &m, 0);
+    fncall2(t.init, &again, 0);
+    want(fncall4(t.from, &m, t.text, strlen(t.text), 0) == VANASPATI_ERR_NONE, "its text is not read", t.what);
     var round = 0;
     while (round < DAMAGES) {
-        var g: VanaspatiGrowthVisualization;
-        var r: VanaspatiRootVisualization;
-        var m: VanaspatiEcosystemMap;
-        vanaspati_growth_visualization_init(&g, 0);
-        vanaspati_root_visualization_init(&r, 0);
-        vanaspati_ecosystem_map_init(&m, 0);
-        var len = damage(&copy, growth);
-        if (vanaspati_growth_visualization_from_json(&g, &copy, len, 0) == 0) { read_back = read_back + 1; }
-        len = damage(&copy, root);
-        if (vanaspati_root_visualization_from_json(&r, &copy, len, 0) == 0) { read_back = read_back + 1; }
-        len = damage(&copy, map);
-        if (vanaspati_ecosystem_map_from_json(&m, &copy, len, 0) == 0) { read_back = read_back + 1; }
-        vanaspati_growth_visualization_drop(&g);
-        vanaspati_root_visualization_drop(&r);
-        vanaspati_ecosystem_map_drop(&m);
+        memcpy(&was, &m, 8 * WORDS);
+        want(fncall2(t.clone, &twin, &m) == VANASPATI_ERR_NONE, "not copied", t.what);
+        var len = damage(&copy, t.text);
+        if (below(4) == 0) { fl_fail_after(below(6)); }
+        var e = fncall4(t.from, &m, &copy, len, 0);
+        fl_fail_after(-1);
+        if (e == VANASPATI_ERR_NONE) {
+            read_back = read_back + 1;
+            var out: VanaspatiBuf;
+            vanaspati_buf_init(&out, 0);
+            want(fncall2(t.to, &m, &out) == VANASPATI_ERR_NONE, "read but not written", t.what);
+            want(fncall4(t.from, &again, out.ptr, out.len, 0) == VANASPATI_ERR_NONE, "not read back", t.what);
+            want(fncall2(t.eq, &m, &again) == true, "read back as another record", t.what);
+            vanaspati_buf_drop(&out);
+        } else {
+            refused = refused + 1;
+            want(memeq(&m, &was, 8 * WORDS), "refused, and half read", t.what);
+            want(fncall2(t.eq, &m, &twin) == true, "refused, and its memory written over", t.what);
+        }
+        fncall1(t.drop, &twin);
         round = round + 1;
     }
+    want(read_back > read_before, "no damaged text was read", t.what);
+    want(refused > refused_before, "no damaged text was refused", t.what);
+    fncall1(t.drop, &m);
+    fncall1(t.drop, &again);
     return 0;
 }
 
+# The three types that own memory.
+fn owners(): i64 {
+    var growth = Owner {
+        "growth_visualization", &vanaspati_growth_visualization_init, &vanaspati_growth_visualization_drop,
+        &vanaspati_growth_visualization_clone, &vanaspati_growth_visualization_eq,
+        &vanaspati_growth_visualization_to_json, &vanaspati_growth_visualization_from_json,
+        "{\"height\":1.5,\"max_height\":25.0,\"stage\":\"Seedling\",\"diameter\":0.1,\"leaf_area\":2.0,"
+            + "\"maturity\":0.06}"
+    };
+    owner(&growth);
+    var root = Owner {
+        "root_visualization", &vanaspati_root_visualization_init, &vanaspati_root_visualization_drop,
+        &vanaspati_root_visualization_clone, &vanaspati_root_visualization_eq,
+        &vanaspati_root_visualization_to_json, &vanaspati_root_visualization_from_json,
+        "{\"root_type\":\"Taproot\",\"max_depth\":1.5,\"spread_radius\":2.0,\"water_uptake_rate\":0.5,"
+            + "\"stabilization\":0.25}"
+    };
+    owner(&root);
+    var map = Owner {
+        "ecosystem_map", &vanaspati_ecosystem_map_init, &vanaspati_ecosystem_map_drop,
+        &vanaspati_ecosystem_map_clone, &vanaspati_ecosystem_map_eq,
+        &vanaspati_ecosystem_map_to_json, &vanaspati_ecosystem_map_from_json,
+        "{\"density\":[1.0,2.0],\"dimensions\":[2,1],\"cell_size\":10.0,\"species\":\"oak\",\"max_density\":2.0}"
+    };
+    owner(&map);
+    return 0;
+}
+
+# Returns 1 when there is a problem.
 fn main() {
     alloc_init();
+    fl_poison_enable();
+    var live = fl_live_count();
     var id = 0;
     while (id < golden_count()) {
         var round = 0;
@@ -269,7 +329,11 @@ fn main() {
     record(&vanaspati_water_fluxes_to_json, &vanaspati_water_fluxes_from_json, "water_fluxes", 6,
       "{\"rainfall_mm\":0.1,\"infiltration_mm\":25.0,\"runoff_mm\":1e+300,\"drainage_mm\":-3.25,"
       + "\"transpiration_mm\":0.0,\"evaporation_mm\":1234567.875}");
+    record(&vanaspati_seasonal_color_to_json, &vanaspati_seasonal_color_from_json, "seasonal_color", 6,
+      "{\"season\":\"Autumn\",\"foliage_rgb\":[0.8,0.5,0.15],\"growth_modifier\":0.4,\"daylight_hours\":9.5}");
+    record(&habit_to_json, &vanaspati_leaf_habit_from_json, "leaf_habit", 1, " {\"Deciduous\" : null } ");
     owners();
+    want(fl_live_count() == live, "a block of memory was not given back", "json");
     print("fuzz: ", 6);
     print_num(calls);
     print(" calls, ", 8);
@@ -281,7 +345,6 @@ fn main() {
     print(" refused, ", 10);
     print_num(bad);
     println(" problems");
-    want(read_back > 0 && refused > 0, "no damaged text was read, or none refused", "json");
     if (bad > 0) { return 1; }
     return 0;
 }

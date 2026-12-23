@@ -1,8 +1,8 @@
 # fire.cyr — how plants live with fire: bark, sprouting, and cones that wait for it.
 #
-# spec: fire.rs
+# Rust 1.0.1: src/fire.rs
 
-# How a species meets a fire.
+# How a species meets a fire. A function that gives a number answers NaN for any other value.
 enum VanaspatiFireStrategy {
     # It does not: most rainforest trees, beech.
     VANASPATI_FIRE_STRATEGY_SENSITIVE = 0;
@@ -29,32 +29,37 @@ fn vanaspati_fire_strategy_name(k): cstring {
 }
 
 # Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+#must_use
 fn vanaspati_fire_strategy_to_json(k, out: *VanaspatiBuf): i64 {
     return _vanaspati_json_write_variant(k, &vanaspati_fire_strategy_name, 4, out);
 }
 
 # Reads the `n` bytes at `p` as a variant into the word at `out`.
+#must_use
 fn vanaspati_fire_strategy_from_json(out, p, n, err: *VanaspatiError): i64 {
     return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_fire_strategy_name, 4);
 }
 
-# How well a strategy's bark keeps the heat out, 0 to 1: 0.1, 0.3, 0.8 and 0.2. It is vanaspati_fire_mortality's
-# `bark_protection`.
+# How well a strategy's bark keeps the heat out, 0 to 1: 0.1 for sensitive, 0.3 for resprouter, 0.8 for thick-barked and
+# 0.2 for serotinous, round values of the library's own. It is vanaspati_fire_mortality's `bark_protection`.
 #must_use
 fn vanaspati_bark_protection(strategy): f64 {
+    var protection: f64 = F64_NAN;
     match strategy {
-        VANASPATI_FIRE_STRATEGY_SENSITIVE => { return 0.1; }
-        VANASPATI_FIRE_STRATEGY_RESPROUTER => { return 0.3; }
-        VANASPATI_FIRE_STRATEGY_THICK_BARKED => { return 0.8; }
-        VANASPATI_FIRE_STRATEGY_SEROTINOUS => { return 0.2; }
-        _ => { return F64_NAN; }
+        VANASPATI_FIRE_STRATEGY_SENSITIVE => { protection = 0.1; }
+        VANASPATI_FIRE_STRATEGY_RESPROUTER => { protection = 0.3; }
+        VANASPATI_FIRE_STRATEGY_THICK_BARKED => { protection = 0.8; }
+        VANASPATI_FIRE_STRATEGY_SEROTINOUS => { protection = 0.2; }
+        _ => { }
     }
-    return F64_NAN;
+    _vanaspati_trace_of("fire: bark_protection", "strategy", vanaspati_fire_strategy_name(strategy), "protection",
+      protection);
+    return protection;
 }
 
-# How strongly a plant sprouts after a fire, 0 to 1, a multiple of its growth in the first year: 0, 0.9, 0.4 and 0.1 by
-# strategy, times (1 - 0.3 intensity), since a fierce fire reaches the reserves below the ground. `fire_intensity` is
-# held to 0 to 1.
+# How strongly a plant sprouts after a fire, 0 to 0.9, a multiple of its growth in the first year: 0, 0.9, 0.4 and 0.1
+# by strategy, times (1 - 0.3 intensity), since a fierce fire reaches the reserves below the ground. The numbers are the
+# library's own. `fire_intensity` is held to 0 to 1; a NaN gives 0.
 #must_use
 fn vanaspati_resprout_vigor(strategy, fire_intensity: f64): f64 {
     var tenths = 0;
@@ -72,12 +77,12 @@ fn vanaspati_resprout_vigor(strategy, fire_intensity: f64): f64 {
     return vigor;
 }
 
-# The seeds a serotinous plant lets go in a fire: its `seed_bank` (seeds) times (0.5 + 0.5 intensity), the intensity
-# held to 0 to 1. 0 for any other strategy, and when the bank is 0 or below.
+# The seeds a serotinous plant lets go in a fire: its `seed_bank` (seeds) times (0.5 + 0.5 intensity), a rule of the
+# library's own, the intensity held to 0 to 1. 0 for any other strategy, and when the bank is 0 or below.
 #must_use
 fn vanaspati_serotinous_release(strategy, seed_bank: f64, fire_intensity: f64): f64 {
     if (strategy < 0 || strategy > VANASPATI_FIRE_STRATEGY_SEROTINOUS) { return F64_NAN; }
-    if (strategy != VANASPATI_FIRE_STRATEGY_SEROTINOUS || seed_bank <= 0.0) { return 0.0; }
+    if (strategy != VANASPATI_FIRE_STRATEGY_SEROTINOUS || _vanaspati_no(seed_bank)) { return 0.0; }
     var twice = _vanaspati_i(1) + _vanaspati_unit(_vanaspati_n(fire_intensity));
     var released: f64 = _vanaspati_f(_vanaspati_scale(_vanaspati_n(seed_bank) * twice, -1));
     _vanaspati_trace("fire: serotinous_release", "seed_bank fire_intensity released", seed_bank, fire_intensity,
@@ -86,7 +91,7 @@ fn vanaspati_serotinous_release(strategy, seed_bank: f64, fire_intensity: f64): 
 }
 
 # What the open ground after a fire does for new plants, as a multiple of their chance: 0.5, 1.5, 1.2 and 2 by strategy,
-# times (1 + 0.5 intensity), the intensity held to 0 to 1.
+# times (1 + 0.5 intensity), the intensity held to 0 to 1. The numbers are the library's own.
 #must_use
 fn vanaspati_post_fire_establishment(strategy, fire_intensity: f64): f64 {
     var tenths = 0;
@@ -104,7 +109,9 @@ fn vanaspati_post_fire_establishment(strategy, fire_intensity: f64): f64 {
     return advantage;
 }
 
-# The usual years between fires: 15 where fire is common, as in savanna and chaparral, and 200 elsewhere.
+# The usual years between fires: 15 where fire is common and 200 elsewhere, round values of the library's own. Surface
+# fires come about every 15 years in ponderosa pine savanna and every 3 to 5 in oak savanna, and chaparral burns about
+# every 55 (US Forest Service, Fire Effects Information System).
 #must_use
 fn vanaspati_fire_return_interval_years(is_fire_prone: bool): f64 {
     if (is_fire_prone) { return 15.0; }

@@ -1,8 +1,8 @@
-# checks.cyr — what the test files say of numbers. Each fails for a NaN.
+# checks.cyr — what the test files say of numbers.
 
-# got is want.
+# got is want, bit for bit.
 fn same(got: f64, want: f64, what: cstring): i64 {
-    assert(got == want, what);
+    assert_eq(load64(&got), load64(&want), what);
     return 0;
 }
 
@@ -29,5 +29,11 @@ fn near(got: f64, want: f64, within: f64, what: cstring): i64 {
     var off: f64 = got - want;
     if (off < 0.0) { off = 0.0 - off; }
     assert(off < within, what);
+    return 0;
+}
+
+# x is a NaN, the one the library gives.
+fn nan(x: f64, what: cstring): i64 {
+    assert_eq(load64(&x), 0x7FF8000000000000, what);
     return 0;
 }

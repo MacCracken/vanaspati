@@ -1,14 +1,55 @@
 # soorat.tcyr — the records for drawing, with the scenarios of 1.0.1's src/integration/soorat.rs, and the error record.
+# tests/owned.tcyr has their memory.
 
 include "src/vanaspati.cyr"
 include "tests/checks.cyr"
+include "tests/records.cyr"
+include "tests/drawing_rows.cyr"
 
-# Whether `b` holds the text `want`.
+# The bits of a NaN that is not vanaspati's own, and of -0.0.
+const ODD_NAN = 0xFFF8000000000123;
+const MINUS_ZERO = 0x8000000000000000;
+
+# The f64 of these bits.
 #must_use
-fn holds(b: *VanaspatiBuf, want: cstring): bool {
-    return b.len == strlen(want) && memeq(b.ptr, want, b.len) == 1;
+fn of_bits(word): f64 {
+    var x: f64 = 0.0;
+    store64(&x, word);
+    return x;
 }
 
+# ── a stem ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# x is one of the two f64s at `row`, which are next below and above the exact value, or are that.
+fn exact(x: f64, row, what: cstring): i64 {
+    var got = load64(&x);
+    assert(got == load64(row) || got == load64(row + 8), what);
+    return 0;
+}
+
+# Every number and the stage of the plants in tests/drawing_rows.cyr.
+fn test_plants(): i64 {
+    var v: VanaspatiGrowthVisualization;
+    vanaspati_growth_visualization_init(&v, 0);
+    var k = 0;
+    while (k < DRAWING_ROWS) {
+        var row = &drawing_rows + 8 * DRAWING_WORDS * k;
+        var day: f64 = of_bits(load64(row + 24));
+        assert_eq(vanaspati_growth_visualization_from_model(&v, row, day), VANASPATI_ERR_NONE, "growth viz row");
+        bits(&v + offsetof(VanaspatiGrowthVisualization, max_height), load64(row + 32), "growth viz row: max height");
+        exact(v.height, row + 40, "growth viz row: height");
+        exact(v.diameter, row + 56, "growth viz row: diameter");
+        exact(v.leaf_area, row + 72, "growth viz row: leaf area");
+        exact(v.maturity, row + 88, "growth viz row: maturity");
+        assert(holds(_vanaspati_growth_visualization_text(&v), vanaspati_growth_stage_name(load64(row + 104))),
+          "growth viz row: stage");
+        k = k + 1;
+    }
+    vanaspati_growth_visualization_drop(&v);
+    return 0;
+}
+
+# 1.0.1's scenarios of an oak, and a species whose height is no number or -0.0.
 fn test_growth(): i64 {
     var oak: VanaspatiGrowthModel = vanaspati_growth_model_oak();
     var v: VanaspatiGrowthVisualization;
@@ -18,194 +59,493 @@ fn test_growth(): i64 {
     less(0.0, v.diameter, "growth viz oak: diameter");
     less(0.0, v.maturity, "growth viz oak: maturity");
     at_most(v.maturity, 1.0, "growth viz oak: maturity");
-    vanaspati_growth_visualization_from_model(&v, &oak, 0.0);
+    assert_eq(vanaspati_growth_visualization_from_model(&v, &oak, 0.0), VANASPATI_ERR_NONE, "growth viz day zero");
     same(v.height, 0.1, "growth viz day zero: the initial height");
     less(v.maturity, 0.1, "growth viz day zero: maturity");
     assert(holds(_vanaspati_growth_visualization_text(&v), "Seed"), "growth viz day zero: stage");
-    vanaspati_growth_visualization_from_model(&v, &oak, 365.0 * 200.0);
+    assert_eq(vanaspati_growth_visualization_from_model(&v, &oak, 365.0 * 200.0), VANASPATI_ERR_NONE,
+      "growth viz mature tree");
     near(v.height, 25.0, 0.1, "growth viz mature tree: height");
     near(v.diameter, 0.6, 0.01, "growth viz mature tree: about 0.6 m of trunk");
     near(v.leaf_area, 625.0, 5.0, "growth viz mature tree: about 625 m2 of leaves");
-    # Each is the function's own answer for the exact height, which the rounded height gives to a few parts in 1e16.
-    near(v.diameter / vanaspati_height_to_diameter(v.height, 0.0048), 1.0, 0.000000000000001, "growth viz: diameter");
-    near(v.leaf_area / vanaspati_height_to_leaf_area(v.height, 0.04), 1.0, 0.000000000000001, "growth viz: leaf area");
+    # A species that has no height to reach is not at all grown.
+    oak.max_height = of_bits(ODD_NAN);
+    assert_eq(vanaspati_growth_visualization_from_model(&v, &oak, 9.0), VANASPATI_ERR_NONE, "growth viz: a NaN");
+    bits(&v + offsetof(VanaspatiGrowthVisualization, max_height), 0x7FF8000000000000, "growth viz: vanaspati's NaN");
+    same(v.maturity, 0.0, "growth viz: a NaN: maturity");
+    oak.max_height = of_bits(MINUS_ZERO);
+    assert_eq(vanaspati_growth_visualization_from_model(&v, &oak, 9.0), VANASPATI_ERR_NONE, "growth viz: -0.0");
+    bits(&v + offsetof(VanaspatiGrowthVisualization, max_height), 0, "growth viz: 0.0 for -0.0");
+    same(v.maturity, 0.0, "growth viz: -0.0: maturity");
     vanaspati_growth_visualization_drop(&v);
     assert_eq(_vanaspati_growth_visualization_text(&v).ptr, 0, "growth viz: dropped");
     return 0;
 }
 
-fn test_root(): i64 {
-    var oak: VanaspatiRootSystem = vanaspati_root_system_oak();
-    var grass: VanaspatiRootSystem = vanaspati_root_system_grass();
+# ── roots ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# The roots `root` as a record: each number is the field it is named for, and `held` how well they hold the soil.
+fn draws(root: *VanaspatiRootSystem, name: cstring, held: f64): i64 {
     var v: VanaspatiRootVisualization;
     vanaspati_root_visualization_init(&v, 0);
-    assert_eq(vanaspati_root_visualization_from_root_system(&v, &oak), VANASPATI_ERR_NONE, "root viz oak");
-    less(1.0, v.max_depth, "root viz oak: depth");
-    less(0.0, v.spread_radius, "root viz oak: spread");
-    less(0.0, v.stabilization, "root viz oak: stabilization");
-    assert(holds(_vanaspati_root_visualization_text(&v), "Taproot"), "root viz oak: type");
-    same(v.water_uptake_rate, oak.water_uptake_rate, "root viz: uptake is liters per day");
-    vanaspati_root_visualization_from_root_system(&v, &grass);
-    assert(holds(_vanaspati_root_visualization_text(&v), "Fibrous"), "root viz grass: type");
+    assert_eq(vanaspati_root_visualization_from_root_system(&v, root), VANASPATI_ERR_NONE, name);
+    assert(holds(_vanaspati_root_visualization_text(&v), name), name);
+    same(v.max_depth, root.max_depth_m, "root viz: depth");
+    same(v.spread_radius, root.spread_radius_m, "root viz: spread");
+    same(v.water_uptake_rate, root.water_uptake_rate, "root viz: uptake is liters per day");
+    same(v.stabilization, held, "root viz: stabilization");
+    same(v.stabilization, vanaspati_root_system_stabilization_factor(root), "root viz: stabilization");
     vanaspati_root_visualization_drop(&v);
     return 0;
 }
 
+# The three presets' roots, and roots whose numbers are none or -0.0.
+fn test_root(): i64 {
+    var root: VanaspatiRootSystem = vanaspati_root_system_oak();
+    draws(&root, "Taproot", 0.6);
+    root = vanaspati_root_system_grass();
+    draws(&root, "Fibrous", 0.9);
+    root = vanaspati_root_system_mangrove();
+    draws(&root, "Adventitious", 0.7);
+    # Roots of no numbers: vanaspati's NaN for another, and 0.0 for -0.0.
+    root.max_depth_m = of_bits(ODD_NAN);
+    root.spread_radius_m = of_bits(MINUS_ZERO);
+    root.water_uptake_rate = of_bits(ODD_NAN);
+    var v: VanaspatiRootVisualization;
+    vanaspati_root_visualization_init(&v, 0);
+    assert_eq(vanaspati_root_visualization_from_root_system(&v, &root), VANASPATI_ERR_NONE, "root viz: odd numbers");
+    bits(&v + offsetof(VanaspatiRootVisualization, max_depth), 0x7FF8000000000000, "root viz: vanaspati's NaN: depth");
+    bits(&v + offsetof(VanaspatiRootVisualization, spread_radius), 0, "root viz: 0.0 for -0.0");
+    bits(&v + offsetof(VanaspatiRootVisualization, water_uptake_rate), 0x7FF8000000000000,
+      "root viz: vanaspati's NaN: uptake");
+    root.max_depth_m = of_bits(MINUS_ZERO);
+    root.spread_radius_m = of_bits(ODD_NAN);
+    root.water_uptake_rate = of_bits(MINUS_ZERO);
+    assert_eq(vanaspati_root_visualization_from_root_system(&v, &root), VANASPATI_ERR_NONE, "root viz: odd numbers");
+    bits(&v + offsetof(VanaspatiRootVisualization, max_depth), 0, "root viz: 0.0 for -0.0: depth");
+    bits(&v + offsetof(VanaspatiRootVisualization, spread_radius), 0x7FF8000000000000, "root viz: vanaspati's NaN");
+    bits(&v + offsetof(VanaspatiRootVisualization, water_uptake_rate), 0, "root viz: 0.0 for -0.0: uptake");
+    vanaspati_root_visualization_drop(&v);
+    return 0;
+}
+
+# ── a map ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# `m` is a map of `nx` by `ny` cells of `size` (m), each of density `density`, of the species `species`.
+fn is_map(m: *VanaspatiEcosystemMap, nx, ny, size: f64, species: cstring, density: f64): i64 {
+    assert_eq(m.nx, nx, "map: nx");
+    assert_eq(m.ny, ny, "map: ny");
+    same(m.cell_size, size, "map: cell size");
+    same(m.max_density, density, "map: max density");
+    assert(holds(_vanaspati_map_species(m), species), "map: species");
+    var cells: *VanaspatiBuf = _vanaspati_map_density(m);
+    assert_eq(cells.len, nx * ny, "map: cells");
+    var k = 0;
+    while (k < cells.len) {
+        same(_vanaspati_at(cells.ptr, k), density, "map: a cell");
+        k = k + 1;
+    }
+    return 0;
+}
+
+# Maps that are made, refused, and without cells.
 fn test_map(): i64 {
     var m: VanaspatiEcosystemMap;
     vanaspati_ecosystem_map_init(&m, 0);
     assert_eq(vanaspati_ecosystem_map_uniform(&m, 5, 5, 10.0, "Oak", 3, 100.0), VANASPATI_ERR_NONE, "map uniform");
-    var cells: *VanaspatiBuf = _vanaspati_map_density(&m);
-    assert_eq(cells.len, 25, "map uniform: cells");
-    same(_vanaspati_at(cells.ptr, 24), 100.0, "map uniform: the last cell");
-    same(m.max_density, 100.0, "map uniform: max density");
-    assert(holds(_vanaspati_map_species(&m), "Oak"), "map uniform: species");
-    # A negative count is refused, and the map stays.
+    is_map(&m, 5, 5, 10.0, "Oak", 100.0);
+    assert_eq(vanaspati_ecosystem_map_uniform(&m, 2, 3, 1.5, "Oakling", 5, 0.25), VANASPATI_ERR_NONE, "map uniform");
+    is_map(&m, 2, 3, 1.5, "Oakli", 0.25);
+    # A negative count or length is refused, and the map stays.
     assert_eq(vanaspati_ecosystem_map_uniform(&m, -1, 5, 10.0, "Ash", 3, 1.0), VANASPATI_ERR_INVALID_PARAMETER,
       "map: a negative count");
-    assert_eq(cells.len, 25, "map: a negative count leaves it");
-    # More cells than can be counted are none.
-    assert_eq(vanaspati_ecosystem_map_uniform(&m, 0x7FFFFFFFFFFFFFFF, 2, 10.0, "Oak", 3, 1.0), VANASPATI_ERR_NONE,
-      "map overflow does not panic");
-    assert_eq(cells.len, 0, "map overflow: no cells");
-    assert_eq(m.nx, 0, "map overflow: nx");
-    assert_eq(m.ny, 0, "map overflow: ny");
+    assert_eq(vanaspati_ecosystem_map_uniform(&m, 5, -1, 10.0, "Ash", 3, 1.0), VANASPATI_ERR_INVALID_PARAMETER,
+      "map: a negative count");
+    assert_eq(vanaspati_ecosystem_map_uniform(&m, 5, 5, 10.0, "Ash", -1, 1.0), VANASPATI_ERR_INVALID_PARAMETER,
+      "map: a negative length");
+    is_map(&m, 2, 3, 1.5, "Oakli", 0.25);
     # More than memory holds is an error, and the map stays.
     assert_eq(vanaspati_ecosystem_map_uniform(&m, 0x100000000, 0x10000, 10.0, "Ash", 3, 1.0),
       VANASPATI_ERR_OUT_OF_MEMORY, "map: more than memory");
-    assert(holds(_vanaspati_map_species(&m), "Oak"), "map: more than memory leaves it");
+    assert_eq(vanaspati_ecosystem_map_uniform(&m, 0x2000000000000000, 1, 10.0, "Ash", 3, 1.0),
+      VANASPATI_ERR_OUT_OF_MEMORY, "map: cells of 2^64 bytes");
+    assert_eq(vanaspati_ecosystem_map_uniform(&m, 1, 0x7FFFFFFFFFFFFFFF, 10.0, "Ash", 3, 1.0),
+      VANASPATI_ERR_OUT_OF_MEMORY, "map: the greatest count of cells");
+    is_map(&m, 2, 3, 1.5, "Oakli", 0.25);
+    # More cells than can be counted are none.
+    assert_eq(vanaspati_ecosystem_map_uniform(&m, 0x7FFFFFFFFFFFFFFF, 2, 10.0, "Oak", 3, 1.0), VANASPATI_ERR_NONE,
+      "map overflow does not panic");
+    is_map(&m, 0, 0, 10.0, "Oak", 1.0);
+    # A side of 0 is a map of no cells that keeps the other.
+    assert_eq(vanaspati_ecosystem_map_uniform(&m, 0, 7, 10.0, "", 0, 1.0), VANASPATI_ERR_NONE, "map: no cells");
+    is_map(&m, 0, 7, 10.0, "", 1.0);
+    assert_eq(vanaspati_ecosystem_map_uniform(&m, 7, 0, 10.0, "Oak", 3, 1.0), VANASPATI_ERR_NONE, "map: no cells");
+    is_map(&m, 7, 0, 10.0, "Oak", 1.0);
+    # vanaspati's NaN for another, and 0.0 for -0.0.
+    assert_eq(vanaspati_ecosystem_map_uniform(&m, 1, 1, of_bits(MINUS_ZERO), "", 0, of_bits(ODD_NAN)),
+      VANASPATI_ERR_NONE, "map: odd numbers");
+    bits(&m + offsetof(VanaspatiEcosystemMap, cell_size), 0, "map: 0.0 for -0.0: cell size");
+    bits(&m + offsetof(VanaspatiEcosystemMap, max_density), 0x7FF8000000000000, "map: vanaspati's NaN: max density");
+    bits(_vanaspati_map_density(&m).ptr, 0x7FF8000000000000, "map: vanaspati's NaN: a cell");
+    assert_eq(vanaspati_ecosystem_map_uniform(&m, 1, 1, of_bits(ODD_NAN), "", 0, of_bits(MINUS_ZERO)),
+      VANASPATI_ERR_NONE, "map: odd numbers");
+    bits(&m + offsetof(VanaspatiEcosystemMap, cell_size), 0x7FF8000000000000, "map: vanaspati's NaN: cell size");
+    bits(&m + offsetof(VanaspatiEcosystemMap, max_density), 0, "map: 0.0 for -0.0: max density");
+    bits(_vanaspati_map_density(&m).ptr, 0, "map: 0.0 for -0.0: a cell");
     vanaspati_ecosystem_map_drop(&m);
     return 0;
 }
 
+# A map with a negative count, which a program can set, is not written: it would read back as another map or as none.
+fn test_negative_counts(): i64 {
+    var m: VanaspatiEcosystemMap;
+    vanaspati_ecosystem_map_init(&m, 0);
+    m.nx = -5;
+    m.ny = -12;
+    cannot_write(&vanaspati_ecosystem_map_to_json, &m, "map: -5 by -12");
+    m.nx = -10;
+    m.ny = 0;
+    cannot_write(&vanaspati_ecosystem_map_to_json, &m, "map: -10 by 0");
+    m.nx = 0;
+    m.ny = 0x8000000000000000;
+    cannot_write(&vanaspati_ecosystem_map_to_json, &m, "map: 0 by the least i64");
+    vanaspati_ecosystem_map_drop(&m);
+    return 0;
+}
+
+# ── a season's colour ───────────────────────────────────────────────────────────────────────────────────────────────
+
+# Day `day` at `latitude` (degrees) has the season `season` and leaves of 1.0.1's colour for it, and what
+# vanaspati_growth_modifier_at and vanaspati_daylight_hours_at say.
+fn colors(day, latitude: f64, season, red: f64, green: f64, blue: f64, what: cstring): i64 {
+    var c: VanaspatiSeasonalColor = vanaspati_seasonal_color_at_day(day, latitude);
+    assert_eq(c.season, season, what);
+    same(c.red, red, what);
+    same(c.green, green, what);
+    same(c.blue, blue, what);
+    same(c.growth_modifier, vanaspati_growth_modifier_at(day, latitude), what);
+    same(c.daylight_hours, vanaspati_daylight_hours_at(day, latitude), what);
+    differ(c.growth_modifier, c.daylight_hours, what);
+    return 0;
+}
+
+# The four seasons on both sides of the equator, and a day of none.
 fn test_season(): i64 {
+    colors(100, 45.0, VANASPATI_SEASON_SPRING, 0.4, 0.8, 0.3, "spring in the north: light green");
+    colors(200, 45.0, VANASPATI_SEASON_SUMMER, 0.2, 0.6, 0.15, "summer in the north: deep green");
+    colors(300, 45.0, VANASPATI_SEASON_AUTUMN, 0.8, 0.5, 0.15, "autumn in the north: orange-brown");
+    colors(20, 45.0, VANASPATI_SEASON_WINTER, 0.5, 0.45, 0.35, "winter in the north: grey-brown");
+    colors(300, -45.0, VANASPATI_SEASON_SPRING, 0.4, 0.8, 0.3, "spring in the south: light green");
+    colors(20, -45.0, VANASPATI_SEASON_SUMMER, 0.2, 0.6, 0.15, "summer in the south: deep green");
+    colors(110, -45.0, VANASPATI_SEASON_AUTUMN, 0.8, 0.5, 0.15, "autumn in the south: orange-brown");
     # Day 180 at 45 degrees south is midwinter: 1.0.0 took no account of the latitude.
+    colors(180, -45.0, VANASPATI_SEASON_WINTER, 0.5, 0.45, 0.35, "seasonal color southern hemisphere");
     var south: VanaspatiSeasonalColor = vanaspati_seasonal_color_at_day(180, -45.0);
-    assert_eq(south.season, VANASPATI_SEASON_WINTER, "seasonal color southern hemisphere");
     less(south.daylight_hours, 10.0, "seasonal color southern hemisphere: daylight");
     var north: VanaspatiSeasonalColor = vanaspati_seasonal_color_at_day(15, 45.0);
-    same(south.red, north.red, "seasonal color southern hemisphere: red");
-    same(south.green, north.green, "seasonal color southern hemisphere: green");
-    same(south.blue, north.blue, "seasonal color southern hemisphere: blue");
     assert_eq(north.season, VANASPATI_SEASON_WINTER, "seasonal color winter");
     less(north.growth_modifier, 0.3, "seasonal color winter: growth");
     var summer: VanaspatiSeasonalColor = vanaspati_seasonal_color_at_day(180, 45.0);
     assert_eq(summer.season, VANASPATI_SEASON_SUMMER, "seasonal color summer");
     less(0.5, summer.growth_modifier, "seasonal color summer: growth");
     less(14.0, summer.daylight_hours, "seasonal color summer: daylight");
-    less(summer.red, summer.green, "seasonal color summer: green");
+    # The bits of the f64 172.0 are a day far past any year. A day has a colour when it has a season, and only then.
+    var odd: VanaspatiSeasonalColor = vanaspati_seasonal_color_at_day(0x4065800000000000, 45.0);
+    assert_eq(odd.season, vanaspati_season_from_day_latitude(0x4065800000000000, 45.0), "seasonal color: no such day");
+    var none = odd.season < 0;
+    assert(f64_is_nan(odd.red) == none, "seasonal color: no such day: red");
+    assert(f64_is_nan(odd.green) == none, "seasonal color: no such day: green");
+    assert(f64_is_nan(odd.blue) == none, "seasonal color: no such day: blue");
     return 0;
 }
 
-# Each record is written, read, copied and compared.
-fn test_codecs(): i64 {
+# ── JSON, copies and comparing ──────────────────────────────────────────────────────────────────────────────────────
+
+# A type of record to draw: its functions, its document `text`, and `fields`, the same values as an array.
+struct Drawn {
+    what: cstring; init; drop; clone; eq; to; from; text: cstring; fields: cstring;
+}
+
+# The record at `m` reads `text`: `code` is the answer, and `message` what the caller's record then says.
+fn reads(t: *Drawn, m, text: cstring, code, message: cstring): i64 {
     var err: VanaspatiError;
     vanaspati_error_init(&err, 0);
-    var text = "{\"height\":0.1,\"max_height\":25.0,\"stage\":\"See\\\"d\\n\\u0001\",\"diameter\":3.5,"
-        + "\"leaf_area\":4.5,\"maturity\":0.25}";
-    var g: VanaspatiGrowthVisualization;
-    var g2: VanaspatiGrowthVisualization;
-    vanaspati_growth_visualization_init(&g, 0);
-    var out: VanaspatiBuf;
-    vanaspati_buf_init(&out, 0);
-    assert_eq(vanaspati_growth_visualization_from_json(&g, text, strlen(text), &err), VANASPATI_ERR_NONE, "growth viz");
-    assert_eq(_vanaspati_growth_visualization_text(&g).len, 7, "growth viz: the escapes are read");
-    assert_eq(vanaspati_growth_visualization_to_json(&g, &out), VANASPATI_ERR_NONE, "growth viz: written");
-    assert(holds(&out, text), "growth viz: written as it was");
-    assert_eq(vanaspati_growth_visualization_clone(&g2, &g), VANASPATI_ERR_NONE, "growth viz: copied");
-    assert(vanaspati_growth_visualization_eq(&g, &g2), "growth viz: a copy is equal");
-    g2.maturity = 0.5;
-    assert(vanaspati_growth_visualization_eq(&g, &g2) == false, "growth viz: another is not");
-    assert_eq(vanaspati_growth_visualization_from_json(&g, "{\"height\":1}", 12, &err), VANASPATI_ERR_DESERIALIZE,
-      "growth viz: a field missing");
-    same(g.height, 0.1, "growth viz: a refusal leaves it");
-    vanaspati_growth_visualization_drop(&g);
-    vanaspati_growth_visualization_drop(&g2);
-
-    text = "{\"root_type\":\"Taproot\",\"max_depth\":1.5,\"spread_radius\":2.5,\"water_uptake_rate\":3.5,"
-        + "\"stabilization\":0.75}";
-    var r: VanaspatiRootVisualization;
-    var r2: VanaspatiRootVisualization;
-    vanaspati_root_visualization_init(&r, 0);
-    out.len = 0;
-    assert_eq(vanaspati_root_visualization_from_json(&r, text, strlen(text), &err), VANASPATI_ERR_NONE, "root viz");
-    vanaspati_root_visualization_to_json(&r, &out);
-    assert(holds(&out, text), "root viz: written as it was");
-    vanaspati_root_visualization_clone(&r2, &r);
-    assert(vanaspati_root_visualization_eq(&r, &r2), "root viz: a copy is equal");
-    r2.max_depth = F64_NAN;
-    assert(vanaspati_root_visualization_eq(&r2, &r2) == false, "root viz: a NaN equals nothing");
-    vanaspati_root_visualization_drop(&r);
-    vanaspati_root_visualization_drop(&r2);
-
-    text = "{\"density\":[1.5,2.5,3.5,4.5,5.5,6.5],\"dimensions\":[3,2],\"cell_size\":10.0,\"species\":\"Oak\","
-        + "\"max_density\":6.5}";
-    var m: VanaspatiEcosystemMap;
-    var m2: VanaspatiEcosystemMap;
-    vanaspati_ecosystem_map_init(&m, 0);
-    out.len = 0;
-    assert_eq(vanaspati_ecosystem_map_from_json(&m, text, strlen(text), &err), VANASPATI_ERR_NONE, "map");
-    assert_eq(m.nx, 3, "map: nx");
-    assert_eq(m.ny, 2, "map: ny");
-    vanaspati_ecosystem_map_to_json(&m, &out);
-    assert(holds(&out, text), "map: written as it was");
-    vanaspati_ecosystem_map_clone(&m2, &m);
-    assert(vanaspati_ecosystem_map_eq(&m, &m2), "map: a copy is equal");
-    var seven: f64 = 7.0;
-    store64(_vanaspati_map_density(&m2).ptr + 8, load64(&seven));
-    assert(vanaspati_ecosystem_map_eq(&m, &m2) == false, "map: one cell apart is not");
-    same(_vanaspati_at(_vanaspati_map_density(&m).ptr, 1), 2.5, "map: a copy has its own cells");
-    var bad = "{\"density\":[1.5],\"dimensions\":[1.0,2],\"cell_size\":1.0,\"species\":\"\",\"max_density\":1.0}";
-    assert_eq(vanaspati_ecosystem_map_from_json(&m, bad, strlen(bad), &err), VANASPATI_ERR_DESERIALIZE,
-      "map: a dimension with a point is refused");
-    vanaspati_ecosystem_map_drop(&m);
-    vanaspati_ecosystem_map_drop(&m2);
-
-    var c: VanaspatiSeasonalColor = vanaspati_seasonal_color_at_day(100, 30.0);
-    var c2: VanaspatiSeasonalColor = vanaspati_seasonal_color_at_day(300, 30.0);
-    out.len = 0;
-    assert(vanaspati_seasonal_color_eq(&c, &c2) == false, "seasonal color: two days");
-    assert_eq(vanaspati_seasonal_color_to_json(&c, &out), VANASPATI_ERR_NONE, "seasonal color serializes");
-    assert_eq(vanaspati_seasonal_color_from_json(&c2, out.ptr, out.len, &err), VANASPATI_ERR_NONE, "seasonal color");
-    assert(vanaspati_seasonal_color_eq(&c, &c2), "seasonal color: reads back");
-    vanaspati_buf_drop(&out);
+    assert_eq(fncall4(t.from, m, text, strlen(text), &err), code, text);
+    assert_eq(err.code, code, text);
+    assert(holds(_vanaspati_error_msg(&err), message), text);
     vanaspati_error_drop(&err);
     return 0;
 }
 
-fn test_errors(): i64 {
+# The record at `m` is written as `text`.
+fn is_written(t: *Drawn, m, text: cstring): i64 {
+    var out: VanaspatiBuf;
+    vanaspati_buf_init(&out, 0);
+    assert_eq(fncall2(t.to, m, &out), VANASPATI_ERR_NONE, text);
+    assert(holds(&out, text), text);
+    vanaspati_buf_drop(&out);
+    return 0;
+}
+
+# The document and its array read as the same record, which is written as the document, and copied. Every record that
+# `others` holds, a document a line, differs from that in one thing, and is not equal to it.
+fn drawn(t: *Drawn, others: cstring): i64 {
+    var m: i64[16];
+    var x: i64[16];
+    fncall2(t.init, &m, 0);
+    fncall2(t.init, &x, 0);
+    reads(t, &m, t.text, VANASPATI_ERR_NONE, "");
+    is_written(t, &m, t.text);
+    reads(t, &x, t.fields, VANASPATI_ERR_NONE, "");
+    is_written(t, &x, t.text);
+    assert(fncall2(t.eq, &m, &x) == true, t.what);
+    fncall1(t.drop, &x);
+    assert_eq(fncall2(t.clone, &x, &m), VANASPATI_ERR_NONE, t.what);
+    is_written(t, &x, t.text);
+    assert(fncall2(t.eq, &m, &x) == true, t.what);
+    var at = others;
+    while (load8(at) != 0) {
+        var end = at;
+        while (load8(end) != 0 && load8(end) != 10) { end = end + 1; }
+        assert_eq(fncall4(t.from, &x, at, end - at, 0), VANASPATI_ERR_NONE, at);
+        assert(fncall2(t.eq, &m, &x) == false, at);
+        assert(fncall2(t.eq, &x, &m) == false, at);
+        assert(fncall2(t.eq, &x, &x) == true, at);
+        at = end;
+        if (load8(at) == 10) { at = at + 1; }
+    }
+    fncall1(t.drop, &x);
+    # One that is refused leaves the record as it was: with no field, or as an array with one more than the type has.
+    reads(t, &m, "{}", VANASPATI_ERR_DESERIALIZE, first_missing(t));
+    var n = strlen(t.fields);
+    var more = alloc(n + 8);
+    memcpy(more, t.fields, n - 1);
+    memcpy(more + n - 1, ",1.0]", 6);
+    reads(t, &m, more, VANASPATI_ERR_DESERIALIZE, "expected an object with the type's fields");
+    is_written(t, &m, t.text);
+    fncall1(t.drop, &m);
+    return 0;
+}
+
+# What a reader says of `{}`: that the first field is missing, which is the first name in the document.
+#must_use
+fn first_missing(t: *Drawn): cstring {
+    var n = 2;
+    while (load8(t.text + n) != 34) { n = n + 1; }
+    var text = alloc(n + 16);
+    memcpy(text, t.text + 2, n - 2);
+    memcpy(text + n - 2, ": missing", 10);
+    return text;
+}
+
+# A colour owns nothing: it is made and dropped by hand, and copied by its words.
+fn color_init(m: *VanaspatiSeasonalColor, owner): i64 {
+    memset(m, 0, sizeof(VanaspatiSeasonalColor));
+    return 0;
+}
+
+# Makes `m` a new colour.
+fn color_drop(m: *VanaspatiSeasonalColor): i64 {
+    return color_init(m, 0);
+}
+
+# Makes `m` a copy of `from`.
+fn color_clone(m: *VanaspatiSeasonalColor, from: *VanaspatiSeasonalColor): i64 {
+    memcpy(m, from, sizeof(VanaspatiSeasonalColor));
+    return VANASPATI_ERR_NONE;
+}
+
+# The four types: each document, and every record that differs from it in one thing.
+fn test_codecs(): i64 {
+    var stem = Drawn {
+        "growth viz", &vanaspati_growth_visualization_init, &vanaspati_growth_visualization_drop,
+        &vanaspati_growth_visualization_clone, &vanaspati_growth_visualization_eq,
+        &vanaspati_growth_visualization_to_json, &vanaspati_growth_visualization_from_json,
+        "{\"height\":0.1,\"max_height\":25.0,\"stage\":\"See\\\"d\\n\\u0001\",\"diameter\":3.5,\"leaf_area\":4.5,"
+            + "\"maturity\":0.25}",
+        "[0.1,25.0,\"See\\\"d\\n\\u0001\",3.5,4.5,0.25]"
+    };
+    drawn(&stem, "[7.5,25.0,\"See\\\"d\\n\\u0001\",3.5,4.5,0.25]\n[0.1,7.5,\"See\\\"d\\n\\u0001\",3.5,4.5,0.25]\n"
+      + "[0.1,25.0,\"See\\\"d\\n\\u0002\",3.5,4.5,0.25]\n[0.1,25.0,\"See\\\"d\\n\\u0001ling\",3.5,4.5,0.25]\n"
+      + "[0.1,25.0,\"\",3.5,4.5,0.25]\n[0.1,25.0,\"See\\\"d\\n\\u0001\",7.5,4.5,0.25]\n"
+      + "[0.1,25.0,\"See\\\"d\\n\\u0001\",3.5,7.5,0.25]\n[0.1,25.0,\"See\\\"d\\n\\u0001\",3.5,4.5,7.5]");
+    var roots = Drawn {
+        "root viz", &vanaspati_root_visualization_init, &vanaspati_root_visualization_drop,
+        &vanaspati_root_visualization_clone, &vanaspati_root_visualization_eq,
+        &vanaspati_root_visualization_to_json, &vanaspati_root_visualization_from_json,
+        "{\"root_type\":\"Taproot\",\"max_depth\":1.5,\"spread_radius\":2.5,\"water_uptake_rate\":3.5,"
+            + "\"stabilization\":0.75}",
+        "[\"Taproot\",1.5,2.5,3.5,0.75]"
+    };
+    drawn(&roots, "[\"Taprooo\",1.5,2.5,3.5,0.75]\n[\"Tap\",1.5,2.5,3.5,0.75]\n[\"Taproot\",7.5,2.5,3.5,0.75]\n"
+      + "[\"Taproot\",1.5,7.5,3.5,0.75]\n[\"Taproot\",1.5,2.5,7.5,0.75]\n[\"Taproot\",1.5,2.5,3.5,7.5]");
+    var map = Drawn {
+        "map", &vanaspati_ecosystem_map_init, &vanaspati_ecosystem_map_drop,
+        &vanaspati_ecosystem_map_clone, &vanaspati_ecosystem_map_eq,
+        &vanaspati_ecosystem_map_to_json, &vanaspati_ecosystem_map_from_json,
+        "{\"density\":[1.5,2.5],\"dimensions\":[10,105],\"cell_size\":10.0,\"species\":\"Oak\",\"max_density\":6.5}",
+        "[[1.5,2.5],[10,105],10.0,\"Oak\",6.5]"
+    };
+    drawn(&map, "[[7.5,2.5],[10,105],10.0,\"Oak\",6.5]\n[[1.5,7.5],[10,105],10.0,\"Oak\",6.5]\n"
+      + "[[1.5],[10,105],10.0,\"Oak\",6.5]\n[[1.5,2.5,2.5],[10,105],10.0,\"Oak\",6.5]\n"
+      + "[[1.5,2.5],[7,105],10.0,\"Oak\",6.5]\n[[1.5,2.5],[10,7],10.0,\"Oak\",6.5]\n"
+      + "[[1.5,2.5],[105,10],10.0,\"Oak\",6.5]\n[[1.5,2.5],[10,105],7.5,\"Oak\",6.5]\n"
+      + "[[1.5,2.5],[10,105],10.0,\"Ash\",6.5]\n[[1.5,2.5],[10,105],10.0,\"Oakling\",6.5]\n"
+      + "[[1.5,2.5],[10,105],10.0,\"Oak\",7.5]");
+    var color = Drawn {
+        "seasonal color", &color_init, &color_drop, &color_clone, &vanaspati_seasonal_color_eq,
+        &vanaspati_seasonal_color_to_json, &vanaspati_seasonal_color_from_json,
+        "{\"season\":\"Autumn\",\"foliage_rgb\":[0.1,0.2,0.3],\"growth_modifier\":0.4,\"daylight_hours\":9.5}",
+        "[\"Autumn\",[0.1,0.2,0.3],0.4,9.5]"
+    };
+    drawn(&color, "[\"Winter\",[0.1,0.2,0.3],0.4,9.5]\n[\"Autumn\",[7.5,0.2,0.3],0.4,9.5]\n"
+      + "[\"Autumn\",[0.1,7.5,0.3],0.4,9.5]\n[\"Autumn\",[0.1,0.2,7.5],0.4,9.5]\n[\"Autumn\",[0.1,0.2,0.3],7.5,9.5]\n"
+      + "[\"Autumn\",[0.1,0.2,0.3],0.4,7.5]");
+    var c: VanaspatiSeasonalColor = vanaspati_seasonal_color_at_day(100, 30.0);
+    reads(&color, &c, "[\"Autumn\",[0.1,0.2],0.4,9.5]", VANASPATI_ERR_DESERIALIZE,
+      "foliage_rgb: expected an array of its length");
+    reads(&color, &c, "[\"Fall\",[0.1,0.2,0.3],0.4,9.5]", VANASPATI_ERR_DESERIALIZE,
+      "season: no variant has that name");
+    assert_eq(c.season, VANASPATI_SEASON_SPRING, "seasonal color: a refusal leaves it");
+    c = vanaspati_seasonal_color_at_day(100, 30.0);
+    writes(&vanaspati_seasonal_color_to_json, &c, "seasonal color");
+    fits(&vanaspati_seasonal_color_to_json, &c, "seasonal color");
+    reads_or_refuses(&vanaspati_seasonal_color_from_json, &c, sizeof(VanaspatiSeasonalColor), "seasonal color",
+      color.text);
+    test_map_refusals(&map);
+    test_not_equal();
+    return 0;
+}
+
+# What a map's reader does not take. Its dimensions are two integers, neither negative nor past an i64.
+fn test_map_refusals(map: *Drawn): i64 {
+    var m: VanaspatiEcosystemMap;
+    vanaspati_ecosystem_map_init(&m, 0);
+    var range = "dimensions: the integer is out of range";
+    reads(map, &m, "[[],[9223372036854775807,0],1.0,\"\",1.0]", VANASPATI_ERR_NONE, "");
+    assert_eq(m.nx, 0x7FFFFFFFFFFFFFFF, "map: the greatest count");
+    reads(map, &m, "[[],[9223372036854775808,0],1.0,\"\",1.0]", VANASPATI_ERR_DESERIALIZE, range);
+    reads(map, &m, "[[],[0,18446744073709551615],1.0,\"\",1.0]", VANASPATI_ERR_DESERIALIZE, range);
+    reads(map, &m, "[[],[-3,2],1.0,\"\",1.0]", VANASPATI_ERR_DESERIALIZE, range);
+    reads(map, &m, "[[],[3,-2],1.0,\"\",1.0]", VANASPATI_ERR_DESERIALIZE, range);
+    reads(map, &m, "[[1.5],[1.0,2],1.0,\"\",1.0]", VANASPATI_ERR_DESERIALIZE, "dimensions: expected an integer");
+    var length = "dimensions: expected an array of its length";
+    reads(map, &m, "[[],[3,2,1],1.0,\"\",1.0]", VANASPATI_ERR_DESERIALIZE, length);
+    reads(map, &m, "[[],[3],1.0,\"\",1.0]", VANASPATI_ERR_DESERIALIZE, length);
+    reads(map, &m, "[[1.0,null],[2,1],1.0,\"\",1.0]", VANASPATI_ERR_DESERIALIZE, "density: expected a number");
+    reads(map, &m, "[[],[0,0],1.0,[\"Oak\"],1.0]", VANASPATI_ERR_DESERIALIZE, "species: expected a string");
+    vanaspati_ecosystem_map_drop(&m);
+    return 0;
+}
+
+# A record with a NaN in any of its numbers is not equal to itself. 0.0 and -0.0 are equal.
+fn test_not_equal(): i64 {
+    var g: VanaspatiGrowthVisualization;
+    vanaspati_growth_visualization_init(&g, 0);
+    assert(vanaspati_growth_visualization_eq(&g, &g), "growth viz: equal to itself");
+    g.leaf_area = F64_NAN;
+    assert(vanaspati_growth_visualization_eq(&g, &g) == false, "growth viz: a NaN equals nothing");
+    var red: VanaspatiSeasonalColor = vanaspati_seasonal_color_at_day(172, 45.0);
+    red.red = 0.0;
+    var less: VanaspatiSeasonalColor = red;
+    less.red = of_bits(MINUS_ZERO);
+    assert(vanaspati_seasonal_color_eq(&red, &less), "seasonal color: 0.0 equals -0.0");
+    assert(vanaspati_seasonal_color_eq(&less, &red), "seasonal color: -0.0 equals 0.0");
+    var r: VanaspatiRootVisualization;
+    vanaspati_root_visualization_init(&r, 0);
+    assert(vanaspati_root_visualization_eq(&r, &r), "root viz: equal to itself");
+    r.max_depth = F64_NAN;
+    assert(vanaspati_root_visualization_eq(&r, &r) == false, "root viz: a NaN equals nothing");
+    var m: VanaspatiEcosystemMap;
+    vanaspati_ecosystem_map_init(&m, 0);
+    assert_eq(vanaspati_ecosystem_map_uniform(&m, 2, 1, 1.0, "Oak", 3, F64_NAN), VANASPATI_ERR_NONE, "map: a NaN");
+    assert(vanaspati_ecosystem_map_eq(&m, &m) == false, "map: a NaN equals nothing");
+    m.max_density = 1.0;
+    assert(vanaspati_ecosystem_map_eq(&m, &m) == false, "map: a cell that is NaN equals nothing");
+    # A copy has cells of its own.
+    var copy: VanaspatiEcosystemMap;
+    assert_eq(vanaspati_ecosystem_map_clone(&copy, &m), VANASPATI_ERR_NONE, "map: copied");
+    store64(_vanaspati_map_density(&copy).ptr, 0);
+    bits(_vanaspati_map_density(&m).ptr, 0x7FF8000000000000, "map: a copy has its own cells");
+    vanaspati_ecosystem_map_drop(&copy);
+    vanaspati_ecosystem_map_drop(&m);
+    return 0;
+}
+
+# ── errors ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# The error `code` with the message `message` displays as `want`, after what the buffer holds.
+fn says(code, message: cstring, want: cstring): i64 {
     var err: VanaspatiError;
     var out: VanaspatiBuf;
     vanaspati_error_init(&err, 0);
     vanaspati_buf_init(&out, 0);
-    assert_eq(vanaspati_error_set(&err, VANASPATI_ERR_GROWTH, "drought", 7), VANASPATI_ERR_GROWTH, "error display");
-    assert_eq(vanaspati_error_display(&err, &out), VANASPATI_ERR_NONE, "error display");
-    assert(holds(&out, "growth error: drought"), "error display: growth");
-    out.len = 0;
-    vanaspati_error_set(&err, VANASPATI_ERR_INVALID_PARAMETER, "", 0);
-    assert_eq(vanaspati_error_display(&err, &out), VANASPATI_ERR_NONE, "error display");
-    assert(holds(&out, "invalid parameter: "), "error display: an empty message, as in 1.0.1");
-    out.len = 0;
-    vanaspati_error_set(&err, VANASPATI_ERR_COMPUTATION, "x", 1);
-    assert_eq(vanaspati_error_display(&err, &out), VANASPATI_ERR_NONE, "error display");
-    assert(holds(&out, "computation error: x"), "error display: computation");
-    assert(streq(vanaspati_error_name(VANASPATI_ERR_GROWTH), "GrowthError") == 1, "error name");
-    assert_eq(vanaspati_error_set(0, VANASPATI_ERR_GROWTH, "x", 1), VANASPATI_ERR_GROWTH, "error set: no record");
+    assert_eq(vanaspati_error_set(&err, code, message, strlen(message)), code, want);
+    assert_eq(err.code, code, want);
+    assert(holds(_vanaspati_error_msg(&err), message), want);
+    assert_eq(vanaspati_error_display(&err, &out), VANASPATI_ERR_NONE, want);
+    assert(holds(&out, want), want);
+    assert_eq(vanaspati_error_display(&err, &out), VANASPATI_ERR_NONE, want);
+    assert_eq(out.len, 2 * strlen(want), want);
     vanaspati_error_drop(&err);
     assert_eq(err.code, VANASPATI_ERR_NONE, "error drop");
+    assert_eq(_vanaspati_error_msg(&err).ptr, 0, "error drop");
     vanaspati_buf_drop(&out);
     return 0;
 }
 
+# The codes are written into programs and files: each has the number, the name and the text it has always had. 1 to 3
+# display as 1.0.1's `#[error("…: {0}")]` texts do.
+fn test_errors(): i64 {
+    assert_eq(VANASPATI_ERR_NONE, 0, "the code of none");
+    assert_eq(VANASPATI_ERR_INVALID_PARAMETER, 1, "the code of an invalid parameter");
+    assert_eq(VANASPATI_ERR_GROWTH, 2, "the code of a growth error");
+    assert_eq(VANASPATI_ERR_COMPUTATION, 3, "the code of a computation error");
+    assert_eq(VANASPATI_ERR_OUT_OF_MEMORY, 4, "the code of memory running out");
+    assert_eq(VANASPATI_ERR_DESERIALIZE, 5, "the code of a document refused");
+    assert_streq(vanaspati_error_name(0), "None", "error name 0");
+    assert_streq(vanaspati_error_name(1), "InvalidParameter", "error name 1");
+    assert_streq(vanaspati_error_name(2), "GrowthError", "error name 2");
+    assert_streq(vanaspati_error_name(3), "ComputationError", "error name 3");
+    assert_streq(vanaspati_error_name(4), "OutOfMemory", "error name 4");
+    assert_streq(vanaspati_error_name(5), "Deserialize", "error name 5");
+    assert_streq(vanaspati_error_name(6), "Unknown", "error name 6");
+    assert_streq(vanaspati_error_name(-1), "Unknown", "error name -1");
+    says(1, "light", "invalid parameter: light");
+    says(2, "drought", "growth error: drought");
+    says(3, "x", "computation error: x");
+    # 1.0.1's have their colon whatever the message.
+    says(1, "", "invalid parameter: ");
+    says(2, "", "growth error: ");
+    says(3, "", "computation error: ");
+    says(0, "", "no error");
+    says(4, "", "out of memory");
+    says(5, "", "deserialize error");
+    says(6, "", "unknown error");
+    says(4, "a map", "out of memory: a map");
+    says(5, "stage: missing", "deserialize error: stage: missing");
+    says(6, "x", "unknown error: x");
+    # A program may keep no record: setting one gives the code, and there is none to display.
+    assert_eq(vanaspati_error_set(0, VANASPATI_ERR_GROWTH, "x", 1), VANASPATI_ERR_GROWTH, "error set: no record");
+    cannot_write(&vanaspati_error_display, 0, "error display: no record");
+    return 0;
+}
+
+# Every test, with the live blocks counted before the first and after the last.
 fn main() {
     alloc_init();
+    fl_poison_enable();
+    var live = fl_live_count();
     test_group("soorat");
+    test_plants();
     test_growth();
     test_root();
     test_map();
+    test_negative_counts();
     test_season();
     test_codecs();
     test_errors();
+    tidy(live);
     return assert_summary();
 }
 

@@ -1,8 +1,8 @@
 # allelopathy.cyr — plants that poison their neighbours: what they put in the soil, how it fades, and what it does.
 #
-# spec: allelopathy.rs
+# Rust 1.0.1: src/allelopathy.rs
 
-# How strongly a species does it.
+# How strongly a species does it. A function that gives a number answers NaN for any other value.
 enum VanaspatiAllelopathicPotency {
     # Not at all.
     VANASPATI_ALLELOPATHIC_POTENCY_NONE = 0;
@@ -29,16 +29,18 @@ fn vanaspati_allelopathic_potency_name(k): cstring {
 }
 
 # Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+#must_use
 fn vanaspati_allelopathic_potency_to_json(k, out: *VanaspatiBuf): i64 {
     return _vanaspati_json_write_variant(k, &vanaspati_allelopathic_potency_name, 4, out);
 }
 
 # Reads the `n` bytes at `p` as a variant into the word at `out`.
+#must_use
 fn vanaspati_allelopathic_potency_from_json(out, p, n, err: *VanaspatiError): i64 {
     return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_allelopathic_potency_name, 4);
 }
 
-# What a kilogram gives the soil in a day, in thousandths of a unit.
+# What a kilogram gives the soil in a day, in thousandths of a unit, or -1 for no potency.
 #must_use
 #pure
 fn _vanaspati_poison(k): i64 {
@@ -52,15 +54,22 @@ fn _vanaspati_poison(k): i64 {
     return -1;
 }
 
-# What a kilogram of plant gives the soil in a day, in arbitrary units: 0, 0.001, 0.005 and 0.015.
+# What a kilogram of plant gives the soil in a day, in arbitrary units: 0, 0.001, 0.005 and 0.015 by potency, values of
+# the library's own.
 #must_use
 fn vanaspati_production_rate(potency): f64 {
-    return _vanaspati_entry(_vanaspati_poison(potency), 1000);
+    var rate: f64 = _vanaspati_entry(_vanaspati_poison(potency), 1000);
+    _vanaspati_trace_of("allelopathy: production_rate", "potency", vanaspati_allelopathic_potency_name(potency), "rate",
+      rate);
+    return rate;
 }
 
 # The soil's concentration a day on (arbitrary units/m2): what there was, times e^(-k), and `daily_input`, both in those
-# units and nothing when negative. k is ln 2 / 30 a day, a half-life of 30 days, at 25 degrees C and the best moisture,
-# times vanaspati_temperature_decomposition_factor and vanaspati_moisture_decomposition_factor.
+# units and nothing when negative or NaN. k is ln 2 / 30 a day, a half-life of 30 days, at 25 degrees C and the best
+# moisture, times vanaspati_temperature_decomposition_factor and vanaspati_moisture_decomposition_factor.
+# `moisture_fraction` is the share of the pore space that holds water (water_content_mm / saturation_mm), held to 0 to
+# 1, not the relative water content. A NaN temperature (degrees C) or moisture gives 0. The half-life is a general one
+# of the library's own: black walnut's juglone is short-lived in a soil with microbes (von Kiparski et al. 2007).
 #must_use
 fn vanaspati_soil_concentration(current_concentration: f64, daily_input: f64, temp_celsius: f64,
   moisture_fraction: f64): f64 {
@@ -75,20 +84,22 @@ fn vanaspati_soil_concentration(current_concentration: f64, daily_input: f64, te
 }
 
 # The growth a concentration (arbitrary units/m2) stops, 0 to 1: 1 - e^(-s c), with s the species' `sensitivity`, 0.5 to
-# 2 for a tolerant one and 5 to 15 for a sensitive. 0 when either is 0 or below.
+# 2 for a tolerant one and 5 to 15 for a sensitive one, on the library's own scale. 0 when either is 0 or below.
 #must_use
 fn vanaspati_growth_inhibition(concentration: f64, sensitivity: f64): f64 {
-    if (concentration <= 0.0 || sensitivity <= 0.0) { return 0.0; }
+    if (_vanaspati_no(concentration) || _vanaspati_no(sensitivity)) { return 0.0; }
     var inhibition: f64 = _vanaspati_f(_vanaspati_taken(_vanaspati_n(sensitivity) * _vanaspati_n(concentration)));
     _vanaspati_trace("allelopathy: growth_inhibition", "concentration sensitivity inhibition", concentration,
       sensitivity, inhibition);
     return inhibition;
 }
 
-# The germination it stops, 0 to 1: the same with twice the sensitivity.
+# The germination it stops, 0 to 1: the same with twice the sensitivity. The 2 is the library's own, and measurements go
+# the other way: with six plant poisons on three species, seedling length was more sensitive than germination (Dornbos &
+# Spencer 1990).
 #must_use
 fn vanaspati_germination_inhibition(concentration: f64, sensitivity: f64): f64 {
-    if (concentration <= 0.0 || sensitivity <= 0.0) { return 0.0; }
+    if (_vanaspati_no(concentration) || _vanaspati_no(sensitivity)) { return 0.0; }
     var dose = _vanaspati_scale(_vanaspati_n(sensitivity) * _vanaspati_n(concentration), 1);
     var inhibition: f64 = _vanaspati_f(_vanaspati_taken(dose));
     _vanaspati_trace("allelopathy: germination_inhibition", "concentration sensitivity inhibition", concentration,
@@ -96,13 +107,14 @@ fn vanaspati_germination_inhibition(concentration: f64, sensitivity: f64): f64 {
     return inhibition;
 }
 
-# What a plant of `biomass_kg` (kg, above the ground) gives the soil in a day, in arbitrary units. 0 when it is 0 or
-# below.
+# What a plant of `biomass_kg` (kg, above the ground) gives the soil in a day, in arbitrary units: the mass times
+# vanaspati_production_rate. Give the mass on a square metre for vanaspati_soil_concentration's units/m2. 0 when it is 0
+# or below.
 #must_use
 fn vanaspati_daily_input(biomass_kg: f64, potency): f64 {
-    if (biomass_kg <= 0.0) { return 0.0; }
     var gives = _vanaspati_poison(potency);
     if (gives < 0) { return F64_NAN; }
+    if (_vanaspati_no(biomass_kg)) { return 0.0; }
     var input: f64 = _vanaspati_f(_vanaspati_times(_vanaspati_n(biomass_kg), gives, 1000));
     _vanaspati_trace_of("allelopathy: daily_input", "potency", vanaspati_allelopathic_potency_name(potency),
       "biomass_kg input", biomass_kg, input);

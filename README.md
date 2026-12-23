@@ -37,7 +37,7 @@ garjan    → foliage rustling, branch creaking
 - **Mortality** — age (Weibull), drought, frost, competition (self-thinning), fire, disease, windthrow
 - **Dispersal** — wind, animal, gravity, water, explosive — exponential decay kernel, seed profiles
 - **Pollination** — wind, insect, bird, water, self — distance-based probability
-- **Decomposition** — litter types, Q10 temperature/moisture factors, exponential decay, nitrogen release, CENTURY three-pool soil carbon
+- **Decomposition** — litter types, Q10 temperature/moisture factors, exponential decay, nitrogen release, CENTURY-style soil carbon in three pools
 - **Herbivory** — grazing/browsing/frugivory/root feeding, compensatory growth, herbivory mortality
 - **Succession** — pioneer/climax dynamics, shade tolerance, establishment probability, competitive displacement
 - **Reproduction** — vegetative methods (runners, rhizomes, root sprouts, layering), clonal spread, resource-limited ramet production
@@ -45,7 +45,7 @@ garjan    → foliage rustling, branch creaking
 - **Mycorrhiza** — ectomycorrhizal/arbuscular/ericoid types, nutrient enhancement, colonization, hyphal networks
 - **Allelopathy** — allelochemical production, soil accumulation/decay, dose-response growth/germination inhibition
 - **Ecosystem** — Lotka-Volterra competition, Shannon-Wiener diversity, net primary productivity
-- **Bridge** — 20+ cross-crate functions connecting badal (weather), ushma (thermodynamics), pravash (fluid), jantu (creatures)
+- **Bridge** — 20+ adapter functions connecting badal (weather), ushma (thermodynamics), pravash (fluid), jantu (creatures)
 
 ## Quick Start
 
@@ -57,12 +57,12 @@ dce = true
 
 [deps.vanaspati]
 git = "https://github.com/MacCracken/vanaspati.git"
-tag = "2.0.0"
+tag = "2.0.1"
 modules = ["dist/vanaspati.cyr"]
 ```
 
 ```cyrius
-include "dist/vanaspati.cyr"
+include "lib/vanaspati.cyr"        # `cyrius build` puts the tag's bundle there
 
 fn main() {
     alloc_init();
@@ -92,7 +92,7 @@ sys_exit_group(r);
 
 A longer tour is [docs/examples/basic.cyr](docs/examples/basic.cyr).
 
-Log events are compiled in with `-D VANASPATI_LOGGING`; `vanaspati_log_init()` then reads their level from `VANASPATI_LOG`. They need the standard library's `sakshi`.
+Log events are compiled in with `-D VANASPATI_LOGGING`; `vanaspati_log_init()` then reads their level from `VANASPATI_LOG`. They need the standard library's `sakshi`. The operations that sent an event in 1.0.1 send one. Constructors and presets send none, nor do look-ups and totals that had none there; a call that a guard answers, for a value that is no variant or an amount of 0, may send none either.
 
 ## Dependencies
 
@@ -119,8 +119,9 @@ The gates need Python 3 with the system's MPFR (`libmpfr6`), `qemu-aarch64` and 
 
 ## Accuracy
 
-- [The conflict register](docs/development/conflicts.md): each place where 1.0.1 and the accurate value differ, with both.
-- [ADR 003](docs/adr/003-accuracy-wins.md): what was changed, and which simplified models were kept.
+- [The conflict register](docs/development/conflicts.md): where the code of 1.0.1 or 2.0.0 and a source or exact mathematics differ, with both values and the choice; and the numbers that are kept although a published one differs.
+- [ADR 002](docs/adr/002-one-error-limit.md): the error limit, what of it is argued and what is measured.
+- [ADR 003](docs/adr/003-accuracy-wins.md): what is changed, what is kept, and what becomes of a number without a source.
 
 ## Roadmap
 
@@ -128,4 +129,4 @@ See [docs/development/roadmap.md](docs/development/roadmap.md) for completed wor
 
 ## License
 
-[GPL-3.0](LICENSE)
+GPL-3.0-only. The text is in [LICENSE](LICENSE).

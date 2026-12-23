@@ -1,21 +1,24 @@
 # num.tcyr — src/num.cyr's arithmetic at arguments of 128 bits, against MPFR: scripts/truth/num.py writes the rows.
 #
-# An answer passes when it is within 2^k units of the last of its 128 bits of the exact value, with the row's k (10, or
-# 20 where an exponential is raised), and when the f64 it rounds to is the one nearest the exact value. There are two
-# exceptions. An exponential past 2^2097152 stays there, which as an f64 is infinite. And where the exact value is
-# within 2^k units of the middle of two f64s either of them passes, since 128 bits cannot tell.
+# An answer passes when it lies as near the exact value cut to 128 bits as num.cyr promises for its operation, and when
+# it rounds to the f64 the exact value rounds to. A row's 0 asks for that value and no other, bit for bit. Its n asks
+# for less than n units of the last of the 128 bits, and then either of two f64s passes where the exact value is within
+# n units of their middle. The distance is taken in integers here, not by the arithmetic under test. An operation that
+# can write over its own argument is worked that way as well, and must give the same.
 
 include "src/vanaspati.cyr"
 
 const NUM_ROWS = "tests/golden/num.bin";
-const NUM_WORDS = 15;
-const NUM_OPS = 17;
+const NUM_WORDS = 24;
+const NUM_OPS = 42;
 
+# Prints `text`.
 fn say(text: cstring): i64 {
     print(text, strlen(text));
     return 0;
 }
 
+# An operation's name in num.py's OPS.
 #must_use
 fn op_name(op): cstring {
     match op {
@@ -36,13 +39,47 @@ fn op_name(op): cstring {
         14 => { return "sin_turn"; }
         15 => { return "cos_turn"; }
         16 => { return "sum"; }
+        17 => { return "four"; }
+        18 => { return "taken"; }
+        19 => { return "expm1_near"; }
+        20 => { return "sin_near"; }
+        21 => { return "cos_near"; }
+        22 => { return "sin_part"; }
+        23 => { return "cos_part"; }
+        24 => { return "short"; }
+        25 => { return "scale"; }
+        26 => { return "neg"; }
+        27 => { return "times"; }
+        28 => { return "left"; }
+        29 => { return "of_left"; }
+        30 => { return "whole"; }
+        31 => { return "entry"; }
+        32 => { return "cmp"; }
+        33 => { return "lt"; }
+        34 => { return "max"; }
+        35 => { return "min"; }
+        36 => { return "clamp"; }
+        37 => { return "unit"; }
+        38 => { return "some"; }
+        39 => { return "none"; }
+        40 => { return "ln2"; }
+        41 => { return "pi"; }
         _ => { return ""; }
     }
     return "";
 }
 
+# The f64 whose bits are `bits`.
 #must_use
-fn work(op, a: VanaspatiNum, b: VanaspatiNum): VanaspatiNum {
+fn f64_of(bits): f64 {
+    var x: f64 = 0.0;
+    store64(&x, bits);
+    return x;
+}
+
+# Operation `op` on the numbers of a row; it takes a whole number from the high half of one.
+#must_use
+fn work(op, a: VanaspatiNum, b: VanaspatiNum, c: VanaspatiNum, d: VanaspatiNum): VanaspatiNum {
     match op {
         0 => { return a + b; }
         1 => { return a - b; }
@@ -56,44 +93,156 @@ fn work(op, a: VanaspatiNum, b: VanaspatiNum): VanaspatiNum {
         9 => { return _vanaspati_sin_deg(a); }
         10 => { return _vanaspati_cos_deg(a); }
         11 => { return _vanaspati_acos(a); }
-        12 => {
-            var x: f64 = 0.0;
-            store64(&x, a.h);
-            return _vanaspati_n(x);
-        }
+        12 => { return _vanaspati_n(f64_of(a.h)); }
         13 => { return _vanaspati_exp2(a); }
         14 => { return _vanaspati_sin_turn(f64_to(_vanaspati_f(a)), 365); }
         15 => { return _vanaspati_cos_turn(f64_to(_vanaspati_f(a)), 365); }
         16 => { return _vanaspati_sum(a, b, a * b, _vanaspati_neg(b * b)); }
+        17 => { return _vanaspati_sum(a, b, c, d); }
+        18 => { return _vanaspati_taken(a); }
+        19 => { return _vanaspati_expm1_near(a); }
+        20 => { return _vanaspati_sin_near(a); }
+        21 => { return _vanaspati_cos_near(a); }
+        22 => { return _vanaspati_sin_turn(a.h, b.h); }
+        23 => { return _vanaspati_cos_turn(a.h, b.h); }
+        24 => { return _vanaspati_short(a); }
+        25 => { return _vanaspati_scale(a, b.h); }
+        26 => { return _vanaspati_neg(a); }
+        27 => { return _vanaspati_times(a, b.h, c.h); }
+        28 => { return _vanaspati_left(a, b); }
+        29 => { return _vanaspati_of_left(a, b, c); }
+        30 => { return _vanaspati_i(a.h); }
+        31 => { return _vanaspati_n(_vanaspati_entry(a.h, b.h)); }
+        32 => { return _vanaspati_i(_vanaspati_cmp(&a, &b)); }
+        33 => { return _vanaspati_i(_vanaspati_lt(&a, &b)); }
+        34 => { return _vanaspati_max(a, b); }
+        35 => { return _vanaspati_min(a, b); }
+        36 => { return _vanaspati_clamp(a, b, c); }
+        37 => { return _vanaspati_unit(a); }
+        38 => { return _vanaspati_some(f64_of(a.h)); }
+        39 => {
+            if (_vanaspati_none(a)) { return _vanaspati_i(1); }
+            return _vanaspati_zero();
+        }
+        40 => { return _vanaspati_ln2(); }
+        41 => { return _vanaspati_pi(); }
         _ => { return _vanaspati_nan(); }
     }
     return _vanaspati_nan();
 }
 
-# Whether a and b are the same kind of number and, when finite, within 2^k units of the last of 128 bits.
+# Whether a and b are the same, bit for bit.
 #must_use
-fn close(a: VanaspatiNum, b: VanaspatiNum, k): bool {
-    if (a.e == _VANASPATI_E_NAN || b.e == _VANASPATI_E_NAN) { return a.e == b.e; }
-    if (a.e == _VANASPATI_E_ZERO || b.e == _VANASPATI_E_ZERO) { return a.e == b.e; }
-    if (a.s != b.s) { return false; }
-    if (b.e == _VANASPATI_E_INF && a.e > 2097152) { return true; }
-    if (a.e == _VANASPATI_E_INF || b.e == _VANASPATI_E_INF) { return a.e == b.e; }
-    var off = _vanaspati_neg(b) + a;
-    if (_vanaspati_is_zero(off)) { return true; }
-    # |off| < 2^(e - 128 + k)
-    return off.e <= b.e - 128 + k;
+fn same(a: *VanaspatiNum, b: *VanaspatiNum): bool {
+    return a.e == b.e && a.s == b.s && a.h == b.h && a.l == b.l;
 }
 
-# Whether the exact value a, of the size of a normal f64, is within 2^20 units of the middle of two of them: whether
-# the 75 bits an f64 has no room for are nearly a one and 74 zeros.
+# Operation `op` on a and b, with its result written over a, and over b; for a division, by long division too. Whether
+# each is `want`.
 #must_use
-fn middle(a: VanaspatiNum): bool {
-    if (a.e < -1021 || a.e > 1024) { return false; }
-    if ((a.h & 0x7FF) == 0x400) { return (a.l >> 20) == 0; }
-    if ((a.h & 0x7FF) == 0x3FF) { return ((a.l ^ -1) >> 20) == 0; }
-    return false;
+fn same_in_place(op, a: VanaspatiNum, b: VanaspatiNum, want: *VanaspatiNum): bool {
+    var x: VanaspatiNum = a;
+    var y: VanaspatiNum = b;
+    if (op <= 1) {
+        _vanaspati_add_to(&x, &x, &b, op);
+        _vanaspati_add_to(&y, &a, &y, op);
+    } elif (op == 2) {
+        _vanaspati_mul_to(&x, &x, &b);
+        _vanaspati_mul_to(&y, &a, &y);
+    } elif (op == 3 && a.h != 0 && b.h != 0 && a.e < _VANASPATI_E_INF && b.e < _VANASPATI_E_INF) {
+        _vanaspati_div_to(&x, &x, &b, a.s ^ b.s);
+        _vanaspati_div_to(&y, &a, &y, a.s ^ b.s);
+    } else {
+        return true;
+    }
+    return same(&x, want) && same(&y, want);
 }
 
+# Whether a and b, finite and not 0, are less than n units of b's last bit apart, for 0 < n < 2^40.
+#must_use
+fn close(a: *VanaspatiNum, b: *VanaspatiNum, n): bool {
+    if (a.s != b.s || a.h >= 0 || b.h >= 0) { return false; }
+    var e = a.e - b.e;
+    if (e == 0) {
+        var h = a.h - b.h - _vanaspati_ult(a.l, b.l);
+        var l = a.l - b.l;
+        if (h < 0) {
+            h = 0 - h - (l != 0);
+            l = 0 - l;
+        }
+        return h == 0 && _vanaspati_ult(l, n);
+    }
+    # One on each side of a power of 2. In units of the lower one's last bit it is twice the upper's distance from the
+    # power, and the lower's.
+    var up: *VanaspatiNum = b;
+    var low: *VanaspatiNum = a;
+    if (e == 1) {
+        up = a;
+        low = b;
+    } elif (e != -1) {
+        return false;
+    }
+    var under = 0 - low.l;
+    if (up.h != _VANASPATI_TOP || low.h != -1 || low.l == 0) { return false; }
+    if ((up.l >> 41) != 0 || (under >> 41) != 0) { return false; }
+    var far = 2 * up.l + under;
+    if (e == 1) { return far < n; }
+    return far < 2 * n;
+}
+
+# Whether `got` is what a row allows.
+#must_use
+fn right(got: *VanaspatiNum, want: *VanaspatiNum, n): bool {
+    if (n == 0 || want.e >= _VANASPATI_E_INF || want.e == _VANASPATI_E_ZERO) { return same(got, want); }
+    return close(got, want, n);
+}
+
+# A term of the exponent `e`, taken from a sum of 0 and then added, is written inside its words when `holds` is 1, and
+# nowhere when it is 0. Eight words on each side stand guard.
+fn check_sum_room(e, holds): i64 {
+    var room: i64[_VANASPATI_SUM_WORDS + 16];
+    var k = 0;
+    while (k < _VANASPATI_SUM_WORDS + 16) {
+        room[k] = 0;
+        k = k + 1;
+    }
+    # The negative term borrows from all the words above it, and the other's carry runs through them and is dropped.
+    var s = 1;
+    while (s >= 0) {
+        var a = _vanaspati_make(e, s, -1, -1);
+        assert_eq(_vanaspati_sum_term(&room + 64, _VANASPATI_SUM_WORDS, &a), holds, "a sum has room for the term");
+        var out = 0;
+        var in_it = 0;
+        k = 0;
+        while (k < _VANASPATI_SUM_WORDS + 16) {
+            if (k < 8 || k >= _VANASPATI_SUM_WORDS + 8) { out = out | room[k]; } else { in_it = in_it | room[k]; }
+            k = k + 1;
+        }
+        assert_eq(out, 0, "nothing is written outside a sum");
+        assert_eq(in_it != 0, s & holds, "a term is written, and its negative takes it away");
+        s = s - 1;
+    }
+    return 0;
+}
+
+# What no row asks: the zero bits of 0, and the elements of an array.
+fn check_words(): i64 {
+    assert_eq(_vanaspati_clz(0), 64, "all of the 64 bits of 0 are zero");
+    var a: i64[3];
+    a[0] = 0x3FF0000000000000;
+    a[1] = 0x7FF0000000000000;
+    a[2] = 0x4008000000000000;
+    var k = 0;
+    while (k < 3) {
+        var x: f64 = _vanaspati_at(&a, k);
+        assert_eq(load64(&x), a[k], "an array's element");
+        k = k + 1;
+    }
+    return 0;
+}
+
+# Replays the rows, prints each operation's digest, which is the same on every target, and tries a sum's bounds and what
+# no row asks.
 fn main() {
     alloc_init();
     test_group("num");
@@ -101,6 +250,14 @@ fn main() {
     var data = file_read_whole(NUM_ROWS, &size);
     assert(data > 0 && size > 0, "tests/golden/num.bin is there: python3 scripts/truth/num.py writes it");
     if (data <= 0 || size <= 0) { return assert_summary(); }
+    var known = size % (8 * NUM_WORDS) == 0;
+    var q = data;
+    while (known && q < data + size) {
+        known = load64(q) >= 0 && load64(q) < NUM_OPS;
+        q = q + 8 * NUM_WORDS;
+    }
+    assert(known, "tests/golden/num.bin is this suite's: python3 scripts/truth/num.py writes it anew");
+    if (known == false) { return assert_summary(); }
     var rows: i64[NUM_OPS];
     var wrong: i64[NUM_OPS];
     var digest: i64[NUM_OPS];
@@ -112,15 +269,17 @@ fn main() {
         var op = load64(p);
         var a = _vanaspati_make(load64(p + 8), load64(p + 16), load64(p + 24), load64(p + 32));
         var b = _vanaspati_make(load64(p + 40), load64(p + 48), load64(p + 56), load64(p + 64));
-        var want = _vanaspati_make(load64(p + 80), load64(p + 88), load64(p + 96), load64(p + 104));
-        var got = work(op, a, b);
+        var c = _vanaspati_make(load64(p + 72), load64(p + 80), load64(p + 88), load64(p + 96));
+        var d = _vanaspati_make(load64(p + 104), load64(p + 112), load64(p + 120), load64(p + 128));
+        var want = _vanaspati_make(load64(p + 144), load64(p + 152), load64(p + 160), load64(p + 168));
+        var got = work(op, a, b, c, d);
         var x: f64 = _vanaspati_f(got);
         rows[op] = rows[op] + 1;
         digest[op] = (digest[op] ^ got.e ^ got.h) * 1099511628211;
         digest[op] = (digest[op] ^ (digest[op] >> 32) ^ got.l ^ got.s) * 1099511628211;
-        var near = load64(&x) - load64(p + 112);
-        var ok = close(got, want, load64(p + 72));
-        if (near != 0 && (middle(want) == false || near > 1 || near < -1)) { ok = false; }
+        var ok = right(&got, &want, load64(p + 136));
+        if (load64(&x) != load64(p + 176) && load64(&x) != load64(p + 184)) { ok = false; }
+        if (same_in_place(op, a, b, &got) == false) { ok = false; }
         if (ok == false) {
             if (wrong[op] < 3) {
                 say("    ");
@@ -145,6 +304,18 @@ fn main() {
         assert_eq(wrong[k], 0, op_name(k));
         k = k + 1;
     }
+
+    test_group("a sum's room");
+    check_sum_room(-2176, 1);
+    check_sum_room(2112, 1);
+    check_sum_room(-2177, 0);
+    check_sum_room(-2240, 0);
+    check_sum_room(-3221, 0);
+    check_sum_room(2113, 0);
+    check_sum_room(2097153, 0);
+
+    test_group("words");
+    check_words();
     return assert_summary();
 }
 

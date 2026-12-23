@@ -1,12 +1,30 @@
-# json.cyr — the parts every type's JSON codec is made of. (tara 2.1.2's src/json.cyr.)
+# json.cyr — the parts every type's JSON codec is made of. Adapted from src/json.cyr of tara 2.1.2, a sibling library.
 #
 # A `_to_json` function appends what serde_json writes for 1.0.1's type of the same name, with f64s where it has f32s.
-# A `_from_json` function reads what serde_json reads, and so every document 1.0.1 wrote. Both return
-# VANASPATI_ERR_NONE or the code of what went wrong, and change their output only when they succeed.
+# A `_from_json` function reads what serde_json reads for that type, with two exceptions:
+# - A field the type has not is passed over, but it has to be sound: serde_json also passes over one nested deeper than
+#   128 levels, the document the first, one with half a surrogate pair, and one whose bytes are not UTF-8.
+# - A map's dimensions are i64s: one of 2^63 or more, which a usize holds, is refused.
+# So it reads every document 1.0.1 wrote but a map of such a dimension, and one with a number that was NaN or infinite,
+# which is written as null and which 1.0.1 does not read either.
+#
+# Both return VANASPATI_ERR_NONE or the code of what went wrong, and change their output only when they succeed.
 
 # ── writing ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-# Each appends to `out` and returns VANASPATI_ERR_NONE or VANASPATI_ERR_OUT_OF_MEMORY, so a codec ORs the results. On a
-# failure it puts `out.len` back.
+# Each appends to `out` and returns VANASPATI_ERR_NONE or VANASPATI_ERR_OUT_OF_MEMORY; a unit enum's `_to_json` also
+# VANASPATI_ERR_INVALID_PARAMETER. These are one bit each, so a codec ORs the results, and _vanaspati_json_wrote makes
+# one code of them.
+
+# Ends a codec's writing: `e` is its parts' codes ORed, and `before` what `out.len` was. Returns the code, and puts
+# `out.len` back when it is a failure. A value its type has not is VANASPATI_ERR_INVALID_PARAMETER, whether memory ran
+# out beside it or not.
+#must_use
+fn _vanaspati_json_wrote(out: *VanaspatiBuf, before, e): i64 {
+    if (e == VANASPATI_ERR_NONE) { return e; }
+    out.len = before;
+    if ((e & VANASPATI_ERR_INVALID_PARAMETER) != 0) { return VANASPATI_ERR_INVALID_PARAMETER; }
+    return VANASPATI_ERR_OUT_OF_MEMORY;
+}
 
 # Appends `"name":`, with a comma before it unless it is the object's first field.
 #must_use
@@ -122,13 +140,16 @@ fn _vanaspati_json_mem(r: *VanaspatiJson): *VanaspatiRegion {
     return p + offsetof(VanaspatiJson, mem);
 }
 
-# Parses the `n` bytes at `p`, one JSON value with blanks around it, for `r`. Returns the tree's root, or 0 when the
-# bytes are not that or memory ran out. Pair it with _vanaspati_json_close, whatever it returns.
+# Parses the `n` bytes at `p`, one JSON value with blanks around it, for `r`, and makes the caller's record `err`, which
+# may be 0, no error. Returns the tree's root, or 0 when the bytes are not that or memory ran out. Pair it with
+# _vanaspati_json_close, whatever it returns.
+#must_use
 fn _vanaspati_json_open(r: *VanaspatiJson, p, n, err: *VanaspatiError): i64 {
     _vanaspati_region_init(_vanaspati_json_mem(r));
     r.code = VANASPATI_ERR_NONE;
     r.err = err;
     r.name = "";
+    vanaspati_error_set(err, VANASPATI_ERR_NONE, "", 0);
     if (p == 0 || n < 0) { return _vanaspati_json_refuse(r, "no document"); }
     var ps[_JP_STATE_SIZE];
     var keep = JSON_OPT_KEEP_DUPLICATES | JSON_OPT_KEEP_OUT_OF_RANGE;        # serde minds them only in fields it reads
@@ -144,6 +165,7 @@ fn _vanaspati_json_open(r: *VanaspatiJson, p, n, err: *VanaspatiError): i64 {
 
 # Frees the tree. Returns the read's outcome: VANASPATI_ERR_NONE, VANASPATI_ERR_DESERIALIZE or
 # VANASPATI_ERR_OUT_OF_MEMORY.
+#must_use
 fn _vanaspati_json_close(r: *VanaspatiJson): i64 {
     _vanaspati_region_drop(_vanaspati_json_mem(r));
     return r.code;
@@ -243,6 +265,7 @@ fn _vanaspati_json_int(r: *VanaspatiJson, v, low, high): i64 {
         if (n >= low && n <= high) { return n; }
         return _vanaspati_json_refuse(r, "the integer is out of range");
     }
+    if (bayan_json_v_is_uint(v)) { return _vanaspati_json_refuse(r, "the integer is out of range"); }   # past an i64
     return _vanaspati_json_not(r, v, "expected an integer");
 }
 
@@ -278,15 +301,15 @@ fn _vanaspati_json_named(r: *VanaspatiJson, s, name, first, last): i64 {
 
 # Appends the variant `k` of a unit enum of `count`, named by the function `name`. VANASPATI_ERR_INVALID_PARAMETER, with
 # nothing written, for a k the enum has not.
+#must_use
 fn _vanaspati_json_write_variant(k, name, count, out: *VanaspatiBuf): i64 {
     if (k < 0 || k >= count) { return VANASPATI_ERR_INVALID_PARAMETER; }
     var before = out.len;
-    var e = _vanaspati_json_put_name(out, fncall1(name, k));
-    if (e != VANASPATI_ERR_NONE) { out.len = before; }
-    return e;
+    return _vanaspati_json_wrote(out, before, _vanaspati_json_put_name(out, fncall1(name, k)));
 }
 
 # Reads the `n` bytes at `p` as a variant of a unit enum of `count` into the word at `out`, as a `_from_json` does.
+#must_use
 fn _vanaspati_json_read_variant(out, p, n, err: *VanaspatiError, name, count): i64 {
     var r: VanaspatiJson;
     var k = _vanaspati_json_variant(&r, _vanaspati_json_open(&r, p, n, err), name, count);

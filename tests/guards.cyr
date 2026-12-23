@@ -1,0 +1,807 @@
+# guards.cyr — what every function with a truth row makes of an argument that is a NaN, an infinity, a zero of either
+# sign, or -1. tests/edges.tcyr reads the table and says how a line is written.
+#
+# `given` has a function with ordinary arguments, and its answers. `at` has an argument and an answer, both counted from
+# 0 in words, and what that answer is when the argument is NaN, infinity, -infinity, 0, -0.0 and -1. What no line speaks
+# of stays as in the row above whatever the argument is, and that is tried too.
+#
+# The answers are worked out from the functions' comments and from 1.0.1's guards; what is left of an endless store is
+# its limit, endless, where 1.0.1's subtraction gives NaN. Its `max` and `min` pass a NaN by, so
+# that a NaN is often nothing, or no limit; its `clamp` keeps one; and no comparison with one holds.
+
+# The functions of src/growth.cyr.
+fn guards_growth(): i64 {
+    given("growth_stage 5.0 10.0", "3");
+    at(0, 0, "0 6 0 = = =");
+    at(1, 0, "0 = = = = =");
+    given("growth_model_height_at_day 25.0 0.005 0.1 365.0", "0.6076339229200561");
+    at(0, 0, "0 nan 0 = = =");
+    at(1, 0, "nan 25.0 0 0.1 = 3.0496834777611456e-160");
+    at(2, 0, "0 nan 0 = = =");
+    at(3, 0, "nan 25.0 0 0.1 = 0.09950323301704851");
+    given("growth_model_daily_growth 20.0 0.5 0.1 5.0", "1.875");
+    at(0, 0, "nan 2.5 0 = = =");
+    at(1, 0, "nan inf -inf 0 = -3.75");
+    at(3, 0, "nan -inf = 0 = -0.525");
+    given("water_stress_growth_factor 0.28", "0.5");
+    at(0, 0, "nan 1.0 0 = = =");
+    return 0;
+}
+
+# The functions of src/photosynthesis.cyr.
+fn guards_photosynthesis(): i64 {
+    given("photosynthesis_rate 20.0 0.05 800.0", "17.293294335267746");
+    at(0, 0, "nan = 0 = = =");
+    at(1, 0, "nan 20.0 0 = = =");
+    at(2, 0, "nan 20.0 0 = = =");
+    given("light_compensation_point 1.0 0.05", "20.0");
+    at(0, 0, "nan inf 0 = = =");
+    at(1, 0, "nan 0 = = = =");
+    given("water_use_efficiency 3.0 400.0", "0.0075");
+    at(0, 0, "nan inf -inf 0 = -0.0025");
+    at(1, 0, "nan 0 = = = =");
+    given("temperature_factor 15.0 25.0", "0.6065306597126334");
+    at(0, 0, "nan 0 = 0.04393693362340742 = 0.034047454734599344");
+    at(1, 0, "nan 0 = 0.32465246735834974 = 0.27803730045319414");
+    given("temperature_factor_c4 17.0", "0.22313016014842982");
+    at(0, 0, "nan 0 = 0.001084466989440177 = 0.0007031080356064827");
+    given("temperature_factor_cam 18.0", "0.6703200460356393");
+    at(0, 0, "nan 0 = 0.043456275818102214 = 0.03459659542089195");
+    given("co2_factor 800.0 0", "1.2727272727272727");
+    at(0, 0, "nan = 0 = = =");
+    given("photosynthesis_rate_co2 20.0 0.05 800.0 800.0 0", "20.166409781799253");
+    at(0, 0, "nan = 0 = = =");
+    at(1, 0, "nan 25.454545454545453 0 = = =");
+    at(2, 0, "nan 25.454545454545453 0 = = =");
+    at(3, 0, "nan = 0 = = =");
+    given("water_stress_factor 0.2", "0.5");
+    at(0, 0, "nan 1.0 0 = = =");
+    given("canopy_light_at_depth 1000.0 3.0 0.5", "223.13016014842984");
+    at(0, 0, "nan inf 0 = = =");
+    at(1, 0, "nan 0 = 1000.0 = 0");
+    at(2, 0, "nan 0 = 1000.0 = 0");
+    given("understory_light_fraction 3.0 0.5", "0.22313016014842982");
+    at(0, 0, "nan 0 1.0 = = =");
+    at(1, 0, "nan 0 1.0 = = =");
+    given("light_interception 3.0 0.5", "0.7768698398515702");
+    at(0, 0, "nan 1.0 0 = = =");
+    at(1, 0, "nan 1.0 0 = = =");
+    given("shaded_photosynthesis_rate 20.0 0.05 1000.0 3.0 0.5", "8.550948671255972");
+    at(0, 0, "nan = 0 = = =");
+    at(1, 0, "nan 20.0 0 = = =");
+    at(2, 0, "nan 20.0 0 = = =");
+    at(3, 0, "nan 0 = 18.358300027522024 = 0");
+    at(4, 0, "nan 0 = 18.358300027522024 = 0");
+    return 0;
+}
+
+# The functions of src/season.cyr.
+fn guards_season(): i64 {
+    given("season_from_day_latitude 180 45.0", "1");
+    at(1, 0, "3 1 3 1 = 3");
+    given("daylight_hours_at 172 45.0", "15.425854258768366");
+    at(1, 0, "nan 24.0 0 12.0 = 11.942185143181225");
+    given("growth_modifier_at 172 45.0", "0.9282317823460458");
+    at(1, 0, "nan 1.0 0 0.5 = 0.4927731428976531");
+    return 0;
+}
+
+# The functions of src/water.cyr.
+fn guards_water(): i64 {
+    given("soil_water_new 2 1.0", "@0 @1 280.0 460.0 280.0 140.0");
+    at(1, 2, "nan inf -inf 0 = -280.0");
+    at(1, 3, "nan inf -inf 0 = -460.0");
+    at(1, 4, "nan inf -inf 0 = -280.0");
+    at(1, 5, "nan inf -inf 0 = -140.0");
+    given("soil_water_available_water_mm 2 1.0 200.0 400.0 250.0 100.0", "100.0");
+    at(2, 0, "0 inf 0 = = =");
+    at(5, 0, "0 = inf 200.0 = 201.0");
+    given("soil_water_available_capacity_mm 2 1.0 200.0 400.0 250.0 100.0", "150.0");
+    at(4, 0, "0 inf 0 = = =");
+    at(5, 0, "0 = inf 250.0 = 251.0");
+    given("soil_water_relative_water_content 2 1.0 200.0 400.0 250.0 100.0", "0.6666666666666666");
+    at(2, 0, "0 1.0 0 = = =");
+    at(4, 0, "0 = = = = =");
+    at(5, 0, "0 = nan 0.8 = 0.8007968127490039");
+    given("soil_water_volumetric_water_content 2 1.0 200.0 400.0 250.0 100.0", "0.2");
+    at(1, 0, "nan 0 = = = =");
+    at(2, 0, "nan inf -inf 0 = -0.001");
+    given("soil_water_is_saturated 2 1.0 200.0 400.0 250.0 100.0", "0");
+    at(2, 0, "0 1 0 = = =");
+    at(3, 0, "0 = 1 = = =");
+    given("soil_water_is_wilted 2 1.0 200.0 400.0 250.0 100.0", "0");
+    at(2, 0, "0 = 1 = = =");
+    at(5, 0, "0 1 0 = = =");
+    given("soil_water_deficit_mm 2 1.0 200.0 400.0 250.0 100.0", "50.0");
+    at(2, 0, "0 = inf 250.0 = 251.0");
+    at(4, 0, "0 inf 0 = = =");
+    given("soil_water_add_water 2 1.0 200.0 400.0 250.0 100.0 10.0", "0 @0 @1 210.0 @3 @4 @5");
+    at(2, 0, "10.0 = 0 = = =");
+    at(2, 3, "nan inf -inf 10.0 = 9.0");
+    at(3, 0, "10.0 0 10.0 = = =");
+    at(3, 3, "200.0 210.0 200.0 = = =");
+    at(6, 0, "nan inf 0 = = =");
+    at(6, 3, "400.0 = 200.0 = = =");
+    given("soil_water_remove_water 2 1.0 200.0 400.0 250.0 100.0 10.0", "10.0 @0 @1 190.0 @3 @4 @5");
+    at(2, 0, "10.0 = 0 = = =");
+    at(2, 3, "nan inf -inf 0 = -1.0");
+    at(6, 0, "200.0 = 0 = = =");
+    at(6, 3, "0 = 200.0 = = =");
+    given("soil_water_drain 2 1.0 300.0 400.0 250.0 100.0 0.5", "6.698729810778068 @0 @1 293.30127018922195 @3 @4 @5");
+    at(2, 0, "0 inf 0 = = =");
+    at(2, 3, "nan inf -inf 0 = -1.0");
+    at(4, 0, "0 = 40.192378864668406 = = =");
+    at(4, 3, "300.0 = 259.8076211353316 = = =");
+    at(6, 0, "nan 12.5 0 = = =");
+    at(6, 3, "nan 287.5 300.0 = = =");
+    given("infiltration_rate 2 50.0 100.0 60.0", "19.8");
+    at(1, 0, "13.2 60.0 13.2 = = =");
+    at(2, 0, "60.0 13.2 0 = = =");
+    at(3, 0, "19.8 = 0 = = =");
+    given("soil_evaporation 4.0 100.0 400.0", "2.0");
+    at(0, 0, "nan inf 0 = = =");
+    at(1, 0, "4.0 = 0 = = =");
+    at(2, 0, "4.0 0 = = = =");
+    given("water_fluxes_net_change_mm 10.0 8.0 2.0 1.0 3.0 2.0", "2.0");
+    at(1, 0, "nan inf -inf -6.0 = -7.0");
+    at(3, 0, "nan -inf inf 3.0 = 4.0");
+    at(4, 0, "nan -inf inf 5.0 = 6.0");
+    at(5, 0, "nan -inf inf 4.0 = 5.0");
+    given("daily_water_balance 2 1.0 300.0 400.0 250.0 100.0 10.0 3.0 2.0",
+      "10.0 10.0 0 15.0 3.0 2.0 @0 @1 290.0 @3 @4 @5");
+    at(2, 1, "0 = 10.0 = = =");
+    at(2, 2, "10.0 = 0 = = =");
+    at(2, 3, "0 inf 0 = = =");
+    at(2, 4, "0 3.0 0 = = =");
+    at(2, 5, "0 2.0 0 = = =");
+    at(2, 8, "nan inf -inf 10.0 = 9.0");
+    at(3, 1, "0 10.0 0 = = =");
+    at(3, 2, "10.0 0 10.0 = = =");
+    at(3, 3, "12.5 15.0 12.5 = = =");
+    at(3, 8, "282.5 290.0 282.5 = = =");
+    at(4, 3, "0 = 77.5 = = =");
+    at(4, 5, "2.0 0 = = = =");
+    at(4, 8, "305.0 307.0 229.5 = = =");
+    at(5, 4, "0 = 3.0 = = =");
+    at(5, 5, "0 = 2.0 = = =");
+    at(5, 8, "295.0 = 290.0 = = =");
+    at(6, 0, "0 inf 0 = = =");
+    at(6, 1, "0 100.0 0 = = =");
+    at(6, 2, "0 inf 0 = = =");
+    at(6, 3, "12.5 37.5 12.5 = = =");
+    at(6, 8, "282.5 357.5 282.5 = = =");
+    at(7, 4, "0 195.0 0 = = =");
+    at(7, 5, "2.0 0 2.0 = = =");
+    at(7, 8, "293.0 100.0 293.0 = = =");
+    at(8, 5, "0 192.0 0 = = =");
+    at(8, 8, "292.0 100.0 292.0 = = =");
+    return 0;
+}
+
+# The functions of src/root.cyr.
+fn guards_root(): i64 {
+    given("root_system_root_zone_fraction 0 5.0 15.0 200.0 10.0", "0.5");
+    at(1, 0, "nan 1.0 0 = = =");
+    at(4, 0, "nan 0 = = = =");
+    given("root_system_water_uptake_mm 0 0.5 15.0 200.0 2 1.0 200.0 400.0 250.0 100.0 10.0", "10.0");
+    at(1, 0, "10.0 = 0 = = =");
+    at(3, 0, "10.0 = 0 = = =");
+    at(5, 0, "10.0 0 = = = =");
+    at(6, 0, "0 10.0 0 = = =");
+    at(9, 0, "0 = 10.0 = = =");
+    at(10, 0, "50.0 = 0 = = =");
+    given("root_system_stabilization_factor 0 5.0 15.0 200.0", "0.6");
+    return 0;
+}
+
+# The functions of src/pollination.cyr.
+fn guards_pollination(): i64 {
+    given("pollination_probability 0 250.0", "0.75");
+    at(1, 0, "nan 0 = 1.0 = 0");
+    given("pollination_probability 4 250.0", "1.0");
+    return 0;
+}
+
+# The functions of src/dispersal.cyr.
+fn guards_dispersal(): i64 {
+    given("dispersal_distance 0 1.0 10.0 2.0", "5.0");
+    at(1, 0, "nan 0 = = = =");
+    at(2, 0, "nan inf 0 = = =");
+    at(3, 0, "nan inf 0 = = =");
+    given("dispersal_distance 1 1.0 10.0 2.0", "5000.0");
+    at(1, 0, "5000.0 = 0 = = =");
+    at(2, 0, "5000.0 = 0 5000.0 = 0");
+    given("dispersal_distance 2 1.0 10.0 2.0", "5.0");
+    at(1, 0, "5.0 = 0 = = =");
+    at(2, 0, "nan inf 0 = = =");
+    given("dispersal_distance 3 1.0 10.0 2.0", "10000.0");
+    at(1, 0, "10000.0 = 0 = = =");
+    at(2, 0, "10000.0 = 0 10000.0 = 0");
+    given("dispersal_distance 4 4.0 10.0 2.0", "6.0");
+    at(1, 0, "nan 0 = = = =");
+    at(2, 0, "6.0 = 0 6.0 = 0");
+    given("dispersal_probability 0 100.0", "0.36787944117144233");
+    at(1, 0, "nan 0 = 1.0 = 0");
+    return 0;
+}
+
+# The functions of src/biomass.cyr.
+fn guards_biomass(): i64 {
+    given("biomass_pool_total_kg 50.0 2000.0 500.0 20.0", "2570.0");
+    at(0, 0, "nan inf -inf 2520.0 = 2519.0");
+    at(1, 0, "nan inf -inf 570.0 = 569.0");
+    at(2, 0, "nan inf -inf 2070.0 = 2069.0");
+    at(3, 0, "nan inf -inf 2550.0 = 2549.0");
+    given("allocate 1000.0 0", "0.3 0.35 0.3 0.05");
+    at(0, 0, "nan inf 0 = = =");
+    at(0, 1, "nan inf 0 = = =");
+    at(0, 2, "nan inf 0 = = =");
+    at(0, 3, "nan inf 0 = = =");
+    given("height_to_diameter 4.0 0.005", "0.04");
+    at(0, 0, "nan inf 0 = = =");
+    at(1, 0, "nan inf 0 = = =");
+    given("height_to_leaf_area 10.0 0.04", "40.0");
+    at(0, 0, "nan inf 0 = = =");
+    at(1, 0, "nan inf 0 = = =");
+    return 0;
+}
+
+# The functions of src/mortality.cyr.
+fn guards_mortality(): i64 {
+    given("age_mortality_rate 100.0 1000.0", "5.859375e-05");
+    at(0, 0, "nan 1.0 0 = = =");
+    at(1, 0, "nan 0 = = = =");
+    given("self_thinning_mortality 2.0 4.0", "0.5");
+    at(0, 0, "nan 1.0 0 = = =");
+    at(1, 0, "nan 1.0 0 = = =");
+    given("frost_mortality -5.0 -4.0", "0.9820137900379085");
+    at(0, 0, "nan 0 1.0 1.12535162055095e-07 = 6.144174602214718e-06");
+    at(1, 0, "nan 1.0 0 0.9999999979388464 = 0.9999998874648379");
+    given("drought_mortality 1.0 2.0", "0.25");
+    at(0, 0, "0 = 1.0 = = =");
+    at(1, 0, "0 1.0 0 = = =");
+    given("fire_mortality 0.5 0.75", "0.125");
+    at(0, 0, "nan 0.25 0 = = =");
+    at(1, 0, "nan 0 0.5 = = =");
+    given("disease_mortality 0.5", "0.0003");
+    at(0, 0, "nan 0.0005 0.0001 = = =");
+    given("windthrow_mortality 15.0 20.0 0.0", "0.421875");
+    at(0, 0, "nan 1.0 0 = = =");
+    at(1, 0, "nan 0 = = = =");
+    at(2, 0, "nan 1.0 0.421875 = = =");
+    return 0;
+}
+
+# The functions of src/decomposition.cyr.
+fn guards_decomposition(): i64 {
+    given("temperature_decomposition_factor 15.0", "0.5");
+    at(0, 0, "nan inf 0 0.1767766952966369 = 0");
+    given("moisture_decomposition_factor 0.4", "0.6065306597126335");
+    at(0, 0, "nan 0.1353352832366127 0.011108996538242306 = = =");
+    given("daily_decomposition_rate 0 25.0 0.6", "0.00410958904109589");
+    at(1, 0, "nan inf 0 0.0007264795697122064 = 0");
+    at(2, 0, "nan 0.0005561723968627919 4.565341043113276e-05 = = =");
+    given("remaining_mass 10.0 0.01 100.0", "3.6787944117144233");
+    at(0, 0, "nan inf 0 = = =");
+    at(1, 0, "nan 0 inf 10.0 = 2.6881171418161355e+44");
+    at(2, 0, "nan 0 10.0 = = =");
+    given("mass_decomposed 10.0 0.01 100.0", "6.321205588285577");
+    at(0, 0, "nan inf 0 = = =");
+    at(1, 0, "nan 10.0 -inf 0 = -2.6881171418161355e+44");
+    at(2, 0, "nan 10.0 0 = = =");
+    given("nitrogen_release 10.0 45.0", "0.1");
+    at(0, 0, "nan inf 0 = = =");
+    at(1, 0, "nan 0 = = = =");
+    given("half_life_days 0.1", "6.931471805599453");
+    at(0, 0, "nan 0 inf = = =");
+    given("soil_carbon_new 0.5 3.0 8.0", "0.5 3.0 8.0");
+    at(0, 0, "0 inf 0 = = =");
+    at(1, 1, "0 inf 0 = = =");
+    at(2, 2, "0 inf 0 = = =");
+    given("soil_carbon_total 0.5 3.0 8.0", "11.5");
+    at(0, 0, "nan inf -inf 11.0 = 10.0");
+    at(1, 0, "nan inf -inf 8.5 = 7.5");
+    at(2, 0, "nan inf -inf 3.5 = 2.5");
+    given("daily_som_turnover 29.2 73.0 365.0 7.3 25.0 0.6", "0.03275 0.02 0.00012 7.3 36.45213 73.016 364.99912");
+    at(0, 0, "nan inf 0.00275 0.008749999999999999 = 0.007928082191780822");
+    at(0, 1, "nan inf 0 0.004 = 0.003452054794520548");
+    at(0, 4, "nan inf -inf 7.29213 = 6.2934998630136985");
+    at(0, 5, "nan inf 72.996 73.0 = 72.99945205479452");
+    at(1, 0, "nan inf 0.03055 = = =");
+    at(1, 2, "nan inf 0 = = =");
+    at(1, 4, "nan inf 36.45045 = = =");
+    at(1, 5, "nan inf -inf 0.02 = -0.98");
+    at(1, 6, "nan inf 364.999 = = =");
+    at(2, 0, "nan inf 0.0322 = = =");
+    at(2, 4, "nan inf 36.451679999999996 = = =");
+    at(2, 6, "nan inf -inf 0.00012 = -0.99988");
+    at(3, 0, "0.02675 inf 0.02675 = = =");
+    at(3, 1, "0.016 inf 0.016 = = =");
+    at(3, 3, "0 inf 0 = = =");
+    at(3, 4, "29.162129999999998 inf 29.162129999999998 = = =");
+    at(3, 5, "73.012 inf 73.012 = = =");
+    at(4, 0, "nan 262.8 0 0.005789436770964857 = 0");
+    at(4, 1, "nan 14.6 0 0.0035355339059327377 = 0");
+    at(4, 2, "nan 2.19 0 2.1213203435596424e-05 = 0");
+    at(4, 4, "nan 194.91 36.5 36.49153769959615 = 36.5");
+    at(4, 5, "nan 14.6 73.0 73.00282842712474 = 73.0");
+    at(4, 6, "nan 2.19 365.0 364.9998444365081 = 365.0");
+    at(5, 0, "nan 0.004432230525999065 0.00036381963662743554 = = =");
+    at(5, 1, "nan 0.002706705664732254 0.0002221799307648461 = = =");
+    at(5, 2, "nan 1.624023398839352e-05 1.3330795845890767e-06 = = =");
+    at(5, 4, "nan 36.49352149999146 36.499468212335714 = = =");
+    at(5, 5, "nan 73.00216536453179 73.00017774394462 = = =");
+    at(5, 6, "nan 364.99988090495077 364.99999022408304 = = =");
+    return 0;
+}
+
+# The functions of src/respiration.cyr.
+fn guards_respiration(): i64 {
+    given("maintenance_respiration 10.0 0.01 30.0", "0.0436");
+    at(0, 0, "nan inf 0 = = =");
+    at(1, 0, "nan inf 0 = = =");
+    at(2, 0, "nan inf 0.00218 0.00545 = 0.00218");
+    given("partitioned_maintenance_respiration 10.0 100.0 50.0 0.02 0.004 30.0", "0.0992");
+    at(0, 0, "0.012 inf 0.012 = = =");
+    at(1, 0, "0.0912 inf 0.0912 = = =");
+    at(2, 0, "0.0952 inf 0.0952 = = =");
+    at(3, 0, "0.012 inf 0.012 = = =");
+    at(4, 0, "0.0872 inf 0.0872 = = =");
+    at(5, 0, "nan inf 0.00496 0.0124 = 0.00496");
+    given("growth_respiration 2.0", "0.5");
+    at(0, 0, "nan inf 0 = = =");
+    given("total_autotrophic_respiration 2.0 1.0", "3.0");
+    at(0, 0, "1.0 inf 1.0 = = =");
+    at(1, 0, "2.0 inf 2.0 = = =");
+    given("net_primary_productivity_carbon 5.0 2.0", "3.0");
+    at(0, 0, "nan inf -inf -2.0 = -3.0");
+    at(1, 0, "nan -inf inf 5.0 = 6.0");
+    return 0;
+}
+
+# The functions of src/lai.cyr.
+fn guards_lai(): i64 {
+    given("lai_from_biomass 10.0 20.0 50.0", "4.0");
+    at(0, 0, "nan inf 0 = = =");
+    at(1, 0, "nan inf 0 = = =");
+    at(2, 0, "nan 0 = = = =");
+    given("seasonal_lai_multiplier 0 200 45.0", "1.0");
+    at(2, 0, "0 1.0 0 1.0 = 0");
+    given("seasonal_lai_multiplier 1 172 45.0", "1.0");
+    at(2, 0, "1.0 = 0.7 1.0 = 0.7");
+    given("seasonal_lai_multiplier 2 200 45.0", "1.0");
+    given("drought_leaf_retention 0.25 1", "0.5");
+    at(0, 0, "nan 1.0 0 = = =");
+    given("frost_leaf_loss -7.0 -2.0", "0.25");
+    at(0, 0, "1.0 0 1.0 0 = =");
+    at(1, 0, "1.0 = 0 0.49 = 0.36");
+    given("effective_lai 8.0 5.0 0.5 0.5 0.5", "1.0");
+    at(0, 0, "nan 5.0 0 = = =");
+    at(1, 0, "0 1.0 0 = = =");
+    at(2, 0, "nan 2.0 0 = = =");
+    at(3, 0, "nan 2.0 0 = = =");
+    at(4, 0, "nan 0 2.0 = = =");
+    return 0;
+}
+
+# The functions of src/evapotranspiration.cyr.
+fn guards_evapotranspiration(): i64 {
+    given("svp_slope 20.0", "0.14474018811241368");
+    at(0, 0, "nan = = 0.044450382862832656 = 0.04166804267941761");
+    given("psychrometric_constant 100.0", "0.0665");
+    at(0, 0, "nan inf -inf 0 = -0.000665");
+    given("penman_monteith_et 15.0 1.5 25.0 1.5 2.0 70.0 101.3", "5.454464198994839");
+    at(0, 0, "2.004837794173513 inf 2.004837794173513 = = =");
+    at(1, 0, "2.004837794173513 = inf 5.837756021752764 = 6.093283903591381");
+    at(2, 0, "0 = = 5.7553957517736665 = 5.7755227329720595");
+    at(3, 0, "3.4496264048213257 inf 3.4496264048213257 = = =");
+    at(4, 0, "4.453310741041369 0 4.453310741041369 = = =");
+    at(5, 0, "6.4203579069087455 0 6.4203579069087455 = = =");
+    at(6, 0, "0 = = 5.510204081632653 = 0");
+    given("surface_resistance 0.25 5.0", "35.714285714285715");
+    at(0, 0, "nan 0 inf = = =");
+    at(1, 0, "nan 0 inf = = =");
+    given("reference_et 15.0 25.0 1.5 2.0", "5.847466604269631");
+    at(0, 0, "2.022001096052715 inf 2.022001096052715 = = =");
+    at(1, 0, "0 = = 5.952685721433979 = 5.965498236604602");
+    at(2, 0, "3.825465508216916 inf 3.825465508216916 = = =");
+    at(3, 0, "4.887209355367814 0 4.887209355367814 = = =");
+    return 0;
+}
+
+# The functions of src/succession.cyr.
+fn guards_succession(): i64 {
+    given("establishment_probability 0.75 1", "0.5");
+    at(0, 0, "nan 1.0 0 = = =");
+    given("competitive_displacement 0.25 1", "0.375");
+    at(0, 0, "nan 0 0.5 = = =");
+    given("effective_growth_multiplier 0.25 2", "0.25");
+    at(0, 0, "nan 0.5 0 = = =");
+    return 0;
+}
+
+# The functions of src/pft.cyr.
+fn guards_pft(): i64 {
+    given("pft_params_alloc_reproductive 1 0 1. 1. 1. 9.0 1. 1 0 1. 1. 1. 0.25 0.5 0.125 1. 1. 1. 1. 1. 1. 1.",
+      "0.125");
+    at(12, 0, "0 = inf 0.375 = 1.375");
+    at(13, 0, "0 = inf 0.625 = 1.625");
+    at(14, 0, "0 = inf 0.25 = 1.25");
+    given("pft_params_is_woody 1 0 1. 1. 1. 9.0 1. 1 0 1. 1. 1. 0.25 0.5 0.125 1. 1. 1. 1. 1. 1. 1.", "1");
+    at(5, 0, "0 1 0 = = =");
+    given("pft_params_is_conifer 1 0 1. 1. 1. 9.0 1. 1 0 1. 1. 1. 0.25 0.5 0.125 1. 1. 1. 1. 1. 1. 1.", "0");
+    return 0;
+}
+
+# The functions of src/stomata.cyr.
+fn guards_stomata(): i64 {
+    given("vapor_pressure_deficit 3.0 1.0", "2.0");
+    at(0, 0, "0 inf 0 = = =");
+    at(1, 0, "0 = inf 3.0 = 4.0");
+    given("saturation_vapor_pressure 25.0", "3.1674294361872843");
+    at(0, 0, "nan = = 0.6112 = 0.5682481791811578");
+    given("ball_berry_conductance 0.02 8.0 20.0 0.5 400.0", "0.22");
+    at(0, 0, "0 inf 0 0.2 = 0");
+    at(1, 0, "0 inf 0 0.02 = 0");
+    at(2, 0, "0 inf 0.02 = = =");
+    at(3, 0, "0 0.42 0.02 = = =");
+    at(4, 0, "0 0.02 = = = =");
+    given("transpiration_rate 0.25 2.0 100.0", "5.0");
+    at(0, 0, "nan inf 0 = = =");
+    at(1, 0, "nan inf 0 = = =");
+    at(2, 0, "nan 0 = = = =");
+    given("instantaneous_wue 20.0 5.0", "4.0");
+    at(0, 0, "nan inf -inf 0 = -0.2");
+    at(1, 0, "nan 0 = = = =");
+    given("drought_stomatal_factor 0.2 0.1 0.3 0", "0.5000000000000001");
+    at(0, 0, "nan 1.0 0 = = =");
+    at(1, 0, "nan 0 nan 0.6666666666666667 = 0.9230769230769231");
+    at(2, 0, "nan 0 = = = =");
+    given("vpd_stomatal_factor 2.0 2.0", "0.5");
+    at(0, 0, "nan 0 1.0 = = =");
+    at(1, 0, "nan 1.0 0 = = =");
+    given("boundary_layer_conductance 2.0 0.05", "1.095673308974897");
+    at(0, 0, "nan inf 0 = = =");
+    at(1, 0, "nan 0 = = = =");
+    given("total_leaf_conductance 0.5 1.5", "0.375");
+    at(0, 0, "nan 1.5 0 = = =");
+    at(1, 0, "nan 0.5 0 = = =");
+    return 0;
+}
+
+# The functions of src/phenology.cyr.
+fn guards_phenology(): i64 {
+    given("growing_degree_days 20.0 5.0", "15.0");
+    at(0, 0, "0 inf 0 = = =");
+    at(1, 0, "0 = inf 20.0 = 21.0");
+    given("accumulated_gdd 2 20.0 15.0 5.0", "25.0");
+    at(1, 0, "10.0 inf 10.0 = = =");
+    at(2, 0, "15.0 inf 15.0 = = =");
+    at(3, 0, "0 = inf 35.0 = 37.0");
+    given("event_reached 200.0 1", "1");
+    at(0, 0, "0 1 0 = = =");
+    given("chilling_contribution 5.0", "1.0");
+    at(0, 0, "0 = = 1.0 = 0");
+    given("accumulated_chill 2 5.0 6.0", "2.0");
+    at(1, 0, "1.0 = = 2.0 = 1.0");
+    at(2, 0, "1.0 = = 2.0 = 1.0");
+    given("dormancy_broken 500.0 400.0", "1");
+    at(0, 0, "0 1 0 = = =");
+    at(1, 0, "0 = 1 = = =");
+    given("senescence_triggered 10.0 11.0 5.0 10.0", "1");
+    at(0, 0, "0 = 1 = = =");
+    at(1, 0, "0 1 0 = = =");
+    at(2, 0, "0 = 1 = = =");
+    at(3, 0, "0 1 0 = = =");
+    given("dormancy_onset_triggered 12.0 11.0 5.0 0.0", "0");
+    at(0, 0, "0 = 1 = = =");
+    at(1, 0, "0 1 0 = = =");
+    at(2, 0, "0 = 1 0 = 1");
+    at(3, 0, "0 1 0 = = =");
+    given("phenological_progress 75.0 1", "0.5");
+    at(0, 0, "nan 1.0 0 = = =");
+    return 0;
+}
+
+# The functions of src/nitrogen.cyr.
+fn guards_nitrogen(): i64 {
+    given("soil_nitrogen_new 0.004 0.5", "0.004 0.5");
+    at(0, 0, "0 inf 0 = = =");
+    at(1, 1, "0 inf 0 = = =");
+    given("soil_nitrogen_total_n 0.5 0.25", "0.75");
+    at(0, 0, "nan inf -inf 0.25 = -0.75");
+    at(1, 0, "nan inf -inf 0.5 = -0.5");
+    given("soil_nitrogen_add_available 0.5 4.0 0.25", "0.25 0.75 @1");
+    at(0, 1, "nan inf -inf 0.25 = -0.75");
+    at(2, 0, "nan inf 0 = = =");
+    at(2, 1, "nan inf 0.5 = = =");
+    given("soil_nitrogen_add_organic 0.5 4.0 0.25", "0.25 @0 4.25");
+    at(1, 2, "nan inf -inf 0.25 = -0.75");
+    at(2, 0, "nan inf 0 = = =");
+    at(2, 2, "nan inf 4.0 = = =");
+    given("soil_nitrogen_remove_available 0.5 4.0 0.25", "0.25 0.25 @1");
+    at(0, 0, "0.25 = 0 = = =");
+    at(0, 1, "nan inf -inf 0 = -1.0");
+    at(2, 0, "0.5 = 0 = = =");
+    at(2, 1, "0 = 0.5 = = =");
+    given("mineralization_rate 0.5 25.0 0.6", "2.7397260273972603e-05");
+    at(0, 0, "nan inf 0 = = =");
+    at(1, 0, "nan inf 0 4.843197131414709e-06 = 0");
+    at(2, 0, "nan 3.7078159790852792e-06 3.043560695408851e-07 = = =");
+    given("nitrogen_uptake 0.0005 0.004 0.25 0.5", "0.000125");
+    at(0, 0, "0.000125 = 0 = = =");
+    at(1, 0, "0.000125 = 0 = = =");
+    at(2, 0, "0.0005 = 0 = = =");
+    at(3, 0, "0.0005 0.00025 0 = = =");
+    given("nitrogen_leaching 0.004 50.0 150.0", "0.001");
+    at(0, 0, "nan inf 0 = = =");
+    at(1, 0, "nan = 0 = = =");
+    at(2, 0, "0.004 0 0.004 = = =");
+    given("nitrogen_stress_factor 0.006 0.012", "0.5");
+    at(0, 0, "nan 1.0 0 = = =");
+    at(1, 0, "nan 0 = = = =");
+    given("plant_n_demand 0.02 0.018", "0.00035999999999999997");
+    at(0, 0, "nan inf 0 = = =");
+    at(1, 0, "nan inf 0 = = =");
+    given("nitrogen_fluxes_net_available_change 0.75 0.25 0.125", "0.375");
+    at(0, 0, "nan inf -inf -0.375 = -1.375");
+    at(1, 0, "nan -inf inf 0.625 = 1.625");
+    at(2, 0, "nan -inf inf 0.5 = 1.5");
+    given("daily_nitrogen_balance 0.004 0.5 25.0 0.5 0.0005 0.5 50.0 150.0",
+      "2.118128220068273e-05 0.00025 0.0009427953205501707 0.002828385961650512 0.4999788187177993");
+    at(0, 1, "0.00025 = 0 2.118128220068273e-05 = 0");
+    at(0, 2, "nan inf 0 = = =");
+    at(0, 3, "nan inf -inf 0 = -0.9999788187177994");
+    at(1, 0, "nan inf 0 = = =");
+    at(1, 2, "nan inf 0.0009375000000000001 = = =");
+    at(1, 3, "nan inf 0.0028125 = = =");
+    at(1, 4, "nan inf -inf 0 = -1.0");
+    at(2, 0, "0.5 = 0 3.7443570695821692e-06 = 0");
+    at(2, 2, "0.1259375 = 0.0009375000000000001 0.0009384360892673955 = 0.0009375000000000001");
+    at(2, 3, "0.3778125 = 0.0028125 0.0028153082678021865 = 0.0028125");
+    at(2, 4, "0 = 0.5 0.49999625564293043 = 0.5");
+    at(3, 0, "0.5 2.737137717691517e-05 9.187238661704412e-06 = = =");
+    at(3, 1, "0.0005 = 0 = = =");
+    at(3, 2, "0.125875 0.0008818428442942288 0.001002296809665426 = = =");
+    at(3, 3, "0.377625 0.0026455285328826866 0.0030068904289962785 = = =");
+    at(3, 4, "0 0.4999726286228231 0.4999908127613383 = = =");
+    at(4, 1, "0.00025 = 0 = = =");
+    at(4, 2, "0.0009427953205501707 = 0.0010052953205501706 = = =");
+    at(4, 3, "0.002828385961650512 = 0.003015885961650512 = = =");
+    at(5, 1, "0.0005 = 0 = = =");
+    at(5, 2, "0.0008802953205501707 = 0.0010052953205501706 = = =");
+    at(5, 3, "0.002640885961650512 = 0.003015885961650512 = = =");
+    at(6, 2, "nan = 0 = = =");
+    at(6, 3, "0 = 0.0037711812822006827 = = =");
+    at(7, 2, "0.0037711812822006827 0 0.0037711812822006827 = = =");
+    at(7, 3, "0 0.0037711812822006827 0 = = =");
+    return 0;
+}
+
+# The functions of src/herbivory.cyr.
+fn guards_herbivory(): i64 {
+    given("biomass_removal 10.0 20.0 5.0 2.0 0 0.5", "4.0 1.0 0 0.1");
+    at(0, 0, "nan inf -inf 0 = -0.4");
+    at(1, 1, "nan inf -inf 0 = -0.05");
+    at(2, 2, "nan = = 0 = =");
+    at(3, 3, "nan inf -inf 0 = -0.05");
+    at(5, 0, "nan 8.0 0 = = =");
+    at(5, 1, "nan 2.0 0 = = =");
+    at(5, 2, "nan 0 = = = =");
+    at(5, 3, "nan 0.2 0 = = =");
+    given("biomass_removal 10.0 20.0 5.0 2.0 3 0.5", "0 0 2.5 0");
+    at(0, 0, "nan = = 0 = =");
+    at(1, 1, "nan = = 0 = =");
+    at(2, 2, "nan inf -inf 0 = -0.5");
+    at(3, 3, "nan = = 0 = =");
+    at(5, 0, "nan 0 = = = =");
+    at(5, 1, "nan 0 = = = =");
+    at(5, 2, "nan 5.0 0 = = =");
+    at(5, 3, "nan 0 = = = =");
+    given("total_biomass_removed 10.0 20.0 5.0 2.0 0 0.5", "5.1");
+    at(0, 0, "nan inf -inf 1.1 = 0.7");
+    at(1, 0, "nan inf -inf 4.1 = 4.05");
+    at(2, 0, "nan = = 5.1 = =");
+    at(3, 0, "nan inf -inf 5.0 = 4.95");
+    at(5, 0, "nan 10.2 0 = = =");
+    given("compensatory_growth_factor 0.25 0.4", "1.2");
+    at(0, 0, "0 0.6 1.0 = = =");
+    at(1, 0, "0 1.25 1.0 = = =");
+    given("herbivory_mortality 0.85 0.5", "0.12499999999999996");
+    at(0, 0, "nan 0.5 0 = = =");
+    at(1, 0, "nan 0.24999999999999992 0 = = =");
+    return 0;
+}
+
+# The functions of src/fire.cyr.
+fn guards_fire(): i64 {
+    given("resprout_vigor 1 0.5", "0.765");
+    at(1, 0, "0 0.63 0.9 = = =");
+    given("serotinous_release 3 1000.0 0.5", "750.0");
+    at(1, 0, "nan inf 0 = = =");
+    at(2, 0, "nan 1000.0 500.0 = = =");
+    given("post_fire_establishment 3 0.5", "2.5");
+    at(1, 0, "nan 3.0 2.0 = = =");
+    return 0;
+}
+
+# The functions of src/mycorrhiza.cyr.
+fn guards_mycorrhiza(): i64 {
+    given("colonization_rate 0 0.5", "0.35");
+    at(1, 0, "nan 0 0.7 = = =");
+    given("enhanced_n_uptake 2.0 0 0.5", "2.6");
+    at(0, 0, "nan inf 0 = = =");
+    at(2, 0, "nan 3.2 2.0 = = =");
+    given("net_benefit_ratio 0 0.5 0.5", "0.75");
+    at(1, 0, "nan 1.5 0 = = =");
+    at(2, 0, "nan 1.5 0 = = =");
+    return 0;
+}
+
+# The functions of src/allelopathy.cyr.
+fn guards_allelopathy(): i64 {
+    given("soil_concentration 1.0 0.5 25.0 0.6", "1.477159968434246");
+    at(0, 0, "0.5 inf 0.5 = = =");
+    at(1, 0, "0.9771599684342459 inf 0.9771599684342459 = = =");
+    at(2, 0, "0 0.5 1.5 1.4959239209223378 = 1.5");
+    at(3, 0, "0 1.4968779746881473 1.4997433606165442 = = =");
+    given("growth_inhibition 0.5 2.0", "0.6321205588285577");
+    at(0, 0, "nan 1.0 0 = = =");
+    at(1, 0, "nan 1.0 0 = = =");
+    given("germination_inhibition 0.5 2.0", "0.8646647167633873");
+    at(0, 0, "nan 1.0 0 = = =");
+    at(1, 0, "nan 1.0 0 = = =");
+    given("daily_input 10.0 3", "0.15");
+    at(0, 0, "nan inf 0 = = =");
+    return 0;
+}
+
+# The functions of src/reproduction.cyr.
+fn guards_reproduction(): i64 {
+    given("resource_limited_ramets 0 0.5 0.75", "4.0");
+    at(1, 0, "6.0 = 0 = = =");
+    at(2, 0, "4.0 = 0 = = =");
+    given("clonal_area_m2 3 5.0", "314.1592653589793");
+    at(1, 0, "nan inf 0 = = =");
+    given("parent_cost_kg 10.0 0 5.0", "1.0");
+    at(0, 0, "nan inf 0 = = =");
+    at(2, 0, "10.0 = 0 = = =");
+    return 0;
+}
+
+# The functions of src/ecosystem.cyr.
+fn guards_ecosystem(): i64 {
+    given("competition_growth 100.0 0.5 1000.0 50.0 0.5", "43.75");
+    at(0, 0, "nan -inf = 0 = -0.488");
+    at(1, 0, "nan inf -inf 0 = -87.5");
+    at(2, 0, "nan 50.0 0 = = =");
+    at(3, 0, "nan -inf inf 45.0 = 45.025");
+    at(4, 0, "nan -inf inf 45.0 = 47.5");
+    given("shannon_diversity 2 0.5 0.5", "0.6931471805599453");
+    at(1, 0, "0.34657359027997264 = = = = =");
+    at(2, 0, "0.34657359027997264 = = = = =");
+    given("net_primary_productivity 1000.0 400.0", "600.0");
+    at(0, 0, "0 inf 0 = = =");
+    at(1, 0, "0 = inf 1000.0 = 1001.0");
+    return 0;
+}
+
+# The functions of src/bridge.cyr.
+fn guards_bridge(): i64 {
+    given("solar_to_par 100.0", "205.65");
+    at(0, 0, "0 inf 0 = = =");
+    given("atmosphere_to_photosynthesis_inputs 300.0 100.0", "26.85 205.65");
+    at(0, 0, "nan inf -inf -273.15 = -274.15");
+    at(1, 1, "0 inf 0 = = =");
+    given("rainfall_to_water_supply 5.0 2.0", "10.0");
+    at(0, 0, "0 inf 0 = = =");
+    at(1, 0, "0 inf 0 = = =");
+    given("frost_risk_to_mortality -10.0 0.5 -10.0", "0.25");
+    at(0, 0, "nan 0 0.5 2.1241771276457944e-18 = 1.1597614151217843e-16");
+    at(1, 0, "nan 0.5 0 = = =");
+    at(2, 0, "nan 0.5 0 0.5 = 0.4999999999999999");
+    given("frost_to_dormancy -5.0 0.75 0.0", "1");
+    at(0, 0, "0 = 1 0 = 1");
+    at(1, 0, "0 1 0 = = =");
+    at(2, 0, "0 1 0 1 = =");
+    given("wind_to_dispersal_speed 4.0 16.0 4.0 1.0", "2.0");
+    at(0, 0, "0 inf 0 = = =");
+    at(1, 0, "0 = = = = =");
+    at(2, 0, "0 inf 0 = = =");
+    at(3, 0, "0 = = = = =");
+    given("growing_conditions_to_growth_multiplier 25.0 25.0 100.0 172 45.0", "0.2386135825493304");
+    at(0, 0, "nan 0 = 0.010483949138113376 = 0.00812418515090891");
+    at(1, 0, "nan 0 = 0.010483949138113376 = 0.00812418515090891");
+    at(2, 0, "0 0.9282317823460458 0 = = =");
+    at(4, 0, "nan 0.2570625 0 0.12853125 = 0.12667349604612796");
+    given("soil_water_to_photosynthesis_stress 0.2", "0.5");
+    at(0, 0, "nan 1.0 0 = = =");
+    given("soil_water_to_growth_stress 0.28", "0.5");
+    at(0, 0, "nan 1.0 0 = = =");
+    given("nitrogen_to_growth_stress 0.006 0.012", "0.5");
+    at(0, 0, "nan 1.0 0 = = =");
+    at(1, 0, "nan 0 = = = =");
+    given("soil_temperature_to_root_activity 283.0", "0.5974333795822596");
+    at(0, 0, "nan 0 = 2.456653087119069e-187 = 1.3032810675233562e-188");
+    given("soil_temperature_to_growth_factor 283.0", "0.5974333795822596");
+    at(0, 0, "nan 0 = = = =");
+    given("evapotranspiration_cooling 2.0", "5.0");
+    at(0, 0, "0 15.0 0 = = =");
+    given("wet_bulb_to_heat_stress 303.0", "0.2642857142857143");
+    at(0, 0, "nan 1.0 0 = = =");
+    given("wind_to_boundary_conductance 2.0 0.05", "1.095673308974897");
+    at(0, 0, "nan inf 0 = = =");
+    at(1, 0, "nan 0 = = = =");
+    given("humidity_to_vpd 25.0 0.5", "1.5837147180936422");
+    at(0, 0, "0 = = 0.3056 = 0.2841240895905789");
+    at(1, 0, "0 = 3.1674294361872843 = = =");
+    given("light_to_successional_advantage 0.25", "1.445");
+    at(0, 0, "nan 0.25 1.0 = = =");
+    given("fire_weather_risk 30.0 0.5 7.5", "0.15");
+    at(0, 0, "nan 0.3 0 = = =");
+    at(1, 0, "nan 0 0.3 = = =");
+    at(2, 0, "0.05 0.25 0.05 = = =");
+    given("mycorrhiza_enhanced_uptake 2.0 0.5 0", "2.3");
+    at(0, 0, "nan inf 0 = = =");
+    at(1, 0, "nan 2.6 2.0 = = =");
+    given("allelopathy_growth_factor 0.5 2.0", "0.36787944117144233");
+    at(0, 0, "nan 0 1.0 = = =");
+    at(1, 0, "nan 0 1.0 = = =");
+    given("herbivore_to_biomass_loss 10.0 20.0 5.0 2.0 0.5 1", "5.7");
+    at(0, 0, "nan inf -inf 3.2 = 2.95");
+    at(1, 0, "nan inf -inf 2.7 = 2.55");
+    at(2, 0, "nan = = 5.7 = =");
+    at(3, 0, "nan inf -inf 5.5 = 5.4");
+    at(4, 0, "nan 11.4 0 = = =");
+    given("canopy_to_habitat_score 2.0", "0.6321205588285577");
+    at(0, 0, "0 1.0 0 = = =");
+    given("seed_production_to_food 2.0 4.0", "0.3934693402873666");
+    at(0, 0, "1.0 = 0 = = =");
+    at(1, 0, "1.0 0 = = = =");
+    return 0;
+}
+
+# The functions that no f64 is given to.
+fn guards_of_none(): i64 {
+    no_f64("pathway_params season_from_day season_daylight_hours season_growth_modifier soil_water_sand");
+    no_f64("soil_water_loam soil_water_clay saturated_conductivity base_decomposition_rate");
+    no_f64("soil_carbon_temperate_forest soil_carbon_grassland som_turnover_rate som_transfer_fractions");
+    no_f64("organ_respiration_coefficient growth_respiration_fraction max_lai shade_tolerance");
+    no_f64("max_growth_rate_multiplier typical_lifespan_years gdd_threshold event_to_growth_stage");
+    no_f64("soil_nitrogen_fertile soil_nitrogen_forest soil_nitrogen_poor critical_n_concentration");
+    no_f64("organ_vulnerability bark_protection fire_return_interval_years nutrient_enhancement");
+    no_f64("carbon_cost_fraction hyphal_reach_m production_rate spread_distance_m base_ramet_rate");
+    no_f64("ramet_cost_fraction");
+    return 0;
+}
+
+# The whole table.
+fn guard_table(): i64 {
+    guards_growth();
+    guards_photosynthesis();
+    guards_season();
+    guards_water();
+    guards_root();
+    guards_pollination();
+    guards_dispersal();
+    guards_biomass();
+    guards_mortality();
+    guards_decomposition();
+    guards_respiration();
+    guards_lai();
+    guards_evapotranspiration();
+    guards_succession();
+    guards_pft();
+    guards_stomata();
+    guards_phenology();
+    guards_nitrogen();
+    guards_herbivory();
+    guards_fire();
+    guards_mycorrhiza();
+    guards_allelopathy();
+    guards_reproduction();
+    guards_ecosystem();
+    guards_bridge();
+    guards_of_none();
+    return 0;
+}

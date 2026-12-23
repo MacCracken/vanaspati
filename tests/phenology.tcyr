@@ -236,7 +236,7 @@ fn test_event_maps_to_stage(): i64 {
     return 0;
 }
 
-# 45 degrees F is 65/9 degrees C, and an hour there counts. 1.0.1 stops at the rounded 7.2.
+# 45 degrees F is 65/9 degrees C, and an hour there counts.
 fn test_chilling_ends_at_45_fahrenheit(): i64 {
     same(vanaspati_chilling_contribution(7.21), 1.0, "chilling ends at 45 F: 7.21");
     same(vanaspati_chilling_contribution(65.0 / 9.0), 1.0, "chilling ends at 45 F: 65/9");

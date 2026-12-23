@@ -1,14 +1,15 @@
 # ecosystem.cyr — competition between two species, diversity, and net productivity.
 #
-# spec: ecosystem.rs
+# Rust 1.0.1: src/ecosystem.rs
 
 # The growth of a population in competition, by Lotka and Volterra: dN/dt = r N (1 - (N + a M) / K), where N is
 # `population`, r `growth_rate` (per unit of time), K `carrying_capacity`, M `competitor`, all three in individuals, and
-# a `alpha`, the weight of one competitor. 0, with a warning, when K is 0 or below.
+# a `alpha`, the weight of one competitor. r N for an infinite K when N and a M are finite. 0, with a warning in a build
+# with VANASPATI_LOGGING, when K is 0 or below.
 #must_use
 fn vanaspati_competition_growth(population: f64, growth_rate: f64, carrying_capacity: f64, competitor: f64,
   alpha: f64): f64 {
-    if (carrying_capacity <= 0.0) {
+    if (_vanaspati_no(carrying_capacity)) {
         _vanaspati_warn("ecosystem: competition_growth called with a carrying capacity that is not positive",
           "carrying_capacity", carrying_capacity);
         return 0.0;
@@ -17,7 +18,7 @@ fn vanaspati_competition_growth(population: f64, growth_rate: f64, carrying_capa
     var k = _vanaspati_n(carrying_capacity);
     var others = _vanaspati_n(alpha) * _vanaspati_n(competitor);
     var free = _vanaspati_n(growth_rate) * n;                  # what it would be with all the room there is
-    if (k.e != _VANASPATI_E_INF) {
+    if (k.e != _VANASPATI_E_INF || n.e >= _VANASPATI_E_INF || others.e >= _VANASPATI_E_INF) {
         free = free * _vanaspati_sum(k, _vanaspati_neg(n), _vanaspati_neg(others), _vanaspati_zero()) / k;
     }
     var result: f64 = _vanaspati_f(free);
@@ -27,16 +28,18 @@ fn vanaspati_competition_growth(population: f64, growth_rate: f64, carrying_capa
     return result;
 }
 
-# The Shannon-Wiener diversity, -sum(p ln p), of the `n` f64s at `proportions`, each species' share of the whole. The
-# caller sees to it that they add up to 1; those that are NaN, 0 or below are passed over.
+# The Shannon-Wiener diversity, -sum(p ln p), in nats, of the `n` f64s at `proportions`, each species' share of the
+# whole. The caller sees to it that they add up to 1. One that is NaN, 0 or below is passed over, and one above 1 counts
+# as 1. NaN for an `n` that is no count: below 0 or past 2^40.
 #must_use
 fn vanaspati_shannon_diversity(proportions, n): f64 {
+    if (_vanaspati_counts(n) == false) { return F64_NAN; }
     var sum = _vanaspati_zero();
     var i = 0;
     while (i < n) {
         var p: f64 = _vanaspati_at(proportions, i);
-        if (p > 0.0) {
-            var share = _vanaspati_n(p);
+        if (_vanaspati_less(0.0, p)) {
+            var share = _vanaspati_unit(_vanaspati_n(p));
             sum = sum - share * _vanaspati_ln(share);
         }
         i = i + 1;
@@ -46,7 +49,8 @@ fn vanaspati_shannon_diversity(proportions, n): f64 {
     return diversity;
 }
 
-# Net primary productivity, what respiration leaves of the gross: never below 0. All in g C/m2/year.
+# Net primary productivity, what respiration leaves of the gross: never below 0, and 0 when either is NaN. All in g
+# C/m2/year.
 #must_use
 fn vanaspati_net_primary_productivity(gross_productivity: f64, respiration: f64): f64 {
     var left = _vanaspati_n(gross_productivity) - _vanaspati_n(respiration);

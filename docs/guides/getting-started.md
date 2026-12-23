@@ -3,9 +3,10 @@
 To use it, see the [README](../../README.md). To move from the Rust crate, see [the migration guide](migration-from-rust.md).
 
 ```sh
-cyrius deps                             # fill lib/
+cyrius deps                             # write lib/ again, at the version pinned
 python3 scripts/truth/gen.py            # write the truth rows, which tests/golden.tcyr reads
-python3 scripts/truth/num.py            # and those of the arithmetic
+python3 scripts/truth/num.py            # those of the arithmetic
+python3 scripts/truth/wide.py           # and those of the wide arithmetic
 cyrius test                             # every suite
 bash scripts/gates.sh                   # everything, on three targets
 ```
@@ -17,8 +18,14 @@ bash scripts/gates.sh                   # everything, on three targets
 2. Write it in its module, in `VanaspatiNum`, with the source and the units in its comment. Coefficients are integers
    over an integer, and the division comes last. [ADR 002](../adr/002-one-error-limit.md) lists what to look after.
 3. `python3 scripts/truth/gen.py` writes the rows, the dispatch and the digest. The digest is committed.
-4. `cyrius test tests/golden.tcyr`, then a suite in `tests/<module>.tcyr` for what the function means.
-5. `cyrius distlib`, `bash scripts/gates.sh`, and a line in the changelog.
+4. `cyrius test tests/golden.tcyr`, then tests in `tests/<module>.tcyr` for what the function means.
+5. A row in `tests/guards.cyr` for what it makes of NaN, the infinities, 0 and -1. An operation sends an event with
+   `_vanaspati_trace`, which has a row in `tests/logging.tcyr`. The suites fail while a function has no row in the one or
+   an event none in the other. Thresholds go into `tests/edges.tcyr`.
+6. `cyrius distlib`, `bash scripts/gates.sh`, and a line in the changelog. The gate prints how many assertions and
+   answers there are now: put the numbers into [state.md](../development/state.md).
+
+A function that returns no number of its own, a codec or a preset, is named in `OTHER` in `scripts/truth/gen.py` instead.
 
 A sweep with other arguments:
 

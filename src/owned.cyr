@@ -1,5 +1,5 @@
 # owned.cyr — owned, growable memory: what stands in for Rust's `Vec` and `String`, for a message and for a JSON
-# document's text. (tara 2.1.2's src/owned.cyr.)
+# document's text. Adapted from src/owned.cyr of tara 2.1.2, a sibling library.
 #
 # A VanaspatiBuf holds bytes or records; the code that owns it knows the element size and passes it. It records the
 # Allocator its block came from, so growing, dropping and cloning go back to the same one. With no Allocator named,
@@ -128,12 +128,12 @@ fn _vanaspati_region_init(r: *VanaspatiRegion): i64 {
     return 0;
 }
 
-# `size` bytes of `r`, 8-aligned, or 0 when the freelist refuses another block. Each block starts with the address of
-# the one before it.
+# `size` bytes of `r`, 8-aligned, or 0 for a `size` of 0 or below, and when the freelist refuses another block or `size`
+# is past _VANASPATI_BUF_MAX, which `refused` tells. Each block starts with the address of the one before it.
 fn _vanaspati_region_alloc(r: *VanaspatiRegion, size): i64 {
     if (size <= 0) { return 0; }
-    var n = (size + 7) & (0 - 8);
-    if (n > r.end - r.at) {
+    var n = (size + 7) & (0 - 8);                 # past an i64, and so below 0, for a size near the greatest
+    if (size > _VANASPATI_BUF_MAX || n > r.end - r.at) {
         var want = 2 * (r.end - r.block);
         if (want < _VANASPATI_REGION_BLOCK) { want = _VANASPATI_REGION_BLOCK; }
         if (want < n + 8) { want = n + 8; }

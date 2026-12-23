@@ -2,6 +2,7 @@
 # programs, dist/vanaspati.cyr, is made of the same list in cyrius.cyml.
 
 include "src/num.cyr"
+include "src/wide.cyr"
 include "src/owned.cyr"
 include "src/logging.cyr"
 include "src/error.cyr"

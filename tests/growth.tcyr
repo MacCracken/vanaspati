@@ -146,12 +146,14 @@ fn test_growth_water_stress_above_threshold(): i64 {
 }
 
 fn test_growth_water_stress_at_threshold(): i64 {
-    near(vanaspati_water_stress_growth_factor(0.6), 1.0, 0.01, "growth water stress at threshold");
+    same(vanaspati_water_stress_growth_factor(0.56), 1.0, "growth water stress at threshold");
+    same(vanaspati_water_stress_growth_factor(0.55), 0.9821428571428572, "growth water stress below it: 0.55 / 0.56");
     return 0;
 }
 
 fn test_growth_water_stress_half_threshold(): i64 {
-    near(vanaspati_water_stress_growth_factor(0.3), 0.5, 0.01, "growth water stress half threshold");
+    same(vanaspati_water_stress_growth_factor(0.28), 0.5, "growth water stress half threshold");
+    same(vanaspati_water_stress_growth_factor(0.3), 0.5357142857142857, "growth water stress 0.3 / 0.56");
     return 0;
 }
 

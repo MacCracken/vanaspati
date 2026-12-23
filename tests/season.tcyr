@@ -129,6 +129,40 @@ fn test_daylight_day_zero_clamped(): i64 {
     return 0;
 }
 
+fn test_southern_seasons_turn_on_the_same_days(): i64 {
+    var first: i64[4];
+    first[0] = 80;
+    first[1] = 172;
+    first[2] = 265;
+    first[3] = 356;
+    var k = 0;
+    while (k < 4) {
+        assert_eq(vanaspati_season_from_day_latitude(first[k], 45.0), k, "the north's season on its first day");
+        assert_eq(vanaspati_season_from_day_latitude(first[k] - 1, 45.0), (k + 3) % 4, "and on the day before");
+        assert_eq(vanaspati_season_from_day_latitude(first[k], -45.0), (k + 2) % 4, "the south has the opposite one");
+        assert_eq(vanaspati_season_from_day_latitude(first[k] - 1, -45.0), (k + 1) % 4, "and on the day before");
+        k = k + 1;
+    }
+    return 0;
+}
+
+fn test_no_day(): i64 {
+    # 172.0 is an f64, whose bits are some 2^62.
+    assert_eq(vanaspati_season_from_day(172.0), -1, "an f64 is no day");
+    assert_eq(vanaspati_season_from_day_latitude(172.0, -45.0), -1, "nor in the south");
+    assert_eq(vanaspati_season_from_day(65535), VANASPATI_SEASON_WINTER, "a u16 is a day, held to 365");
+    assert_eq(vanaspati_season_from_day(-65535), VANASPATI_SEASON_WINTER, "and held to 1");
+    assert_eq(vanaspati_season_from_day(65536), -1, "past that it is none");
+    assert_eq(vanaspati_season_from_day(-65536), -1, "either way");
+    nan(vanaspati_daylight_hours_at(172.0, 45.0), "daylight on no day");
+    nan(vanaspati_growth_modifier_at(172.0, 45.0), "growth on no day");
+    nan(vanaspati_seasonal_lai_multiplier(VANASPATI_LEAF_HABIT_DROUGHT_DECIDUOUS, 172.0, 45.0),
+      "leaves on no day");
+    nan(vanaspati_growing_conditions_to_growth_multiplier(25.0, 25.0, 1000.0, 172.0, 45.0),
+      "growing conditions on no day");
+    return 0;
+}
+
 fn test_southern_hemisphere_inverted(): i64 {
     # January (day 15) in southern hemisphere should be summer
     var south = vanaspati_season_from_day_latitude(15, -35.0);
@@ -218,6 +252,8 @@ fn main() {
     test_daylight_south_pole_summer();
     test_daylight_polar_night();
     test_daylight_day_zero_clamped();
+    test_southern_seasons_turn_on_the_same_days();
+    test_no_day();
     test_southern_hemisphere_inverted();
     test_from_day_latitude_north_matches_from_day();
     test_growth_modifier_at_summer_high();

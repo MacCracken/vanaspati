@@ -3,19 +3,41 @@
 # Every public function promises one thing about each number it returns: it lies less than one unit in the last place
 # (ulp) of an f64 from the exact value of the model at the f64 inputs given (ADR 002). A chain of f64 operations cannot
 # promise that, and libm's functions differ between machines. So a formula is worked in VanaspatiNum, whose operations
-# err by about 2^-126 and use integer instructions alone, and only its result is rounded to an f64. The same bits come
-# out on every target.
+# keep 128 bits and use integer instructions. Its functions take their first guess in f64, by operations that are
+# rounded alike everywhere, and mend it in 128 bits. Only the result is rounded to an f64, and the same bits come out on
+# every target.
 #
-# What is left to a formula is cancellation. Two f64s subtract exactly here, and so do products of two of them, so a
-# difference has to agree in more than 70 leading bits before an ulp is at risk; a formula that could lose more than
-# that by its form (1 - exp(-x), 1 - x/k) is written another way (expm1, (k - x)/k). A sum of three or more with mixed
-# signs, where a small term could be lost before the large ones cancel, is _vanaspati_sum, which rounds once.
+# What an operation promises is how far its answer lies from the exact value cut to 128 bits, in units of the last of
+# them. tests/num.tcyr holds each to it.
+#   0                  a product, a quotient, a sum, a difference but for the one unit _vanaspati_add_to tells of, a sum
+#                      of four with what was cut off marked, 2^x for a whole x, and a square root that is exact
+#   less than 2        a square root
+#   less than 3        2^x
+#   less than 5        e^x - 1 for |x| < 1/4, which has e^x's error from there on
+#   less than 6        a sine or a cosine
+#   less than 7        ln x
+#   less than 8        an arc cosine
+#   3 + 5 |x| / 2      e^x, for what is lost when x is brought near 0; and 3 + 13 |y ln a| for a^y
+#
+# An f64 has 75 bits fewer, so what is left to a formula is cancellation:
+# - The difference of two numbers near each other is exact when both are exact, but a number that was rounded before
+#   brings its error along. A formula that loses bits by its form is written another way: expm1 for 1 - e^(-x),
+#   (k - x)/k for 1 - x/k.
+# - A sum of three or more of mixed sign, where a small term could be lost before the large ones cancel, is
+#   _vanaspati_sum, which cuts once.
+# - Where an exponential, or a product of more than two f64s, nearly cancels the other terms, no form helps. When more
+#   than 60 of the 128 bits are lost there, src/wide.cyr works the formula again in 256, and in up to 2560 while too few
+#   of them are good.
+# - Where a model jumps at a ratio, the ratio counts as the f64 nearest it, and its side of the jump is decided exactly.
+#
+# That whole formulas keep the limit is measured against exact values, not proven.
 
 # A number: (-1)^s * (h:l) * 2^(e - 128), where h:l is a 128-bit integer with its top bit set. The kinds that are not
 # finite, and zero, are told by e: _VANASPATI_E_ZERO, _VANASPATI_E_INF and _VANASPATI_E_NAN. Zero has no sign.
 struct VanaspatiNum { e; s; h; l; }
 
-# Any exponent a formula can reach is far inside these: an f64's is within 1100, and exp saturates at 2^22.
+# Any exponent a formula can reach is far inside these: an f64's is within 1100, a product of two's within 2200, of
+# three's within 3300, and exp saturates at 2^(2^21).
 const _VANASPATI_E_ZERO = -1099511627776;
 const _VANASPATI_E_INF = 1099511627776;
 const _VANASPATI_E_NAN = 2199023255552;
@@ -24,6 +46,18 @@ const _VANASPATI_TOP = 0x8000000000000000;
 
 # ── Making numbers ──────────────────────────────────────────────────────────────────────────────────────────────────
 
+# The operations' own form writes its result where `r` points, which may be where an argument is: a struct returned by
+# value is copied twice, and that costs more than the arithmetic does.
+#inline
+fn _vanaspati_set(r: *VanaspatiNum, e, s, h, l): i64 {
+    r.e = e;
+    r.s = s;
+    r.h = h;
+    r.l = l;
+    return 0;
+}
+
+# The number of these fields: (-1)^s * (h:l) * 2^(e - 128) with h's top bit set, or one of the kinds e tells.
 #must_use
 fn _vanaspati_make(e, s, h, l): VanaspatiNum {
     var r: VanaspatiNum;
@@ -34,6 +68,7 @@ fn _vanaspati_make(e, s, h, l): VanaspatiNum {
     return r;
 }
 
+# 0.
 #must_use
 fn _vanaspati_zero(): VanaspatiNum {
     return _vanaspati_make(_VANASPATI_E_ZERO, 0, 0, 0);
@@ -45,6 +80,7 @@ fn _vanaspati_inf(s): VanaspatiNum {
     return _vanaspati_make(_VANASPATI_E_INF, s, _VANASPATI_TOP, 0);
 }
 
+# NaN: there is one, with no sign.
 #must_use
 fn _vanaspati_nan(): VanaspatiNum {
     return _vanaspati_make(_VANASPATI_E_NAN, 0, _VANASPATI_TOP, 0);
@@ -66,22 +102,21 @@ fn _vanaspati_clz(x): i64 {
 }
 
 # (-1)^s * (h:l:g) * 2^(e - 192) with its top bit brought up, the bits past 128 dropped.
-#must_use
-fn _vanaspati_normal(e, s, h, l, g): VanaspatiNum {
+fn _vanaspati_normal_to(r: *VanaspatiNum, e, s, h, l, g): i64 {
     var a = h;
     var b = l;
     var c = g;
     var x = e;
     if (a == 0) { a = b; b = c; c = 0; x = x - 64; }
     if (a == 0) { a = b; b = 0; x = x - 64; }
-    if (a == 0) { return _vanaspati_zero(); }
-    var n = _vanaspati_clz(a);
-    if (n > 0) {
+    if (a == 0) { return _vanaspati_set(r, _VANASPATI_E_ZERO, 0, 0, 0); }
+    if (a > 0) {
+        var n = _vanaspati_clz(a);
         a = (a << n) | (b >> (64 - n));
         b = (b << n) | (c >> (64 - n));
         x = x - n;
     }
-    return _vanaspati_make(x, s, a, b);
+    return _vanaspati_set(r, x, s, a, b);
 }
 
 # The f64 x, exactly.
@@ -95,7 +130,11 @@ fn _vanaspati_n(x: f64): VanaspatiNum {
         if (m != 0) { return _vanaspati_nan(); }
         return _vanaspati_inf(s);
     }
-    if (field != 0) { return _vanaspati_make(field - 1022, s, _VANASPATI_TOP | (m << 11), 0); }
+    var r: VanaspatiNum;
+    if (field != 0) {
+        _vanaspati_set(&r, field - 1022, s, _VANASPATI_TOP | (m << 11), 0);
+        return r;
+    }
     if (m == 0) { return _vanaspati_zero(); }
     var n = _vanaspati_clz(m);
     return _vanaspati_make(0 - 1010 - n, s, m << n, 0);
@@ -104,12 +143,17 @@ fn _vanaspati_n(x: f64): VanaspatiNum {
 # The integer n, exactly.
 #must_use
 fn _vanaspati_i(n): VanaspatiNum {
-    if (n == 0) { return _vanaspati_zero(); }
+    var r: VanaspatiNum;
+    if (n == 0) {
+        _vanaspati_set(&r, _VANASPATI_E_ZERO, 0, 0, 0);
+        return r;
+    }
     var s = 0;
     var m = n;
     if (n < 0) { s = 1; m = 0 - n; }
     var z = _vanaspati_clz(m);
-    return _vanaspati_make(64 - z, s, m << z, 0);
+    _vanaspati_set(&r, 64 - z, s, m << z, 0);
+    return r;
 }
 
 # The f64 nearest a, ties to even; an infinity past the largest f64, and 0 below half the smallest.
@@ -149,16 +193,20 @@ fn _vanaspati_f(a: VanaspatiNum): f64 {
 
 # ── Asking about numbers ────────────────────────────────────────────────────────────────────────────────────────────
 
+# Whether a is below b, both unsigned words: 1 or 0.
 #must_use
+#inline
 fn _vanaspati_ult(a, b): i64 {
     return (a ^ _VANASPATI_TOP) < (b ^ _VANASPATI_TOP);
 }
 
+# Whether a is NaN: 1 or 0.
 #must_use
 fn _vanaspati_is_nan(a: VanaspatiNum): i64 {
     return a.e == _VANASPATI_E_NAN;
 }
 
+# Whether a is 0: 1 or 0.
 #must_use
 fn _vanaspati_is_zero(a: VanaspatiNum): i64 {
     return a.e == _VANASPATI_E_ZERO;
@@ -166,7 +214,7 @@ fn _vanaspati_is_zero(a: VanaspatiNum): i64 {
 
 # -1, 0 or 1 as |a| is below, at or above |b|. Neither is NaN.
 #must_use
-fn _vanaspati_cmp_abs(a: VanaspatiNum, b: VanaspatiNum): i64 {
+fn _vanaspati_cmp_abs(a: *VanaspatiNum, b: *VanaspatiNum): i64 {
     if (a.e != b.e) {
         if (a.e < b.e) { return -1; }
         return 1;
@@ -182,7 +230,7 @@ fn _vanaspati_cmp_abs(a: VanaspatiNum, b: VanaspatiNum): i64 {
 
 # -1, 0 or 1 as a is below, at or above b. Neither is NaN.
 #must_use
-fn _vanaspati_cmp(a: VanaspatiNum, b: VanaspatiNum): i64 {
+fn _vanaspati_cmp(a: *VanaspatiNum, b: *VanaspatiNum): i64 {
     if (a.s != b.s) { return b.s - a.s; }
     var c = _vanaspati_cmp_abs(a, b);
     if (a.s == 1) { return 0 - c; }
@@ -191,53 +239,73 @@ fn _vanaspati_cmp(a: VanaspatiNum, b: VanaspatiNum): i64 {
 
 # a < b, and false when either is NaN.
 #must_use
-fn _vanaspati_lt(a: VanaspatiNum, b: VanaspatiNum): i64 {
-    if (_vanaspati_is_nan(a) || _vanaspati_is_nan(b)) { return 0; }
+fn _vanaspati_lt(a: *VanaspatiNum, b: *VanaspatiNum): i64 {
+    if (a.e == _VANASPATI_E_NAN || b.e == _VANASPATI_E_NAN) { return 0; }
     return _vanaspati_cmp(a, b) < 0;
 }
 
 # ── The four operations ─────────────────────────────────────────────────────────────────────────────────────────────
 
+# -a. Zero and NaN have no sign and stay as they are.
 #must_use
 fn _vanaspati_neg(a: VanaspatiNum): VanaspatiNum {
     if (a.e == _VANASPATI_E_ZERO || a.e == _VANASPATI_E_NAN) { return a; }
-    return _vanaspati_make(a.e, 1 - a.s, a.h, a.l);
+    a.s = 1 - a.s;
+    return a;
 }
 
 # a * 2^k.
 #must_use
 fn _vanaspati_scale(a: VanaspatiNum, k): VanaspatiNum {
     if (a.e == _VANASPATI_E_ZERO || a.e >= _VANASPATI_E_INF) { return a; }
-    return _vanaspati_make(a.e + k, a.s, a.h, a.l);
+    a.e = a.e + k;
+    return a;
 }
 
 # a + b.
-fn VanaspatiNum_add(a: VanaspatiNum, b: VanaspatiNum): VanaspatiNum {
-    if (a.e >= _VANASPATI_E_INF || b.e >= _VANASPATI_E_INF) {
-        if (a.e == _VANASPATI_E_NAN || b.e == _VANASPATI_E_NAN) { return _vanaspati_nan(); }
-        if (a.e == b.e && a.s != b.s) { return _vanaspati_nan(); }
-        if (a.e == _VANASPATI_E_INF) { return a; }
-        return b;
-    }
-    if (a.e == _VANASPATI_E_ZERO) { return b; }
-    if (b.e == _VANASPATI_E_ZERO) { return a; }
-    var c = _vanaspati_cmp_abs(a, b);
-    if (c < 0) { return _vanaspati_add_below(b, a); }
-    if (c == 0 && a.s != b.s) { return _vanaspati_zero(); }
-    return _vanaspati_add_below(a, b);
+#must_use
+fn VanaspatiNum_add(a: *VanaspatiNum, b: *VanaspatiNum): VanaspatiNum {
+    var r: VanaspatiNum;
+    _vanaspati_add_to(&r, a, b, 0);
+    return r;
 }
 
 # a - b.
-fn VanaspatiNum_sub(a: VanaspatiNum, b: VanaspatiNum): VanaspatiNum {
-    return VanaspatiNum_add(a, _vanaspati_neg(b));
+#must_use
+fn VanaspatiNum_sub(a: *VanaspatiNum, b: *VanaspatiNum): VanaspatiNum {
+    var r: VanaspatiNum;
+    _vanaspati_add_to(&r, a, b, 1);
+    return r;
 }
 
-# a + b for finite numbers, neither zero, |a| >= |b|. b is brought to a's exponent with 64 bits below a's last, so a
-# difference that cancels keeps every bit two neighbouring numbers have.
-#must_use
-fn _vanaspati_add_below(a: VanaspatiNum, b: VanaspatiNum): VanaspatiNum {
-    var d = a.e - b.e;
-    if (d >= 190) { return a; }
+# a + b in r, or a - b when `less` is 1, cut to 128 bits. The smaller is brought to the larger's exponent with 64 bits
+# below the larger's last, and what it has lower is dropped. So exponents no more than 64 apart lose nothing, and a
+# difference that cancels keeps every bit two neighbouring numbers have. A difference of others comes out one unit high
+# where the exact one is less than 2^-61 of a unit short of that.
+fn _vanaspati_add_to(r: *VanaspatiNum, a: *VanaspatiNum, b: *VanaspatiNum, less): i64 {
+    var bs = b.s ^ less;
+    if (a.e >= _VANASPATI_E_INF || b.e >= _VANASPATI_E_INF) {
+        if (a.e == _VANASPATI_E_NAN || b.e == _VANASPATI_E_NAN || (a.e == b.e && a.s != bs)) {
+            return _vanaspati_set(r, _VANASPATI_E_NAN, 0, _VANASPATI_TOP, 0);
+        }
+        if (a.e == _VANASPATI_E_INF) { return _vanaspati_set(r, a.e, a.s, a.h, a.l); }
+        return _vanaspati_set(r, b.e, bs, b.h, b.l);
+    }
+    if (b.e == _VANASPATI_E_ZERO) { return _vanaspati_set(r, a.e, a.s, a.h, a.l); }
+    if (a.e == _VANASPATI_E_ZERO) { return _vanaspati_set(r, b.e, bs, b.h, b.l); }
+    var c = _vanaspati_cmp_abs(a, b);
+    if (c < 0) { return _vanaspati_add_below(r, b, bs, a, a.s); }
+    if (c == 0 && a.s != bs) { return _vanaspati_set(r, _VANASPATI_E_ZERO, 0, 0, 0); }
+    return _vanaspati_add_below(r, a, a.s, b, bs);
+}
+
+# The same for finite numbers, neither zero, |a| >= |b|, with their signs in `sa` and `sb`.
+fn _vanaspati_add_below(r: *VanaspatiNum, a: *VanaspatiNum, sa, b: *VanaspatiNum, sb): i64 {
+    var e = a.e;
+    var d = e - b.e;
+    var ah = a.h;
+    var al = a.l;
+    if (d >= 190) { return _vanaspati_set(r, e, sa, ah, al); }
     var h = b.h;
     var l = b.l;
     var g = 0;
@@ -248,35 +316,47 @@ fn _vanaspati_add_below(a: VanaspatiNum, b: VanaspatiNum): VanaspatiNum {
         l = (l >> d) | (h << (64 - d));
         h = h >> d;
     }
-    if (a.s == b.s) {
-        var lo = a.l + l;
+    if (sa == sb) {
+        var lo = al + l;
         var up = _vanaspati_ult(lo, l);
-        var hi = a.h + h;
+        var hi = ah + h;
         var out = _vanaspati_ult(hi, h);
         hi = hi + up;
         if (up == 1 && hi == 0) { out = 1; }
-        if (out == 0) { return _vanaspati_make(a.e, a.s, hi, lo); }
-        return _vanaspati_make(a.e + 1, a.s, _VANASPATI_TOP | (hi >> 1), (lo >> 1) | (hi << 63));
+        if (out == 0) { return _vanaspati_set(r, e, sa, hi, lo); }
+        return _vanaspati_set(r, e + 1, sa, _VANASPATI_TOP | (hi >> 1), (lo >> 1) | (hi << 63));
     }
     var c = 0 - g;
     var borrow = 0;
     if (g != 0) { borrow = 1; }
-    var m = a.l - l;
-    var over = _vanaspati_ult(a.l, l);
+    var m = al - l;
+    var over = _vanaspati_ult(al, l);
     if (borrow == 1 && m == 0) { over = 1; }
     m = m - borrow;
-    return _vanaspati_normal(a.e, a.s, a.h - h - over, m, c);
+    ah = ah - h - over;
+    if (ah < 0) { return _vanaspati_set(r, e, sa, ah, m); }
+    return _vanaspati_normal_to(r, e, sa, ah, m, c);
 }
 
 # a b.
-fn VanaspatiNum_mul(a: VanaspatiNum, b: VanaspatiNum): VanaspatiNum {
+#must_use
+fn VanaspatiNum_mul(a: *VanaspatiNum, b: *VanaspatiNum): VanaspatiNum {
+    var r: VanaspatiNum;
+    _vanaspati_mul_to(&r, a, b);
+    return r;
+}
+
+# a b in r, cut to 128 bits.
+fn _vanaspati_mul_to(r: *VanaspatiNum, a: *VanaspatiNum, b: *VanaspatiNum): i64 {
     var s = a.s ^ b.s;
     if (a.e >= _VANASPATI_E_INF || b.e >= _VANASPATI_E_INF) {
-        if (a.e == _VANASPATI_E_NAN || b.e == _VANASPATI_E_NAN) { return _vanaspati_nan(); }
-        if (a.e == _VANASPATI_E_ZERO || b.e == _VANASPATI_E_ZERO) { return _vanaspati_nan(); }
-        return _vanaspati_inf(s);
+        if (a.e == _VANASPATI_E_NAN || b.e == _VANASPATI_E_NAN || a.e == _VANASPATI_E_ZERO
+          || b.e == _VANASPATI_E_ZERO) {
+            return _vanaspati_set(r, _VANASPATI_E_NAN, 0, _VANASPATI_TOP, 0);
+        }
+        return _vanaspati_set(r, _VANASPATI_E_INF, s, _VANASPATI_TOP, 0);
     }
-    if (a.e == _VANASPATI_E_ZERO || b.e == _VANASPATI_E_ZERO) { return _vanaspati_zero(); }
+    if (a.e == _VANASPATI_E_ZERO || b.e == _VANASPATI_E_ZERO) { return _vanaspati_set(r, _VANASPATI_E_ZERO, 0, 0, 0); }
     # The 256-bit product's upper words, h the highest; w is the one below l.
     var h = mulh64(a.h, b.h);
     var l = a.h * b.h;
@@ -289,9 +369,9 @@ fn VanaspatiNum_mul(a: VanaspatiNum, b: VanaspatiNum): VanaspatiNum {
     }
     if (a.l != 0) {
         var q = mulh64(a.l, b.h);
-        var r = a.l * b.h;
-        w = w + r;
-        var up = _vanaspati_ult(w, r);
+        var y = a.l * b.h;
+        w = w + y;
+        var up = _vanaspati_ult(w, y);
         if (b.l != 0) {
             var t = mulh64(a.l, b.l);
             w = w + t;
@@ -302,11 +382,12 @@ fn VanaspatiNum_mul(a: VanaspatiNum, b: VanaspatiNum): VanaspatiNum {
         l = l + up;
         h = h + _vanaspati_ult(l, up);
     }
-    if ((h >> 63) == 1) { return _vanaspati_make(a.e + b.e, s, h, l); }
-    return _vanaspati_make(a.e + b.e - 1, s, (h << 1) | (l >> 63), (l << 1) | (w >> 63));
+    if (h < 0) { return _vanaspati_set(r, a.e + b.e, s, h, l); }
+    return _vanaspati_set(r, a.e + b.e - 1, s, (h << 1) | (l >> 63), (l << 1) | (w >> 63));
 }
 
 # a / b.
+#must_use
 fn VanaspatiNum_div(a: VanaspatiNum, b: VanaspatiNum): VanaspatiNum {
     var s = a.s ^ b.s;
     if (a.e == _VANASPATI_E_NAN || b.e == _VANASPATI_E_NAN) { return _vanaspati_nan(); }
@@ -320,29 +401,67 @@ fn VanaspatiNum_div(a: VanaspatiNum, b: VanaspatiNum): VanaspatiNum {
         return _vanaspati_inf(s);
     }
     if (a.e == _VANASPATI_E_ZERO) { return a; }
-    if (b.l == 0 && (b.h & 0x1FFFFFFFF) == 0) { return _vanaspati_div_short(a, b, s); }
-    # Newton's correction, twice, from an f64 reciprocal of the divisor's leading bits: 2^-50, 2^-100, then what the
-    # remainder's own rounding leaves, near 2^-126.
-    var top: f64 = _vanaspati_f(_vanaspati_make(1, 0, b.h, 0));
-    var back: f64 = 1.0 / top;
-    var r = _vanaspati_n(back);
-    r.e = r.e + 1 - b.e;
-    r.s = b.s;
-    var q = a * r;
-    q = q + (a - q * b) * r;
-    q = q + (a - q * b) * r;
-    # A quotient that ends within 120 bits is given exactly, so x/x is 1 and 1 - x/x is 0.
-    var t = _vanaspati_short(q);
-    var back_up = t * b;
-    if (_vanaspati_cmp(back_up, a) == 0) { return t; }
+    var q: VanaspatiNum;
+    if (b.l == 0 && (b.h & 0x1FFFFFFFF) == 0) {
+        _vanaspati_div_short(&q, &a, b.h >> 33, a.e - b.e + 31, s);
+        return q;
+    }
+    _vanaspati_div_to(&q, &a, &b, s);
     return q;
 }
 
-# a / b where b's leading 31 bits are all it has, as a whole number's under 2^31 are: long division in digits of 32
+# (-1)^s * |a| / |b| in r, cut to 128 bits, for finite numbers, neither zero: long division in digits of 28 bits, the
+# last of 16. A quotient that 128 bits hold is given exactly, so x/x is 1 and 1 - x/x is 0.
+fn _vanaspati_div_to(r: *VanaspatiNum, a: *VanaspatiNum, b: *VanaspatiNum, s): i64 {
+    var e = a.e - b.e;
+    var bh = b.h;
+    var bl = b.l;
+    var h = a.h;                              # what is left, below b's (bh:bl)
+    var l = a.l;
+    var whole = 0;                            # a quotient's leading 1, when a's significand is not below b's
+    if (_vanaspati_ult(h, bh) == 0 && (h != bh || _vanaspati_ult(l, bl) == 0)) {
+        whole = 1;
+        h = h - bh - _vanaspati_ult(l, bl);
+        l = l - bl;
+    }
+    var near = (bh >> 32) + 1;                # b's first 32 bits, rounded up, so that no digit is too large
+    var qh = 0;
+    var ql = 0;
+    var n = 28;
+    var left = 128;
+    while (left > 0) {
+        if (left < n) { n = left; }
+        # The digit is right or one too small: what is left after it is below 1.2 b.
+        var q = (h >> (32 - n)) / near;
+        var p = q * bl;
+        var m = q * bh;
+        var up = mulh64(q, bl);
+        m = m + up;
+        up = mulh64(q, bh) + _vanaspati_ult(m, up);
+        up = (h >> (64 - n)) - up;
+        h = (h << n) | (l >> (64 - n));
+        l = l << n;
+        up = up - _vanaspati_ult(h, m);
+        h = h - m;
+        up = up - (h == 0 && _vanaspati_ult(l, p));
+        h = h - _vanaspati_ult(l, p);
+        l = l - p;
+        if (up != 0 || _vanaspati_ult(bh, h) || (h == bh && _vanaspati_ult(l, bl) == 0)) {
+            q = q + 1;
+            h = h - bh - _vanaspati_ult(l, bl);
+            l = l - bl;
+        }
+        qh = (qh << n) | (ql >> (64 - n));
+        ql = (ql << n) + q;
+        left = left - n;
+    }
+    if (whole == 0) { return _vanaspati_set(r, e, s, qh, ql); }
+    return _vanaspati_set(r, e + 1, s, _VANASPATI_TOP | (qh >> 1), (qh << 63) | (ql >> 1));
+}
+
+# (-1)^s * |a| / n * 2^(e - a.e) in r, for a finite a that is not 0 and 0 < n < 2^31: long division in digits of 32
 # bits, exact to the last one kept.
-#must_use
-fn _vanaspati_div_short(a: VanaspatiNum, b: VanaspatiNum, s): VanaspatiNum {
-    var n = b.h >> 33;
+fn _vanaspati_div_short(r: *VanaspatiNum, a: *VanaspatiNum, n, e, s): i64 {
     var x = a.h >> 32;
     var q0 = x / n;
     var rem = x - q0 * n;
@@ -360,20 +479,21 @@ fn _vanaspati_div_short(a: VanaspatiNum, b: VanaspatiNum, s): VanaspatiNum {
     rem = x - q4 * n;
     x = rem << 32;
     var q5 = x / n;
-    # a is (its 32-bit digits) * 2^(a.e - 32) and b is n * 2^(b.e - 31).
-    return _vanaspati_normal(a.e - b.e + 31, s, (q0 << 32) | q1, (q2 << 32) | q3, (q4 << 32) | q5);
+    return _vanaspati_normal_to(r, e, s, (q0 << 32) | q1, (q2 << 32) | q3, (q4 << 32) | q5);
 }
 
-# a to the nearest 120 bits.
+# a to the nearest 120 bits, away from 0 when two are as near.
 #must_use
 fn _vanaspati_short(a: VanaspatiNum): VanaspatiNum {
     var l = a.l + 128;
     var up = _vanaspati_ult(l, 128);
     l = l & (0 - 256);
-    if (up == 0) { return _vanaspati_make(a.e, a.s, a.h, l); }
-    var h = a.h + 1;
-    if (h == 0) { return _vanaspati_make(a.e + 1, a.s, _VANASPATI_TOP, 0); }
-    return _vanaspati_make(a.e, a.s, h, l);
+    a.l = l;
+    if (up == 1) {
+        a.h = a.h + 1;
+        if (a.h == 0) { a.e = a.e + 1; a.h = _VANASPATI_TOP; a.l = 0; }
+    }
+    return a;
 }
 
 # The decimal p/q as the papers print it: _vanaspati_q(6112, 10000) is 0.6112.
@@ -382,7 +502,7 @@ fn _vanaspati_q(p, q): VanaspatiNum {
     return _vanaspati_i(p) / _vanaspati_i(q);
 }
 
-# a p / q, for a whole p and q.
+# a p / q, for a whole p and q: cut twice, so less than 3 units from the exact one, and 0 when 128 bits hold a p.
 #must_use
 fn _vanaspati_times(a: VanaspatiNum, p, q): VanaspatiNum {
     return a * _vanaspati_i(p) / _vanaspati_i(q);
@@ -409,18 +529,21 @@ fn _vanaspati_of_left(y: VanaspatiNum, x: VanaspatiNum, k: VanaspatiNum): Vanasp
     return y * (k - x) / k;
 }
 
-# ── A sum of four ───────────────────────────────────────────────────────────────────────────────────────────────────
+# ── A sum of several ────────────────────────────────────────────────────────────────────────────────────────────────
 # The terms are added in a fixed-point number of 70 words, the lowest first, that holds any product of two f64s to its
-# last bit: bit 0 is 2^-2304, and the top word's sign the number's.
+# last bit: bit 0 is 2^-2304, and the top word's sign the number's. There is room for a term below 2^2112 whose 128 bits
+# all lie at 2^-2304 or above, that is for an exponent from -2176 to 2112. An f64's is from -1073 to 1024, and a product
+# of two's from -2147 to 2048. A product of three can have less or more: a caller with one first scales all its terms by
+# a power of 2, which is exact.
 
 const _VANASPATI_SUM_WORDS = 70;
 const _VANASPATI_SUM_LOW = 2304;
 
-# Adds `word`, unsigned, at index i of the number at t.
-fn _vanaspati_sum_up(t, i, word): i64 {
+# Adds `word`, unsigned, at index i of the number at t, whose last index is end - 1.
+fn _vanaspati_sum_up(t, end, i, word): i64 {
     var k = i;
     var add = word;
-    while (add != 0 && k < _VANASPATI_SUM_WORDS) {
+    while (add != 0 && k < end) {
         var now = load64(t + 8 * k) + add;
         store64(t + 8 * k, now);
         add = _vanaspati_ult(now, add);
@@ -430,10 +553,10 @@ fn _vanaspati_sum_up(t, i, word): i64 {
 }
 
 # Takes it away.
-fn _vanaspati_sum_down(t, i, word): i64 {
+fn _vanaspati_sum_down(t, end, i, word): i64 {
     var k = i;
     var less = word;
-    while (less != 0 && k < _VANASPATI_SUM_WORDS) {
+    while (less != 0 && k < end) {
         var was = load64(t + 8 * k);
         store64(t + 8 * k, was - less);
         less = _vanaspati_ult(was, less);
@@ -442,10 +565,12 @@ fn _vanaspati_sum_down(t, i, word): i64 {
     return 0;
 }
 
-# Adds the finite number a, whose last bit is not below 2^-2304.
-fn _vanaspati_sum_term(t, a: VanaspatiNum): i64 {
-    if (a.e == _VANASPATI_E_ZERO) { return 0; }
+# Adds the finite number a. Returns 1; or 0, with nothing written, when there is no room for a.
+fn _vanaspati_sum_term(t, end, a: *VanaspatiNum): i64 {
+    if (a.e == _VANASPATI_E_ZERO) { return 1; }
     var at = a.e - 128 + _VANASPATI_SUM_LOW;
+    # Three words from the one its last bit is in, and the top one left for the carries and the sign.
+    if (at < 0 || at > 64 * (_VANASPATI_SUM_WORDS - 3)) { return 0; }
     var i = at / 64;
     var n = at - 64 * i;
     var low = a.l;
@@ -457,48 +582,96 @@ fn _vanaspati_sum_term(t, a: VanaspatiNum): i64 {
         top = a.h >> (64 - n);
     }
     if (a.s == 1) {
-        _vanaspati_sum_down(t, i, low);
-        _vanaspati_sum_down(t, i + 1, mid);
-        return _vanaspati_sum_down(t, i + 2, top);
+        _vanaspati_sum_down(t, end, i, low);
+        _vanaspati_sum_down(t, end, i + 1, mid);
+        _vanaspati_sum_down(t, end, i + 2, top);
+        return 1;
     }
-    _vanaspati_sum_up(t, i, low);
-    _vanaspati_sum_up(t, i + 1, mid);
-    return _vanaspati_sum_up(t, i + 2, top);
+    _vanaspati_sum_up(t, end, i, low);
+    _vanaspati_sum_up(t, end, i + 1, mid);
+    _vanaspati_sum_up(t, end, i + 2, top);
+    return 1;
 }
 
-# a + b + c + d with one rounding, whatever cancels. Each is an f64, a product of two, or a number near f64s in size.
+# The index of the word a's last bit is in, the first word's when it is below all of them; -1 for 0.
+#must_use
+fn _vanaspati_sum_at(a: *VanaspatiNum): i64 {
+    if (a.e == _VANASPATI_E_ZERO) { return -1; }
+    var at = a.e - 128 + _VANASPATI_SUM_LOW;
+    return if (at < 0) { 0 } else { at / 64 };
+}
+
+# a + b + c + d cut once, whatever cancels, and its last bit set when anything was cut off. Each is an f64, a product of
+# two, or a number near f64s in size. NaN when there is no room for one of them.
 #must_use
 fn _vanaspati_sum(a: VanaspatiNum, b: VanaspatiNum, c: VanaspatiNum, d: VanaspatiNum): VanaspatiNum {
-    var plain = a + b + c + d;
-    if (plain.e >= _VANASPATI_E_INF) { return plain; }
+    var terms: i64[4];
+    terms[0] = &a;
+    terms[1] = &b;
+    terms[2] = &c;
+    terms[3] = &d;
+    return _vanaspati_sum_of(&terms, 4);
+}
+
+# The same for the `count` numbers whose addresses are at `terms`.
+#must_use
+fn _vanaspati_sum_of(terms, count): VanaspatiNum {
+    # Only the words from the lowest term's to one above the highest's are worked on, two more below for the end.
+    var plain = _vanaspati_zero();
+    var first = _VANASPATI_SUM_WORDS;
+    var end = 0;
+    var k = 0;
+    while (k < count) {
+        var term = load64(terms + 8 * k);
+        if (plain.e >= _VANASPATI_E_INF || load64(term) >= _VANASPATI_E_INF) {
+            _vanaspati_add_to(&plain, &plain, term, 0);
+        }
+        var at = _vanaspati_sum_at(term);
+        if (at >= 0) {
+            if (at < first) { first = at; }
+            if (at + 4 > end) { end = at + 4; }
+        }
+        k = k + 1;
+    }
+    if (end == 0 || plain.e >= _VANASPATI_E_INF) { return plain; }
+    first = if (first < 2) { 0 } else { first - 2 };
+    if (end > _VANASPATI_SUM_WORDS) { end = _VANASPATI_SUM_WORDS; }
     var t: i64[_VANASPATI_SUM_WORDS];
-    memset(&t, 0, 8 * _VANASPATI_SUM_WORDS);
-    _vanaspati_sum_term(&t, a);
-    _vanaspati_sum_term(&t, b);
-    _vanaspati_sum_term(&t, c);
-    _vanaspati_sum_term(&t, d);
+    k = first;
+    while (k < end) {
+        t[k] = 0;
+        k = k + 1;
+    }
+    var all = 1;
+    k = 0;
+    while (k < count) {
+        all = all & _vanaspati_sum_term(&t, end, load64(terms + 8 * k));
+        k = k + 1;
+    }
+    if (all == 0) { return _vanaspati_nan(); }
     var s = 0;
-    if (t[_VANASPATI_SUM_WORDS - 1] < 0) {
+    if (t[end - 1] < 0) {
         # Its negative: every bit turned over, and one more.
         s = 1;
-        var k = 0;
-        while (k < _VANASPATI_SUM_WORDS) {
+        k = first;
+        while (k < end) {
             t[k] = t[k] ^ (0 - 1);
             k = k + 1;
         }
-        _vanaspati_sum_up(&t, 0, 1);
+        _vanaspati_sum_up(&t, end, first, 1);
     }
-    var i = _VANASPATI_SUM_WORDS - 1;
-    while (i > 2 && t[i] == 0) { i = i - 1; }
+    var i = end - 1;
+    while (i > first + 2 && t[i] == 0) { i = i - 1; }
     # Words i to i - 2 are (h:l:g) * 2^(64 (i - 2) - 2304). What lies below the 128 bits kept is marked in the last of
     # them, so that a sum just past the middle of two f64s is not taken for the middle.
-    var r = _vanaspati_normal(64 * (i + 1) - _VANASPATI_SUM_LOW, s, t[i], t[i - 1], t[i - 2]);
+    var r: VanaspatiNum;
+    _vanaspati_normal_to(&r, 64 * (i + 1) - _VANASPATI_SUM_LOW, s, t[i], t[i - 1], t[i - 2]);
     var rest = 0;
     if (t[i] != 0) { rest = t[i - 2] << _vanaspati_clz(t[i]); }
-    var j = 0;
-    while (j < i - 2) {
-        rest = rest | t[j];
-        j = j + 1;
+    k = first;
+    while (k < i - 2) {
+        rest = rest | t[k];
+        k = k + 1;
     }
     if (rest != 0) { r.l = r.l | 1; }
     return r;
@@ -536,6 +709,16 @@ fn _vanaspati_unit(a: VanaspatiNum): VanaspatiNum {
     return _vanaspati_clamp(a, _vanaspati_zero(), _vanaspati_i(1));
 }
 
+# What a store holds when `gone` of it has left: an endless one stays endless, unless that was `all` of it.
+#must_use
+fn _vanaspati_rest(store: VanaspatiNum, gone: VanaspatiNum, all: bool): VanaspatiNum {
+    if (store.e == _VANASPATI_E_INF && gone.e == _VANASPATI_E_INF) {
+        if (all) { return _vanaspati_zero(); }
+        return store;
+    }
+    return store - gone;
+}
+
 # max(x, 0): a negative amount, or a NaN, is none.
 #must_use
 fn _vanaspati_some(x: f64): VanaspatiNum {
@@ -549,6 +732,53 @@ fn _vanaspati_none(a: VanaspatiNum): bool {
     return _vanaspati_is_zero(a) || a.s == 1;
 }
 
+# A whole number that orders as the f64 x does among f64s, 0 and -0.0 alike, and the least one there is for a NaN. The
+# comparisons of f64s are made on it and not by the processor, which a program can set to take the smallest for 0.
+#must_use
+fn _vanaspati_order(x: f64): i64 {
+    var bits = load64(&x);
+    var size = bits & 0x7FFFFFFFFFFFFFFF;
+    if (size > 0x7FF0000000000000) { return 0x8000000000000000; }
+    if (bits < 0) { return 0 - size; }
+    return size;
+}
+
+# a < b, and false when either is NaN.
+#must_use
+fn _vanaspati_less(a: f64, b: f64): bool {
+    var x = _vanaspati_order(a);
+    var y = _vanaspati_order(b);
+    return x < y && x != 0x8000000000000000;
+}
+
+# a <= b, and false when either is NaN.
+#must_use
+fn _vanaspati_at_most(a: f64, b: f64): bool {
+    var x = _vanaspati_order(a);
+    var y = _vanaspati_order(b);
+    return x <= y && x != 0x8000000000000000;
+}
+
+# a = b, and false when either is NaN.
+#must_use
+fn _vanaspati_equal(a: f64, b: f64): bool {
+    var x = _vanaspati_order(a);
+    return x == _vanaspati_order(b) && x != 0x8000000000000000;
+}
+
+# x <= 0, and false for NaN: there is none of it.
+#must_use
+fn _vanaspati_no(x: f64): bool {
+    return _vanaspati_at_most(x, 0.0);
+}
+
+# Whether n can be a number of elements: an f64 passed for one, or an address, is past 2^40 or below 0.
+#must_use
+#pure
+fn _vanaspati_counts(n): bool {
+    return n >= 0 && n <= 1099511627776;
+}
+
 # The f64 at index i of the array at p.
 #must_use
 fn _vanaspati_at(p, i): f64 {
@@ -559,7 +789,9 @@ fn _vanaspati_at(p, i): f64 {
 
 # ── Roots, exponentials and logarithms ──────────────────────────────────────────────────────────────────────────────
 
-# The square root of a; NaN below 0.
+# The square root of a, less than 2 units from the exact one; NaN below 0. The second Newton step is cut, so it can end
+# a unit below an exact root, which has at most 64 bits: about 1 in 2^32 of those with more than 53 do. So the number of
+# 120 bits nearest it is tried, and an exact root comes out exactly.
 #must_use
 fn _vanaspati_sqrt(a: VanaspatiNum): VanaspatiNum {
     if (a.e == _VANASPATI_E_ZERO || a.e == _VANASPATI_E_NAN) { return a; }
@@ -573,45 +805,101 @@ fn _vanaspati_sqrt(a: VanaspatiNum): VanaspatiNum {
     var half_back: f64 = 0.5 / x;
     var r = _vanaspati_n(half_back);
     var y = _vanaspati_n(x);
-    y = y + (m - y * y) * r;
-    y = y + (m - y * y) * r;
-    var t = _vanaspati_short(y);
-    var square = t * t;
-    if (_vanaspati_cmp(square, m) == 0) { y = t; }
-    return _vanaspati_scale(y, k);
+    var t: VanaspatiNum;
+    var step = 0;
+    while (step < 2) {
+        _vanaspati_mul_to(&t, &y, &y);
+        _vanaspati_add_to(&t, &m, &t, 1);
+        _vanaspati_mul_to(&t, &t, &r);
+        _vanaspati_add_to(&y, &y, &t, 0);
+        step = step + 1;
+    }
+    t = _vanaspati_short(y);
+    var square: VanaspatiNum;
+    _vanaspati_mul_to(&square, &t, &t);
+    if (_vanaspati_cmp(&square, &m) == 0) { y = t; }
+    y.e = y.e + k;
+    return y;
 }
 
+# ln 2, cut to 128 bits.
 #must_use
 fn _vanaspati_ln2(): VanaspatiNum {
     return _vanaspati_make(0, 0, 0xB17217F7D1CF79AB, 0xC9E3B39803F2F6AF);
 }
 
+# pi, cut to 128 bits.
 #must_use
 fn _vanaspati_pi(): VanaspatiNum {
     return _vanaspati_make(2, 0, 0xC90FDAA22168C234, 0xC4C6628B80DC1CD1);
 }
 
-# e^r - 1 for |r| < 0.41: Taylor's series at r/2^8, then e^2x - 1 = (e^x - 1)(e^x + 1) eight times. The terms past the
-# twelfth are below 2^-135 of the sum.
+# 1 + z/m (1 + z/m' (1 + z/m'' (…))) for |z| < 3/4, by Horner's rule in whole numbers over 2^128. The divisors are the n
+# from `first` to `last`, or for `pair` 1 the n(n + 1) of every second n. A step drops less than 5 units of 2^-128
+# before it divides by its m and less than 1 after, and passes on z/m of what the step before dropped. So the sum errs
+# by less than 5 of them for |z| < 1/2, and by less than 3 for a z below 0.
+#must_use
+fn _vanaspati_series(z: *VanaspatiNum, first, last, pair): VanaspatiNum {
+    if (z.e >= _VANASPATI_E_INF) { return _vanaspati_nan(); }
+    var r: VanaspatiNum;
+    # |z| = (uh:ul) / 2^128
+    var uh = 0;
+    var ul = 0;
+    var d = 0 - z.e;
+    if (d == 0) {
+        uh = z.h;
+        ul = z.l;
+    } elif (d < 64) {
+        uh = z.h >> d;
+        ul = (z.l >> d) | (z.h << (64 - d));
+    } elif (d < 128) {
+        ul = z.h >> (d - 64);
+    }
+    var h = 0;                                # what the brackets hold but for their 1, over 2^128
+    var l = 0;
+    var n = last;
+    while (n >= first) {
+        # (h:l) = |z| (1 +- h:l)
+        var a = mulh64(uh, l);
+        var b = mulh64(ul, h);
+        l = uh * h;
+        h = mulh64(uh, h);
+        l = l + a;
+        h = h + _vanaspati_ult(l, a);
+        l = l + b;
+        h = h + _vanaspati_ult(l, b);
+        if (z.s == 1) {
+            h = uh - h - _vanaspati_ult(ul, l);
+            l = ul - l;
+        } else {
+            l = ul + l;
+            h = uh + h + _vanaspati_ult(l, ul);
+        }
+        # and over m < 2^11, in digits of 43, 43 and 42 bits
+        var m = n;
+        if (pair == 1) { m = n * (n + 1); }
+        a = h >> 21;
+        b = a / m;
+        a = ((a - b * m) << 43) | ((h & 0x1FFFFF) << 22) | (l >> 42);
+        h = b << 21;
+        b = a / m;
+        a = ((a - b * m) << 42) | (l & 0x3FFFFFFFFFF);
+        h = h | (b >> 22);
+        l = (b << 42) | (a / m);
+        n = n - 1 - pair;
+    }
+    if ((h | l) == 0) { _vanaspati_set(&r, 1, 0, _VANASPATI_TOP, 0); }
+    elif (z.s == 1) { _vanaspati_normal_to(&r, 0, 0, 0 - h - (l != 0), 0 - l, 0); }
+    else { _vanaspati_set(&r, 1, 0, _VANASPATI_TOP | (h >> 1), (h << 63) | (l >> 1)); }
+    return r;
+}
+
+# e^r - 1 for |r| < 0.41, by Taylor's series: the terms past r^27 are below 2^-132 of it. Less than 5 units from the
+# exact one.
 #must_use
 fn _vanaspati_expm1_near(r: VanaspatiNum): VanaspatiNum {
     if (_vanaspati_is_zero(r)) { return r; }
-    var t = _vanaspati_scale(r, -8);
-    var one = _vanaspati_i(1);
-    var sum = one;
-    var n = 13;
-    while (n >= 2) {
-        sum = one + sum * t / _vanaspati_i(n);
-        n = n - 1;
-    }
-    var y = sum * t;
-    var two = _vanaspati_i(2);
-    var i = 0;
-    while (i < 8) {
-        y = y * (y + two);
-        i = i + 1;
-    }
-    return y;
+    return r * _vanaspati_series(r, 2, 27, 0);
 }
 
 # The whole number nearest x/ln 2, for |x| < 2^21.
@@ -627,7 +915,9 @@ fn _vanaspati_exp_steps(x: VanaspatiNum): i64 {
     return f64_to(k);
 }
 
-# e^x. Past |x| = 2^20 it is 2^(2^21) or its inverse, which no product of f64s brings back into an f64's range.
+# e^x, less than 3 + 5 |x| / 2 units from the exact one: k ln 2 is up to 1.7 k units of 2^-128 short, and e^x is out by
+# as large a part of itself. From |x| = 2^20 on it is 2^(2^21) or its inverse, which no product of f64s brings back into
+# an f64's range.
 #must_use
 fn _vanaspati_exp(x: VanaspatiNum): VanaspatiNum {
     if (_vanaspati_is_nan(x)) { return x; }
@@ -646,7 +936,8 @@ fn _vanaspati_exp(x: VanaspatiNum): VanaspatiNum {
     return _vanaspati_scale(one + _vanaspati_expm1_near(r), k);
 }
 
-# e^x - 1, to the last bits near 0 as well.
+# e^x - 1, to the last bits near 0 as well. From |x| = 1/4 on it has e^x's error, which is up to 4 times as many of its
+# own units.
 #must_use
 fn _vanaspati_expm1(x: VanaspatiNum): VanaspatiNum {
     if (x.e <= -2) { return _vanaspati_expm1_near(x); }
@@ -659,7 +950,7 @@ fn _vanaspati_taken(x: VanaspatiNum): VanaspatiNum {
     return _vanaspati_neg(_vanaspati_expm1(_vanaspati_neg(x)));
 }
 
-# 2^x, exactly for a whole x. It saturates as _vanaspati_exp does.
+# 2^x, exactly for a whole x, and less than 3 units from the exact one for another. It saturates as _vanaspati_exp does.
 #must_use
 fn _vanaspati_exp2(x: VanaspatiNum): VanaspatiNum {
     if (x.e > 20) { return _vanaspati_exp(x); }
@@ -675,7 +966,8 @@ fn _vanaspati_exp2(x: VanaspatiNum): VanaspatiNum {
 }
 
 # The natural logarithm of a: NaN below 0, and minus infinity at 0. a = m * 2^k with m in [3/4, 3/2); the f64 series
-# of ln m, in t = (m - 1)/(m + 1), is right to about 2^-50, and one step of Halley's method cubes that.
+# of ln m, in t = (m - 1)/(m + 1), is right to about 2^-50, and one step of Halley's method cubes that. Less than 7
+# units from the exact one, most of them from the step's e^y - 1.
 #must_use
 fn _vanaspati_ln(a: VanaspatiNum): VanaspatiNum {
     if (_vanaspati_is_nan(a)) { return a; }
@@ -707,7 +999,8 @@ fn _vanaspati_ln(a: VanaspatiNum): VanaspatiNum {
     return y + _vanaspati_i(k) * _vanaspati_ln2();
 }
 
-# a^y for a > 0.
+# a^y for a > 0, less than 3 + 13 |y ln a| units from the exact one: ln a is out by up to 9 parts in 2^128. NaN where y
+# ln a is 0 times infinity: for 1 to an infinite power, and for an infinity to the power 0.
 #must_use
 fn _vanaspati_pow(a: VanaspatiNum, y: VanaspatiNum): VanaspatiNum {
     return _vanaspati_exp(y * _vanaspati_ln(a));
@@ -715,35 +1008,21 @@ fn _vanaspati_pow(a: VanaspatiNum, y: VanaspatiNum): VanaspatiNum {
 
 # ── Angles ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-# The sine of x for |x| < 0.8, by Taylor's series: the terms past x^33 are below 2^-133 of it.
+# The sine of x for |x| < 0.8, by Taylor's series: the terms past x^33 are below 2^-143 of it. Less than 3 units from
+# the exact one.
 #must_use
 fn _vanaspati_sin_near(x: VanaspatiNum): VanaspatiNum {
-    var one = _vanaspati_i(1);
-    var x2 = x * x;
-    var sum = one;
-    var n = 32;
-    while (n >= 2) {
-        sum = one - sum * x2 / _vanaspati_i(n * (n + 1));
-        n = n - 2;
-    }
-    return sum * x;
+    return x * _vanaspati_series(_vanaspati_neg(x * x), 2, 32, 1);
 }
 
-# The cosine of x for |x| < 0.8.
+# The cosine of x for |x| < 0.8. Less than 4 units from the exact one.
 #must_use
 fn _vanaspati_cos_near(x: VanaspatiNum): VanaspatiNum {
-    var one = _vanaspati_i(1);
-    var x2 = x * x;
-    var sum = one;
-    var n = 33;
-    while (n >= 1) {
-        sum = one - sum * x2 / _vanaspati_i(n * (n + 1));
-        n = n - 2;
-    }
-    return sum;
+    return _vanaspati_series(_vanaspati_neg(x * x), 1, 33, 1);
 }
 
-# The sine of x degrees, for |x| <= 90. Near a right angle it is the cosine of what is left, which is exact in degrees.
+# The sine of x degrees, for |x| <= 90, less than 6 units from the exact one: pi, its product and the quotient are cut.
+# Near a right angle it is the cosine of what is left, which is exact in degrees.
 #must_use
 fn _vanaspati_sin_deg(x: VanaspatiNum): VanaspatiNum {
     var a = _vanaspati_make(x.e, 0, x.h, x.l);
@@ -758,7 +1037,7 @@ fn _vanaspati_sin_deg(x: VanaspatiNum): VanaspatiNum {
     return y;
 }
 
-# The cosine of x degrees, for |x| <= 90.
+# The cosine of x degrees, for |x| <= 90, less than 6 units from the exact one.
 #must_use
 fn _vanaspati_cos_deg(x: VanaspatiNum): VanaspatiNum {
     var a = _vanaspati_make(x.e, 0, x.h, x.l);
@@ -766,8 +1045,8 @@ fn _vanaspati_cos_deg(x: VanaspatiNum): VanaspatiNum {
     return _vanaspati_sin_deg(_vanaspati_i(90) - a);
 }
 
-# The sine of k/n of a full turn, for whole k and n > 0: brought to an eighth of a turn in whole numbers, so it is 0 and
-# 1 exactly where the sine is.
+# The sine of k/n of a full turn, for whole k and n > 0, both below 2^60 in size: brought to an eighth of a turn in
+# whole numbers, so it is 0 and 1 exactly where the sine is, and less than 6 units from the exact one elsewhere.
 #must_use
 fn _vanaspati_sin_turn(k, n): VanaspatiNum {
     var u = 4 * k % (4 * n);                 # in n-ths of a right angle
@@ -785,14 +1064,15 @@ fn _vanaspati_sin_turn(k, n): VanaspatiNum {
     return y;
 }
 
-# The cosine of k/n of a full turn: the sine a quarter turn on.
+# The cosine of k/n of a full turn: the sine a quarter turn on. k and n are below 2^57 in size.
 #must_use
 fn _vanaspati_cos_turn(k, n): VanaspatiNum {
     return _vanaspati_sin_turn(4 * k + n, 4 * n);
 }
 
-# The arc cosine of c, in radians, for -1 < c < 1: the f64 angle t, then the sine of what is missing, which is
-# sin(angle - t) = sin(angle) cos(t) - c sin(t) and so small that its arc sine has two terms.
+# The arc cosine of c, in radians, for -1 < c < 1: the f64 angle t, then the sine of what is missing, sin(angle - t) =
+# sin(angle) cos(t) - c sin(t). What is missing is below 2^-50 of the angle, and the sixth of its cube, by which it is
+# more than its sine, below 2^-145. Less than 8 units from the exact one.
 #must_use
 fn _vanaspati_acos(c: VanaspatiNum): VanaspatiNum {
     var one = _vanaspati_i(1);
@@ -817,5 +1097,5 @@ fn _vanaspati_acos(c: VanaspatiNum): VanaspatiNum {
         cos_t = _vanaspati_neg(_vanaspati_cos_near(d));
     }
     var left = s * cos_t - c * sin_t;
-    return a + left + left * left * left / _vanaspati_i(6);
+    return a + left;
 }

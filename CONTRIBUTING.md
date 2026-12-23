@@ -26,13 +26,14 @@ bash scripts/gates.sh
 - A new formula comes with its source and its definition in `scripts/truth/model.py`, written from the source
 - A changed constant comes with its source, and a line in [the conflict register](docs/development/conflicts.md)
 - Units in comments for all physical quantities
-- Minimum 80% test coverage target
+- Every public function is run by a suite; the gate asks for 100%
+- [Working on vanaspati](docs/guides/getting-started.md#adding-a-function) has the steps for a new function
 
 ## Running Checks
 
 ```bash
 bash scripts/gates.sh                  # everything, as CI does; logs in build/gates/
-python3 scripts/truth/gen.py           # write the truth rows, which the suites read
+python3 scripts/truth/gen.py           # write the truth rows, which the suites read; num.py and wide.py have the others
 cyrius test tests/water.tcyr           # one suite (--aarch64, --win, --bounds)
 cyrius fmt src/water.cyr               # format a file in place
 cyrius distlib                         # build dist/ again after a change in src/
@@ -48,4 +49,4 @@ You need Cyrius 6.7.24, Python 3 with the system's MPFR (`libmpfr6`), `qemu-aarc
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under the GPL-3.0 license.
+By contributing, you agree that your contributions will be licensed under GPL-3.0-only, as the project is.

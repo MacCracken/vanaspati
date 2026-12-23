@@ -1,6 +1,6 @@
 # pft.cyr — plant functional types: whole sets of parameters for the kinds of plant a vegetation model tells apart.
 #
-# spec: pft.rs
+# Rust 1.0.1: src/pft.rs
 
 # A plant functional type.
 enum VanaspatiPftType {
@@ -38,39 +38,45 @@ fn vanaspati_pft_type_name(k): cstring {
 }
 
 # Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+#must_use
 fn vanaspati_pft_type_to_json(k, out: *VanaspatiBuf): i64 {
     return _vanaspati_json_write_variant(k, &vanaspati_pft_type_name, 7, out);
 }
 
 # Reads the `n` bytes at `p` as a variant into the word at `out`.
+#must_use
 fn vanaspati_pft_type_from_json(out, p, n, err: *VanaspatiError): i64 {
     return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_pft_type_name, 7);
 }
 
-# Everything vanaspati's functions want to know about a kind of plant.
+# Everything vanaspati's functions want to know about a kind of plant. A set for each type is how vegetation models such
+# as LPJ-GUESS do it; the numbers here are not theirs.
 struct VanaspatiPftParams {
     # The VANASPATI_PFT_TYPE_* these are of.
     pft_type;
     # How it fixes carbon, a VANASPATI_PHOTOSYNTHESIS_PATHWAY_*.
     pathway;
-    # Its greatest photosynthesis (umol CO2/m2/s), quantum yield (mol CO2/mol photons) and best temperature (degrees C).
+    # Its greatest photosynthesis (umol CO2/m2/s), quantum yield (mol CO2/mol photons absorbed) and best temperature
+    # (degrees C).
     pmax: f64; quantum_yield: f64; temp_optimum: f64;
-    # Its greatest height (m), growth rate (per day) and VANASPATI_SUCCESSIONAL_STAGE_*.
+    # Its greatest height (m), growth rate (per day of full growth) and VANASPATI_SUCCESSIONAL_STAGE_*.
     max_height: f64; growth_rate: f64; successional_stage;
-    # Its VANASPATI_LEAF_HABIT_*, specific leaf area (m2/kg), greatest leaf area index (m2/m2) and leaf nitrogen
-    # (kg/kg).
+    # Its VANASPATI_LEAF_HABIT_*, specific leaf area (m2/kg dry), greatest leaf area index (m2/m2) and leaf nitrogen (kg
+    # N/kg dry).
     leaf_habit; sla: f64; lai_max: f64; leaf_n: f64;
     # The parts of its carbon that go to leaves, stem and roots; the rest is for reproduction.
     alloc_leaf: f64; alloc_stem: f64; alloc_root: f64;
-    # Its greatest root depth (m) and its life (years).
+    # Its effective root depth (m), which has most of its roots and not the deepest, and its life (years).
     root_depth: f64; lifespan_years: f64;
     # The parts of its leaves and of its fine roots replaced in a year.
     leaf_turnover: f64; root_turnover: f64;
-    # Its wood's nitrogen (kg/kg), cold hardiness (degrees C) and critical nitrogen (kg/kg).
+    # Its wood's nitrogen (kg N/kg dry), which goes with the wood's rate of vanaspati_organ_respiration_coefficient,
+    # cold hardiness (degrees C) and critical nitrogen (kg N/kg dry).
     wood_n: f64; frost_threshold: f64; critical_n: f64;
 }
 
-# The parameters of a type. Every number is NaN, and every kind -1, for a value that is no type.
+# The parameters of a type, round values of the library's own. Every number is NaN, and every kind -1, for a value that
+# is no type.
 #must_use
 fn vanaspati_pft_params_from_type(pft_type): VanaspatiPftParams {
     var p: VanaspatiPftParams;
@@ -265,7 +271,10 @@ fn vanaspati_pft_params_from_type(pft_type): VanaspatiPftParams {
     return p;
 }
 
-# Appends `m` as JSON.
+# Appends `m` as JSON. Returns VANASPATI_ERR_NONE, VANASPATI_ERR_OUT_OF_MEMORY, or VANASPATI_ERR_INVALID_PARAMETER when
+# a kind in it is no variant. A NaN or an infinity is written as null, as serde_json does, and that
+# vanaspati_pft_params_from_json refuses.
+#must_use
 fn vanaspati_pft_params_to_json(m: *VanaspatiPftParams, out: *VanaspatiBuf): i64 {
     var before = out.len;
     var e = _vanaspati_buf_cstr(out, "{");
@@ -293,11 +302,11 @@ fn vanaspati_pft_params_to_json(m: *VanaspatiPftParams, out: *VanaspatiBuf): i64
     e = e | _vanaspati_json_put_key(out, "frost_threshold") | _vanaspati_json_put_f64(out, m.frost_threshold);
     e = e | _vanaspati_json_put_key(out, "critical_n") | _vanaspati_json_put_f64(out, m.critical_n);
     e = e | _vanaspati_buf_cstr(out, "}");
-    if (e != VANASPATI_ERR_NONE) { out.len = before; }
-    return e;
+    return _vanaspati_json_wrote(out, before, e);
 }
 
 # Reads the `n` bytes at `p` as such a JSON document into `m`, which a failure leaves as it was.
+#must_use
 fn vanaspati_pft_params_from_json(m: *VanaspatiPftParams, p, n, err: *VanaspatiError): i64 {
     var t: VanaspatiPftParams;
     var r: VanaspatiJson;
@@ -332,7 +341,8 @@ fn vanaspati_pft_params_from_json(m: *VanaspatiPftParams, p, n, err: *VanaspatiE
     return e;
 }
 
-# The part of its carbon that goes to reproduction: what leaves, stem and roots leave of 1, and never below 0.
+# The part of its carbon that goes to reproduction: what leaves, stem and roots leave of 1, and never below 0. 0 when
+# one of them is NaN.
 #must_use
 fn vanaspati_pft_params_alloc_reproductive(p: *VanaspatiPftParams): f64 {
     var rest = _vanaspati_sum(_vanaspati_i(1), _vanaspati_neg(_vanaspati_n(p.alloc_leaf)),
@@ -340,13 +350,13 @@ fn vanaspati_pft_params_alloc_reproductive(p: *VanaspatiPftParams): f64 {
     return _vanaspati_f(_vanaspati_max(rest, _vanaspati_zero()));
 }
 
-# Whether it is woody, a tree or a shrub, which is to say taller than 2 m.
+# Whether it is woody, a tree or a shrub: by a rule of the library's own, taller than 2 m. Not when `max_height` is NaN.
 #must_use
 fn vanaspati_pft_params_is_woody(p: *VanaspatiPftParams): bool {
     return p.max_height > 2.0;
 }
 
-# Whether it is a conifer.
+# Whether it is a conifer, one of the two needleleaf types.
 #must_use
 fn vanaspati_pft_params_is_conifer(p: *VanaspatiPftParams): bool {
     return p.pft_type == VANASPATI_PFT_TYPE_TEMPERATE_NEEDLELEAF_EVERGREEN

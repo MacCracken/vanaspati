@@ -10,7 +10,7 @@
 
 ## Scope
 
-Vanaspati is a computation library with no network access and no file I/O. Cyrius does not check memory accesses, so the suites also run with bounds checks and the fuzzer with poisoned memory. The primary security concerns are:
+Vanaspati is a computation library with no network access and no file I/O. A build with `VANASPATI_LOGGING` reads the environment variable `VANASPATI_LOG` and writes its events to standard error. Cyrius does not check memory accesses, so the suites also run with bounds checks and the fuzzer with poisoned memory. The primary security concerns are:
 
 - **Denial of service** via malicious inputs causing excessive computation or memory use
 - **Supply chain** — the standard library alone, vendored in `lib/` and locked by digest in `cyrius.lock`

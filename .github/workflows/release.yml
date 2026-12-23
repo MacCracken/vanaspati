@@ -5,7 +5,7 @@ on:
     tags: ['[0-9]+.[0-9]+.[0-9]+*']
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   ci:
@@ -16,8 +16,12 @@ jobs:
     name: Build & Release
     needs: [ci]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write   # to create the release
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4 (pinned — the release-integrity hardening item)
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (pinned)
+        with:
+          persist-credentials: false   # no later step uses git's
 
       - name: Verify version consistency
         # VERSION is the single source of truth; cyrius.cyml derives it
@@ -37,13 +41,14 @@ jobs:
           echo "Version verified: $TAG (cyml: $CYML_RAW)"
 
       - name: Install Cyrius toolchain
-        # Canonical installer — see ci.yml for rationale.
+        # As in ci.yml.
         run: |
           set -e
           CYRIUS_VERSION="$(grep '^cyrius = ' cyrius.cyml | head -1 | sed 's/cyrius = "\(.*\)"/\1/')"
           echo "Installing Cyrius $CYRIUS_VERSION"
-          curl -sSf https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh | \
-            CYRIUS_VERSION="$CYRIUS_VERSION" sh
+          curl -sSf -o "$RUNNER_TEMP/install-cyrius.sh" \
+            "https://raw.githubusercontent.com/MacCracken/cyrius/$CYRIUS_VERSION/scripts/install.sh"
+          CYRIUS_VERSION="$CYRIUS_VERSION" sh "$RUNNER_TEMP/install-cyrius.sh"
           echo "$HOME/.cyrius/bin" >> "$GITHUB_PATH"
 
       - name: Dependencies, build and bundle
@@ -55,31 +60,30 @@ jobs:
           cyrius build src/main.cyr build/vanaspati
 
       - name: Extract changelog
-        # Pull the tagged section out of CHANGELOG.md for the release body.
+        # The tagged section of CHANGELOG.md is the release's text. A release without one is not made.
         run: |
           TAG="${GITHUB_REF_NAME}"
           BODY=$(awk "/^## \\[$TAG\\]/{found=1; next} /^## \\[/{if(found) exit} found{print}" CHANGELOG.md)
-          [ -n "$BODY" ] || BODY="No changelog entry for $TAG."
+          grep -q '^[^#[:space:]]' <<< "$BODY" || { echo "CHANGELOG.md has no section [$TAG], or an empty one"; exit 1; }
           echo "$BODY" > /tmp/release-body.md
 
       - name: Source tarball + checksums
-        # The source tarball + SHA256SUMS are what `cyrius deps` fetches and
-        # sha256-verifies downstream — without them this project cannot be
-        # consumed as a dependency. This is the release artifact, not just
-        # the built binary.
+        # For people who download a release: `sha256sum -c SHA256SUMS` in the folder with the other two assets checks
+        # them. `cyrius deps` clones the git tag and uses none of the three.
         run: |
           TAG="${GITHUB_REF_NAME}"
           NAME="${{ github.event.repository.name }}"
           git archive --format=tar.gz --prefix="$NAME-$TAG/" -o "$NAME-$TAG.tar.gz" HEAD
-          sha256sum "$NAME-$TAG.tar.gz" build/"$NAME" > SHA256SUMS 2>/dev/null \
-            || sha256sum "$NAME-$TAG.tar.gz" > SHA256SUMS
+          cp "build/$NAME" "$NAME"
+          sha256sum "$NAME-$TAG.tar.gz" "$NAME" > SHA256SUMS
 
       - name: Create release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2 (pinned — the release-integrity hardening item)
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0 (pinned)
         with:
           name: "${{ github.event.repository.name }} ${{ github.ref_name }}"
           body_path: /tmp/release-body.md
           files: |
             ${{ github.event.repository.name }}-${{ github.ref_name }}.tar.gz
             SHA256SUMS
-            build/${{ github.event.repository.name }}
+            ${{ github.event.repository.name }}
+          fail_on_unmatched_files: true

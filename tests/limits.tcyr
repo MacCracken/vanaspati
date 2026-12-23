@@ -5,12 +5,6 @@
 include "src/vanaspati.cyr"
 include "tests/checks.cyr"
 
-# x is a NaN, the one the library gives.
-fn nan(x: f64, what: cstring): i64 {
-    assert_eq(load64(&x), 0x7FF8000000000000, what);
-    return 0;
-}
-
 # An enum's value that names no variant has no answer.
 fn no_variant(k): i64 {
     nan(vanaspati_production_rate(k), "production_rate");
@@ -83,6 +77,71 @@ fn no_variant(k): i64 {
     return 0;
 }
 
+# And that before anything else is asked: with arguments that would give 0 to a variant.
+fn no_variant_of_nothing(k): i64 {
+    nan(vanaspati_dispersal_distance(k, 0.0, 0.5, 0.5), "dispersal_distance: no seed");
+    nan(vanaspati_dispersal_distance(k, 0.5, -1.0, 0.5), "dispersal_distance: from below the ground");
+    nan(vanaspati_dispersal_probability(k, -1.0), "dispersal_probability: a distance below 0");
+    nan(vanaspati_daily_input(0.0, k), "daily_input: no plant");
+    nan(vanaspati_clonal_area_m2(k, 0.0), "clonal_area_m2: no years");
+    nan(vanaspati_parent_cost_kg(0.0, k, 1.0), "parent_cost_kg: no parent");
+    nan(vanaspati_parent_cost_kg(1.0, k, 0.0), "parent_cost_kg: no ramets");
+    nan(vanaspati_enhanced_n_uptake(0.0, k, 0.5), "enhanced_n_uptake: no uptake");
+    nan(vanaspati_co2_factor(0.0, k), "co2_factor: no CO2");
+    nan(vanaspati_photosynthesis_rate_co2(20.0, 0.05, 1000.0, 0.0, k), "photosynthesis_rate_co2: no CO2");
+    nan(vanaspati_photosynthesis_rate_co2(20.0, 0.05, 0.0, 400.0, k), "photosynthesis_rate_co2: no light");
+    nan(vanaspati_infiltration_rate(k, 5.0, 100.0, 0.0), "infiltration_rate: no rain");
+    nan(vanaspati_infiltration_rate(k, 5.0, 0.0, 10.0), "infiltration_rate: no soil");
+    var pool: VanaspatiBiomassPool = vanaspati_allocate(0.0, k);
+    nan(pool.stem_kg, "allocate: no carbon");
+    return 0;
+}
+
+# A count of elements is 0 to 2^40: what is not is refused before the array is read.
+fn test_counts(): i64 {
+    var a: f64[2];
+    a[0] = 0.25;
+    a[1] = 0.75;
+    nan(vanaspati_accumulated_gdd(&a, -1, 10.0), "accumulated_gdd: -1 days");
+    nan(vanaspati_accumulated_gdd(&a, 2.0, 10.0), "accumulated_gdd: an f64 for a count");
+    nan(vanaspati_accumulated_chill(&a, -1), "accumulated_chill: -1 hours");
+    nan(vanaspati_accumulated_chill(&a, 2.0), "accumulated_chill: an f64 for a count");
+    nan(vanaspati_shannon_diversity(&a, -1), "shannon_diversity: -1 species");
+    nan(vanaspati_shannon_diversity(&a, 2.0), "shannon_diversity: an f64 for a count");
+    same(vanaspati_accumulated_gdd(&a, 0, 10.0), 0.0, "accumulated_gdd: no days");
+    same(vanaspati_accumulated_chill(&a, 2), 2.0, "accumulated_chill: two hours");
+    same(vanaspati_shannon_diversity(&a, 0), 0.0, "shannon_diversity: no species");
+    return 0;
+}
+
+# A carrying capacity without end leaves r N, and hides nothing the others hold.
+fn test_competition_without_a_limit(): i64 {
+    var x: f64 = F64_NAN;
+    var most: f64 = F64_INFINITY;
+    same(vanaspati_competition_growth(100.0, 0.5, most, 7.0, 0.5), 50.0, "competition_growth: K without end");
+    nan(vanaspati_competition_growth(100.0, 0.5, most, x, 0.5), "competition_growth: a NaN competitor");
+    nan(vanaspati_competition_growth(100.0, 0.5, most, 7.0, x), "competition_growth: a NaN share");
+    nan(vanaspati_competition_growth(100.0, 0.5, most, most, 0.5), "competition_growth: endless competitors");
+    nan(vanaspati_competition_growth(most, 0.5, most, 7.0, 0.5), "competition_growth: endless of its own");
+    return 0;
+}
+
+# What a function hands back of its argument is a result like another: the one NaN, and no -0.0.
+fn test_what_is_handed_back(): i64 {
+    var bits = 0xFFF8000000000123;
+    var x: f64 = load64(&bits);
+    var s: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_forest();
+    nan(vanaspati_soil_nitrogen_add_available(&s, x), "add_available: a NaN with a payload");
+    nan(s.available_n, "add_available: the pool");
+    nan(vanaspati_soil_nitrogen_add_organic(&s, x), "add_organic: a NaN with a payload");
+    nan(s.organic_n, "add_organic: the pool");
+    var soil: VanaspatiSoilWater = vanaspati_soil_water_new(VANASPATI_SOIL_TYPE_LOAM, x);
+    nan(soil.depth_m, "soil_water_new: the depth");
+    var zero: f64 = vanaspati_soil_nitrogen_add_available(&s, -0.0);
+    assert_eq(load64(&zero), 0, "add_available: -0.0");
+    return 0;
+}
+
 fn test_guards_of_not_a_number(): i64 {
     var x: f64 = F64_NAN;
     assert_eq(vanaspati_growth_stage(x, 10.0), VANASPATI_GROWTH_STAGE_SEED, "growth_stage: a NaN height");
@@ -115,6 +174,10 @@ fn test_guards_of_not_a_number(): i64 {
     same(f.transpiration_mm, 0.0, "daily_water_balance: NaN content");
     same(f.evaporation_mm, 0.0, "daily_water_balance: NaN content");
     nan(soil.water_content_mm, "daily_water_balance: NaN content");
+    soil = vanaspati_soil_water_loam();
+    f = vanaspati_daily_water_balance(&soil, 0.0, 2.0, x);
+    same(f.evaporation_mm, 0.0, "daily_water_balance: a NaN evaporation is none");
+    same(soil.water_content_mm, 278.0, "daily_water_balance: a NaN evaporation is none");
     return 0;
 }
 
@@ -127,11 +190,159 @@ fn test_infinities(): i64 {
     same(vanaspati_half_life_days(0.0), most, "half_life_days: no decay");
     var oak: VanaspatiGrowthModel = vanaspati_growth_model_oak();
     same(vanaspati_growth_model_height_at_day(&oak, most), 25.0, "height_at_day: endless time");
-    # 1.0.1 has e^(-r t) overflow, and gives a NaN for a plant that began full grown.
+    # e^(-r t) overflows here, also for a plant that began full grown.
     var full: VanaspatiGrowthModel = vanaspati_growth_model_oak();
     full.initial_height = 25.0;
     full.growth_rate = -1.0;
     same(vanaspati_growth_model_height_at_day(&full, 1000.0), 25.0, "height_at_day: full grown at the start");
+    same(vanaspati_drought_mortality(5.0, most), 1.0, "drought_mortality: an endless need");
+    same(vanaspati_self_thinning_mortality(most, 1.0), 1.0, "self_thinning_mortality: endless plants");
+    same(vanaspati_remaining_mass(most, 1.0, 2000000.0), most, "remaining_mass: of an endless mass");
+    var endless: VanaspatiGrowthModel = vanaspati_growth_model_oak();
+    endless.max_height = most;
+    same(vanaspati_growth_model_daily_growth(&endless, 2.0), 0.01, "daily_growth: an endless greatest height");
+    var flood: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    flood.water_content_mm = most;
+    same(vanaspati_soil_water_drain(&flood, 1.0), most, "drain: an endless flood drains without end");
+    same(flood.water_content_mm, most, "drain: and stays endless");
+    var hoard: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_new(0.0, most);
+    var day: VanaspatiNitrogenFluxes = vanaspati_daily_nitrogen_balance(&hoard, 20.0, 0.5, 0.0, 0.0, 0.0, 200.0);
+    same(day.mineralization, most, "daily_nitrogen_balance: an endless pool frees without end");
+    same(hoard.organic_n, most, "daily_nitrogen_balance: and stays endless");
+    same(vanaspati_soil_water_drain(&flood, 0.0), 0.0, "drain: nothing in no time");
+    same(flood.water_content_mm, most, "drain: nothing in no time");
+    same(vanaspati_soil_water_remove_water(&flood, most), most, "remove_water: all of an endless flood");
+    same(flood.water_content_mm, 0.0, "remove_water: all of an endless flood");
+    hoard.available_n = most;
+    same(vanaspati_soil_nitrogen_remove_available(&hoard, F64_NAN), most, "remove_available: all of an endless pool");
+    same(hoard.available_n, 0.0, "remove_available: all of an endless pool");
+    var bare = vanaspati_soil_water_new(VANASPATI_SOIL_TYPE_LOAM, 1.0);
+    bare.water_content_mm = 0.0 - 3.0;
+    bare.saturation_mm = f64_neg(0.0);
+    same(vanaspati_soil_water_add_water(&bare, 7.0), 4.0, "add_water: to a saturation of -0.0");
+    same(bare.water_content_mm, 0.0, "add_water: to a saturation of -0.0");
+    var peat: VanaspatiSoilCarbon = vanaspati_soil_carbon_new(most, most, most);
+    var breath: VanaspatiSomFluxes = vanaspati_daily_som_turnover(&peat, 0.0, 20.0, 0.5);
+    same(breath.heterotrophic_respiration, most, "daily_som_turnover: endless pools breathe without end");
+    same(peat.active, most, "daily_som_turnover: and stay endless");
+    same(peat.slow, most, "daily_som_turnover: and stay endless");
+    same(peat.passive, most, "daily_som_turnover: and stay endless");
+    var step = 0;
+    while (step < 3) {
+        var soaked: f64 = f64_from(step) / 2.0;
+        same(vanaspati_windthrow_mortality(20.0, most, soaked), 0.0, "windthrow_mortality: no wind throws it");
+        nan(vanaspati_windthrow_mortality(most, most, soaked), "windthrow_mortality: endless over endless");
+        nan(vanaspati_windthrow_mortality(F64_NAN, most, soaked), "windthrow_mortality: a NaN wind");
+        step = step + 1;
+    }
+    nan(vanaspati_windthrow_mortality(20.0, most, F64_NAN), "windthrow_mortality: a NaN saturation");
+    return 0;
+}
+
+# 1 when `endless`, an answer for an endless store, is not what `large`, the answer for a store of 1.8e300, tends to:
+# infinity where that is as large, and else the same bits.
+#must_use
+fn unlike(endless: f64, large: f64): i64 {
+    var got = load64(&endless);
+    if (got == 0x7FF0000000000000 && large > F64_MAX / 1000000000000000000000000000000.0) { return 0; }
+    if (got == load64(&large)) { return 0; }
+    return 1;
+}
+
+# An endless store of carbon, nitrogen or water does in a day what a very large one does: each pool endless or not, at
+# temperatures where nothing, a part and all of it goes, or that are NaN.
+fn test_endless_stores(): i64 {
+    var temps: f64[8];
+    temps[0] = -5.0;
+    temps[1] = 0.0;
+    temps[2] = 25.0;
+    temps[3] = 120.0;
+    temps[4] = 180.0;
+    temps[5] = 300.0;
+    temps[6] = 1000000.0;
+    temps[7] = F64_NAN;
+    var most: f64[2];
+    most[0] = F64_INFINITY;
+    most[1] = F64_MAX / 100000000.0;
+    var carbon = 0;
+    var nitrogen = 0;
+    var water = 0;
+    var t = 0;
+    while (t < 8) {
+        var which = 0;                        # a bit for each thing that is so
+        while (which < 64) {
+            var c: f64[14];                   # seven answers for an endless store, and then for a large one
+            var n: f64[10];
+            var w: f64[12];
+            var k = 0;
+            while (k < 2) {
+                var large: f64 = most[k];
+                var soil: VanaspatiSoilCarbon = vanaspati_soil_carbon_new(0.5, 3.0, 8.0);
+                if ((which & 1) != 0) {
+                    soil.active = -2.0;
+                    soil.slow = -1.0;
+                }
+                var litter: f64 = 0.0;
+                if ((which & 2) != 0) { soil.active = large; }
+                if ((which & 4) != 0) { soil.slow = large; }
+                if ((which & 8) != 0) { soil.passive = large; }
+                if ((which & 16) != 0) { litter = large; }
+                var wet: f64 = 0.6;
+                if ((which & 32) != 0) { wet = 0.0; }
+                var breath: VanaspatiSomFluxes = vanaspati_daily_som_turnover(&soil, litter, temps[t], wet);
+                c[7 * k] = soil.active;
+                c[7 * k + 1] = soil.slow;
+                c[7 * k + 2] = soil.passive;
+                c[7 * k + 3] = breath.heterotrophic_respiration;
+                c[7 * k + 4] = breath.active_to_slow;
+                c[7 * k + 5] = breath.slow_to_passive;
+                c[7 * k + 6] = breath.litter_to_active;
+
+                var food: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_new(0.004, 0.5);
+                if ((which & 2) != 0) { food.available_n = large; }
+                if ((which & 4) != 0) { food.organic_n = large; }
+                var ground: f64 = f64_from(which & 16);
+                if ((which & 48) == 48) { ground = F64_INFINITY; }
+                var day: VanaspatiNitrogenFluxes = vanaspati_daily_nitrogen_balance(&food, temps[t], wet,
+                  f64_from(which & 1) / 1000.0, 3.0, f64_from(which & 8), ground);
+                n[5 * k] = food.available_n;
+                n[5 * k + 1] = food.organic_n;
+                n[5 * k + 2] = day.mineralization;
+                n[5 * k + 3] = day.plant_uptake;
+                n[5 * k + 4] = day.leaching;
+
+                var flood: VanaspatiSoilWater = vanaspati_soil_water_new(which % 5, 1.0);
+                flood.water_content_mm = large;
+                if ((which & 8) != 0) { flood.saturation_mm = large; }
+                var drunk: f64 = f64_from(which & 2);
+                if ((which & 32) != 0) { drunk = F64_INFINITY; }
+                var flows: VanaspatiWaterFluxes = vanaspati_daily_water_balance(&flood, f64_from(which & 16), drunk,
+                  f64_from(which & 4));
+                w[6 * k] = flood.water_content_mm;
+                w[6 * k + 1] = flows.infiltration_mm;
+                w[6 * k + 2] = flows.runoff_mm;
+                w[6 * k + 3] = flows.drainage_mm;
+                w[6 * k + 4] = flows.transpiration_mm;
+                w[6 * k + 5] = flows.evaporation_mm;
+                k = k + 1;
+            }
+            k = 0;
+            while (k < 7) {
+                carbon = carbon + unlike(c[k], c[7 + k]);
+                if (k < 5) { nitrogen = nitrogen + unlike(n[k], n[5 + k]); }
+                if (k < 6) { water = water + unlike(w[k], w[6 + k]); }
+                k = k + 1;
+            }
+            which = which + 1;
+        }
+        t = t + 1;
+    }
+    assert_eq(carbon, 0, "daily_som_turnover: endless pools as very large ones");
+    assert_eq(nitrogen, 0, "daily_nitrogen_balance: endless pools as very large ones");
+    assert_eq(water, 0, "daily_water_balance: endless water as very much");
+    var hoard: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_new(F64_INFINITY, 0.0);
+    nan(vanaspati_daily_nitrogen_balance(&hoard, 20.0, 0.5, 0.0, 0.0, F64_NAN, 200.0).leaching, "a NaN drainage");
+    same(hoard.available_n, 0.0, "daily_nitrogen_balance: a NaN drainage empties an endless pool");
     return 0;
 }
 
@@ -152,8 +363,14 @@ fn main() {
     no_variant(-1);
     no_variant(99);
     no_variant(0x7FFFFFFFFFFFFFFF);
+    no_variant_of_nothing(-1);
+    no_variant_of_nothing(99);
+    test_counts();
+    test_competition_without_a_limit();
+    test_what_is_handed_back();
     test_guards_of_not_a_number();
     test_infinities();
+    test_endless_stores();
     test_no_negative_zero();
     return assert_summary();
 }

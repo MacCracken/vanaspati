@@ -1,4 +1,5 @@
-# presets.tcyr — every preset and every plant functional type, against the numbers in 1.0.1's source.
+# presets.tcyr — every preset but the soil columns, which have truth rows, and every plant functional type, against the
+# numbers documented: 1.0.1's, but the dandelion's, which are Cummins et al.'s (2018).
 
 include "src/vanaspati.cyr"
 
@@ -36,7 +37,7 @@ fn test_presets(): i64 {
       + "\"water_uptake_rate\":50.0}");
     var dandelion_dispersal: VanaspatiSeedProfile = vanaspati_seed_profile_dandelion();
     is(&vanaspati_seed_profile_to_json, &dandelion_dispersal, "seed_profile_dandelion",
-      "{\"method\":\"Wind\",\"mass_g\":0.001,\"terminal_velocity\":0.3}");
+      "{\"method\":\"Wind\",\"mass_g\":0.00063,\"terminal_velocity\":0.39}");
     var maple_dispersal: VanaspatiSeedProfile = vanaspati_seed_profile_maple();
     is(&vanaspati_seed_profile_to_json, &maple_dispersal, "seed_profile_maple",
       "{\"method\":\"Wind\",\"mass_g\":0.1,\"terminal_velocity\":0.9}");

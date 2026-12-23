@@ -5,7 +5,7 @@
 #
 # It prints basic.expected, which scripts/truth/example.py writes from the exact model.
 
-include "dist/vanaspati.cyr"
+include "dist/vanaspati.cyr"        # in a project that depends on vanaspati: lib/vanaspati.cyr
 include "lib/fmt.cyr"
 
 fn say(s: cstring): i64 {

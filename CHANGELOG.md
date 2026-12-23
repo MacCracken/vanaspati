@@ -7,6 +7,92 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-23
+
+The points that 2.0.0 left open are settled by their sources, and an audit of the whole library found functions that
+missed the error limit 2.0.0 claimed. They hold it now. [The audit's report](docs/audit/2026-12-23-audit.md) says what
+was looked at, [the conflict register](docs/development/conflicts.md) has both values of every number, and [the migration
+guide](docs/guides/migration-from-rust.md#from-200-to-201) what a caller must do.
+
+### Breaking
+- **stomata**, **bridge**: `boundary_layer_conductance` and `wind_to_boundary_conductance` take the leaf's **width**, as
+  in 1.0.1, and take its characteristic dimension, 0.72 of it, inside (Campbell & Norman 1998). In 2.0.0 they took that
+  dimension. 2 m/s and 0.05 m: 0.9297 → 1.0957 mol/m²/s. Pass the width: whoever goes on passing 0.72 of it gets 17.9%
+  too much, and the compiler does not notice
+- `#must_use` on the JSON functions, the daily balances, the functions that put water or nitrogen in and take it out, and
+  those that fill or copy a drawing record: a program that drops such a result gets a warning
+
+### Added
+- **wide** — numbers of 256 to 2,560 bits, for the few arguments at which a formula's terms cancel more than 60 of the
+  128 bits ([ADR 002](docs/adr/002-one-error-limit.md))
+- Suites `edges` (every threshold at it and on both sides, and NaN, the infinities, 0 and -1 for every argument), `flush`
+  (every truth row with the processor flushing subnormal numbers to zero), `owned` (every allocation refused in turn,
+  live blocks counted) and `wide`; the truth of the drawing records and of the wide numbers in `scripts/truth/`
+- 26 log events that 1.0.1 sent and 2.0.0 left out
+- **docs**: the audit's report; what is kept although a published number differs, with both values; the better models and
+  their sources on the roadmap; the migration guide's section on 2.0.1 and an example of JSON
+- **LICENSE**: the text of the GNU GPL version 3, where there was a link
+
+### Changed
+- **growth**, **bridge**: growth slows below 0.56 of the plant-available water, not 0.6 (Sadras & Milroy 1996):
+  `water_stress_growth_factor(0.3)` 0.5 → 0.5357. `soil_water_to_growth_stress` follows
+- **respiration**: seeds and fruits respire 0.25 of the carbon set aside for them, not 0.35 (Penning de Vries et al. 1989,
+  Table 11: 14 crops, 0.17 to 0.39, mean 0.254)
+- **dispersal**: a dandelion's seed weighs 0.00063 g and falls at 0.39 m/s, not 0.001 g and 0.3 m/s (Cummins et al. 2018)
+- **water**: `soil_water_drain` for part of a day is the exponential that 1.0.1 documents, so two halves make a day: sand
+  100 mm above field capacity, half a day, 30 → 36.75 mm. A whole day is as it was
+- **season**, **soorat**: the south's seasons begin on days 80, 172, 265 and 356 like the north's, not on 83, 174, 263 and
+  355: day 172 at 45° S is winter, not autumn
+- **evapotranspiration**: 0 at −273 °C and below, and for a pressure below 0, where a meaningless number came
+- **ecosystem**: a share above 1 counts as 1 in `shannon_diversity`, and does not take from the sum
+- **water**, **nitrogen**: no flux and no removal is negative; a field capacity or wilting point below 0 counts as 0
+- A value that is no variant gives NaN whatever the other arguments are; ten functions gave 0 beside an argument that makes
+  the answer 0
+- A day past 65,535 either way, which is what an f64 passed for one looks like, gives NaN, or −1 for a season; it was day 1
+  or 365
+- Kept, with sources: photosynthesis slows below 0.4 of the plant-available water; the declination's 23.44°; growth
+  respiration of 0.25; clay's conductivity of 14.4 mm/day
+
+### Fixed
+- **The error limit.** Twelve functions missed it where terms of opposite sign cancel nearly all of 128 bits:
+  `self_thinning_mortality`, at ordinary arguments too (4 plants/m² of 0.5 kg: 1.2e-38 → 0), `windthrow_mortality` next to
+  its jump, `growth_model_height_at_day`, `ball_berry_conductance`, `total_biomass_removed`, `daily_som_turnover`,
+  `daily_nitrogen_balance`, `daily_water_balance`, `soil_water_add_water`, `penman_monteith_et`, `reference_et` and
+  `shannon_diversity`
+- A program that has the processor take subnormal numbers for 0 gets the same bits; 68 of 191 functions answered it
+  otherwise
+- **phenology**, **ecosystem**: a count of elements below 0 or past 2^40 gives NaN; an f64 passed for one crashed
+- **ecosystem**: `competition_growth` with an infinite carrying capacity gives NaN for a competitor, a share or a population
+  that is infinite or NaN; it left them out
+- **water**, **nitrogen**, **decomposition**: NaN was left of an endless store. It stays endless when a part of it leaves,
+  and is 0 when all does
+- **herbivory**, **growth**, **nitrogen**: NaN where an infinite argument has an answer: `total_biomass_removed` of an
+  infinite organ, `height_at_day` for endless time run backwards, `daily_nitrogen_balance` with endless soil water
+- **json**, **soorat**, **error**: a reader that succeeds makes `err` no error; a map with a negative count is refused, where
+  the text was no JSON; a value that is no variant is always `VANASPATI_ERR_INVALID_PARAMETER`, also when memory runs out;
+  `vanaspati_error_display` without a record is refused, where it crashed; the drawing records hold the one NaN and +0
+- The quick starts of the README and the migration guide build in a consumer's project: they include `lib/vanaspati.cyr`
+- Comments and documents: sources that do not say what they were cited for are gone, coefficients without a source are
+  called the library's own, and `infiltration_rate` is no longer called Green and Ampt's model
+- **scripts/gates.sh** let a broken tree pass: a suite with two summaries, an exit code beside a good summary, a deleted
+  suite, a stale log, a compiler's warning, a source file in no list, a function without truth whose name begins like a
+  drawing record's. It builds the documents' programs as a consumer does, too, and asks that every public function is run
+- **scripts/version-bump.sh** writes the version in every place, or changes nothing. **CI**: actions for Node 24, the
+  installer from the pinned version's tag, checksums under the released names
+
+### Performance
+2.0.0 and 2.0.1 in turns on one busy host, the medians of twelve runs each. The 89 benches that take over 200 ns need
+0.44 of 2.0.0's time in the geometric mean, and none of them more than before.
+- daylight_hours_at_45n: 75.7 µs → 11.2 µs (−85%)
+- shannon_diversity_20sp: 250 µs → 57 µs (−77%)
+- photosynthesis_rate: 9.0 µs → 2.3 µs (−74%)
+- reference_et: 17.9 µs → 6.1 µs (−66%)
+- som_turnover_365_days: 8.5 ms → 3.0 ms (−65%)
+- nitrogen_balance_365_days: 5.2 ms → 2.3 ms (−56%)
+- water_balance_365_days: 2.4 ms → 1.9 ms (−23%)
+- Slower by 15 to 46 ns: event_reached 16 → 62 ns, pathway_params 11 → 31 ns, bark_protection 10 → 28 ns,
+  from_day_latitude_south 20 → 38 ns, root_stabilization_factor 48 → 63 ns
+
 ## [2.0.0] - 2026-12-22
 
 vanaspati is now written in Cyrius (6.7.24). Every feature of the Rust crate 1.0.1 is here. Each number returned lies

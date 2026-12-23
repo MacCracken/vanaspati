@@ -1,0 +1,261 @@
+# wide.cyr — numbers of 256 bits and more, for a difference of two numbers that are nearly the same.
+#
+# VanaspatiNum keeps 128 bits, and a sum whose terms nearly cancel can lose so many of them that too few are left for an
+# f64 (ADR 002). The few formulas that can meet that case, when an argument sits next to a root of theirs, are worked
+# again here once more than 60 are lost, which is well before too many are: with 4 words, then with 8, 16 and at last
+# 40 while _vanaspati_wide_sure finds too few good bits left in the result. What the last width gives is taken as it
+# is. Its 2,560 bits hold any sum of f64s, whose bits lie between 2^1024 and 2^-1074, so what is 0 comes out as 0.
+#
+# A wide number is words in memory: its exponent e and its sign s as VanaspatiNum has them, and its significand of `n`
+# words, the highest first, with the top bit set: (-1)^s * 0.w * 2^e. All are finite. The caller keeps an i64 array of
+# _VANASPATI_WIDE_SLOTS for each, and a result may be written over an operand. What does not fit is dropped.
+
+const _VANASPATI_WIDE_FIRST = 4;             # words of the first width tried
+const _VANASPATI_WIDE_LAST = 40;             # and of the last
+const _VANASPATI_WIDE_SLOTS = 42;
+
+# (-1)^s * 0.t * 2^e in r, for the `m` words at t, the highest first, whose leading ones may be 0. Bits past n words are
+# dropped.
+fn _vanaspati_wide_normal(r, n, t, m, e, s): i64 {
+    var i = 0;
+    while (i < m && load64(t + 8 * i) == 0) { i = i + 1; }
+    if (i == m) {
+        memset(r, 0, 8 * (n + 2));
+        store64(r, _VANASPATI_E_ZERO);
+        return 0;
+    }
+    var d = _vanaspati_clz(load64(t + 8 * i));
+    store64(r, e - 64 * i - d);
+    store64(r + 8, s);
+    var k = 0;
+    while (k < n) {
+        var word = 0;
+        if (i + k < m) { word = load64(t + 8 * (i + k)) << d; }
+        if (d > 0 && i + k + 1 < m) { word = word | (load64(t + 8 * (i + k + 1)) >> (64 - d)); }
+        store64(r + 16 + 8 * k, word);
+        k = k + 1;
+    }
+    return 0;
+}
+
+# The finite number a, exactly.
+fn _vanaspati_wide_of(r, n, a: VanaspatiNum): i64 {
+    memset(r, 0, 8 * (n + 2));
+    store64(r, a.e);
+    store64(r + 8, a.s);
+    store64(r + 16, a.h);
+    store64(r + 24, a.l);
+    return 0;
+}
+
+# The first 128 bits of the wide number at p. What is dropped is marked in the last of them, so that a number just past
+# the middle of two f64s is not taken for the middle.
+#must_use
+fn _vanaspati_wide_num(p, n): VanaspatiNum {
+    var r = _vanaspati_make(load64(p), load64(p + 8), load64(p + 16), load64(p + 24));
+    var rest = 0;
+    var k = 2;
+    while (k < n) {
+        rest = rest | load64(p + 16 + 8 * k);
+        k = k + 1;
+    }
+    if (rest != 0) { r.l = r.l | 1; }
+    return r;
+}
+
+# -1, 0 or 1 as |a| is below, at or above |b|.
+#must_use
+fn _vanaspati_wide_cmp(n, a, b): i64 {
+    if (load64(a) != load64(b)) {
+        if (load64(a) < load64(b)) { return -1; }
+        return 1;
+    }
+    var k = 2;
+    while (k < n + 2) {
+        var x = load64(a + 8 * k);
+        var y = load64(b + 8 * k);
+        if (x != y) {
+            if (_vanaspati_ult(x, y)) { return -1; }
+            return 1;
+        }
+        k = k + 1;
+    }
+    return 0;
+}
+
+# a + b in r, or a - b when `less` is 1.
+fn _vanaspati_wide_add(r, n, a, b, less): i64 {
+    var big = a;
+    var small = b;
+    var s = load64(a + 8);
+    var other = load64(b + 8) ^ less;
+    var c = _vanaspati_wide_cmp(n, a, b);
+    if (c < 0) {
+        big = b;
+        small = a;
+        var was = s;
+        s = other;
+        other = was;
+    }
+    # The larger has a word above it for a carry and one below it for what the smaller, moved down, has there.
+    var t: i64[_VANASPATI_WIDE_SLOTS];
+    var d = load64(big) - load64(small);
+    var away = d / 64;
+    d = d - 64 * away;
+    var up = 0;                               # the carry, or the borrow
+    var k = n + 1;
+    while (k >= 0) {
+        var x = 0;
+        if (k > 0 && k <= n) { x = load64(big + 8 + 8 * k); }
+        var from = k - 1 - away;              # the smaller's word that lies here
+        var y = 0;
+        if (from >= 0 && from < n) { y = load64(small + 16 + 8 * from) >> d; }
+        if (d > 0 && from >= 1 && from <= n) { y = y | (load64(small + 8 + 8 * from) << (64 - d)); }
+        var sum = 0;
+        if (s == other) {
+            sum = x + y;
+            var out = _vanaspati_ult(sum, y);
+            sum = sum + up;
+            up = out + _vanaspati_ult(sum, up);
+        } else {
+            sum = x - y;
+            var less_out = _vanaspati_ult(x, y);
+            less_out = less_out + _vanaspati_ult(sum, up);
+            sum = sum - up;
+            up = less_out;
+        }
+        t[k] = sum;
+        k = k - 1;
+    }
+    return _vanaspati_wide_normal(r, n, &t, n + 2, load64(big) + 64, s);
+}
+
+# a b in r.
+fn _vanaspati_wide_mul(r, n, a, b): i64 {
+    var t: i64[2 * _VANASPATI_WIDE_LAST];
+    memset(&t, 0, 16 * n);
+    var i = n - 1;
+    while (i >= 0) {
+        var x = load64(a + 16 + 8 * i);
+        var carry = 0;
+        var k = n - 1;
+        while (k >= 0) {
+            var y = load64(b + 16 + 8 * k);
+            var low = x * y + carry;
+            carry = mulh64(x, y) + _vanaspati_ult(low, carry);
+            var now = t[i + k + 1] + low;
+            carry = carry + _vanaspati_ult(now, low);
+            t[i + k + 1] = now;
+            k = k - 1;
+        }
+        t[i] = carry;
+        i = i - 1;
+    }
+    return _vanaspati_wide_normal(r, n, &t, 2 * n, load64(a) + load64(b), load64(a + 8) ^ load64(b + 8));
+}
+
+# a p / q in r, for whole p and q with 0 < q < 2^31.
+fn _vanaspati_wide_times(r, n, a, p, q): i64 {
+    var t: i64[_VANASPATI_WIDE_SLOTS];
+    var s = load64(a + 8);
+    if (p < 0) {
+        p = 0 - p;
+        s = s ^ 1;
+    }
+    # The product, exact in n + 1 words, and one more word of the quotient.
+    t[n + 1] = 0;
+    var carry = 0;
+    var k = n - 1;
+    while (k >= 0) {
+        var x = load64(a + 16 + 8 * k);
+        var low = x * p + carry;
+        carry = mulh64(x, p) + _vanaspati_ult(low, carry);
+        t[k + 1] = low;
+        k = k - 1;
+    }
+    t[0] = carry;
+    var rem = 0;
+    k = 0;
+    while (k < n + 2) {
+        var word = t[k];
+        var y = (rem << 32) | (word >> 32);
+        var high = y / q;
+        y = ((y - high * q) << 32) | (word & 0xFFFFFFFF);
+        var less = y / q;
+        rem = y - less * q;
+        t[k] = (high << 32) | less;
+        k = k + 1;
+    }
+    return _vanaspati_wide_normal(r, n, &t, n + 2, load64(a) + 64, s);
+}
+
+# ln 2 in r: 2/3 of 1 + 1/(3 9) + 1/(5 9^2) + ..., of which 21 terms a word leave less than the last bit.
+fn _vanaspati_wide_ln2(r, n): i64 {
+    var one: i64[_VANASPATI_WIDE_SLOTS];
+    var term: i64[_VANASPATI_WIDE_SLOTS];
+    _vanaspati_wide_of(&one, n, _vanaspati_i(1));
+    _vanaspati_wide_of(r, n, _vanaspati_zero());
+    var k = 21 * n;
+    while (k >= 0) {
+        _vanaspati_wide_times(r, n, r, 1, 9);
+        _vanaspati_wide_times(&term, n, &one, 1, 2 * k + 1);
+        _vanaspati_wide_add(r, n, r, &term, 0);
+        k = k - 1;
+    }
+    return _vanaspati_wide_times(r, n, r, 2, 3);
+}
+
+# e^x - 1 in r, to its last bits near 0 as well, for |x| < 2^20. With x = k ln 2 + y it is 2^k (e^y - 1) + (2^k - 1),
+# and e^y - 1, for |y| below 0.35, is Taylor's series, of which 14 terms a word leave less than the last bit.
+fn _vanaspati_wide_expm1(r, n, x): i64 {
+    var k = _vanaspati_exp_steps(_vanaspati_wide_num(x, n));
+    var one: i64[_VANASPATI_WIDE_SLOTS];
+    var y: i64[_VANASPATI_WIDE_SLOTS];
+    var sum: i64[_VANASPATI_WIDE_SLOTS];
+    _vanaspati_wide_of(&one, n, _vanaspati_i(1));
+    memcpy(&y, x, 8 * (n + 2));
+    if (k != 0) {
+        _vanaspati_wide_ln2(&y, n);
+        _vanaspati_wide_times(&y, n, &y, k, 1);
+        _vanaspati_wide_add(&y, n, x, &y, 1);
+    }
+    _vanaspati_wide_of(&sum, n, _vanaspati_i(1));
+    var j = 14 * n;
+    while (j > 1) {
+        _vanaspati_wide_mul(&sum, n, &sum, &y);
+        _vanaspati_wide_times(&sum, n, &sum, 1, j);
+        _vanaspati_wide_add(&sum, n, &one, &sum, 0);
+        j = j - 1;
+    }
+    _vanaspati_wide_mul(&sum, n, &sum, &y);
+    if (k != 0) {
+        var power: i64[_VANASPATI_WIDE_SLOTS];
+        _vanaspati_wide_of(&power, n, _vanaspati_scale(_vanaspati_i(1), k));
+        _vanaspati_wide_add(&power, n, &power, &one, 1);
+        sum[0] = sum[0] + k;
+        _vanaspati_wide_add(&sum, n, &sum, &power, 0);
+    }
+    memcpy(r, &sum, 8 * (n + 2));
+    return 0;
+}
+
+# Whether so much of the sum `a`, of 128 bits, was lost to its term `b` that an f64 may not be left in it.
+#must_use
+fn _vanaspati_lost(a: VanaspatiNum, b: VanaspatiNum): bool {
+    return a.e < b.e - 60;
+}
+
+# The width to try after `n` words, up to _VANASPATI_WIDE_LAST.
+#must_use
+#pure
+fn _vanaspati_wide_next(n): i64 {
+    if (n < 16) { return 2 * n; }
+    return _VANASPATI_WIDE_LAST;
+}
+
+# Whether the wide sum at p has 100 good bits, when its largest term has the exponent `top` and all are good to the last
+# 50 of their 64 n; or there is no greater width to try.
+#must_use
+fn _vanaspati_wide_sure(p, top, n): bool {
+    return n == _VANASPATI_WIDE_LAST || load64(p) > top - 64 * n + 150;
+}

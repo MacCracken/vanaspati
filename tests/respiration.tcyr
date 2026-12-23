@@ -83,9 +83,9 @@ fn test_growth_respiration_negative(): i64 {
     return 0;
 }
 
-fn test_growth_fraction_reproductive_higher(): i64 {
-    less(vanaspati_growth_respiration_fraction(false), vanaspati_growth_respiration_fraction(true),
-      "growth fraction reproductive higher");
+fn test_growth_fraction_reproductive_same(): i64 {
+    same(vanaspati_growth_respiration_fraction(false), 0.25, "growth fraction: a growth yield of 0.75");
+    same(vanaspati_growth_respiration_fraction(true), 0.25, "growth fraction of seeds and fruits: the same");
     return 0;
 }
 
@@ -172,7 +172,7 @@ fn main() {
     test_growth_respiration_basic();
     test_growth_respiration_zero();
     test_growth_respiration_negative();
-    test_growth_fraction_reproductive_higher();
+    test_growth_fraction_reproductive_same();
     test_total_respiration_sums();
     test_npp_positive_when_gpp_exceeds_ra();
     test_npp_negative_carbon_starvation();

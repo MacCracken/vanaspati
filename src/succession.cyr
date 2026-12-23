@@ -1,8 +1,8 @@
 # succession.cyr — which plants follow which: growing fast in the light, or bearing the shade.
 #
-# spec: succession.rs
+# Rust 1.0.1: src/succession.rs
 
-# A species' place in a succession.
+# A species' place in a succession. A function that gives a number answers NaN for any other value.
 enum VanaspatiSuccessionalStage {
     # The first on bare ground: fast, short-lived, wants the light. Birch, fireweed, grasses.
     VANASPATI_SUCCESSIONAL_STAGE_PIONEER = 0;
@@ -26,16 +26,18 @@ fn vanaspati_successional_stage_name(k): cstring {
 }
 
 # Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+#must_use
 fn vanaspati_successional_stage_to_json(k, out: *VanaspatiBuf): i64 {
     return _vanaspati_json_write_variant(k, &vanaspati_successional_stage_name, 3, out);
 }
 
 # Reads the `n` bytes at `p` as a variant into the word at `out`.
+#must_use
 fn vanaspati_successional_stage_from_json(out, p, n, err: *VanaspatiError): i64 {
     return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_successional_stage_name, 3);
 }
 
-# A stage's tolerance of shade, in hundredths.
+# A stage's tolerance of shade, in hundredths, or -1 for no stage.
 #must_use
 #pure
 fn _vanaspati_shade(k): i64 {
@@ -48,40 +50,52 @@ fn _vanaspati_shade(k): i64 {
     return -1;
 }
 
-# How well a stage bears shade, 0 to 1: 0.15 for a pioneer, 0.5 between and 0.8 for a climax species. It lives with one
-# less this of full sunlight.
+# How well a stage bears shade, 0 to 1: 0.15 for a pioneer, 0.5 between and 0.8 for a climax species, round values of
+# the library's own. The least light it takes hold in is one less this, of full sunlight. That is a simplification, and
+# asks for much: eastern hemlock survives in 5%, and paper birch grows as well in 45% as in full light (US Forest
+# Service, Silvics of North America).
 #must_use
 fn vanaspati_shade_tolerance(stage): f64 {
-    return _vanaspati_entry(_vanaspati_shade(stage), 100);
+    var tolerance: f64 = _vanaspati_entry(_vanaspati_shade(stage), 100);
+    _vanaspati_trace_of("succession: shade_tolerance", "stage", vanaspati_successional_stage_name(stage), "tolerance",
+      tolerance);
+    return tolerance;
 }
 
-# A stage's growth in full light, as a multiple of the usual: 2, 1 and 0.5.
+# A stage's growth in full light, as a multiple of the usual: 2, 1 and 0.5, round values of the library's own.
 #must_use
 fn vanaspati_max_growth_rate_multiplier(stage): f64 {
+    var multiplier: f64 = F64_NAN;
     match stage {
-        VANASPATI_SUCCESSIONAL_STAGE_PIONEER => { return 2.0; }
-        VANASPATI_SUCCESSIONAL_STAGE_MID_SUCCESSIONAL => { return 1.0; }
-        VANASPATI_SUCCESSIONAL_STAGE_CLIMAX => { return 0.5; }
-        _ => { return F64_NAN; }
+        VANASPATI_SUCCESSIONAL_STAGE_PIONEER => { multiplier = 2.0; }
+        VANASPATI_SUCCESSIONAL_STAGE_MID_SUCCESSIONAL => { multiplier = 1.0; }
+        VANASPATI_SUCCESSIONAL_STAGE_CLIMAX => { multiplier = 0.5; }
+        _ => { }
     }
-    return F64_NAN;
+    _vanaspati_trace_of("succession: max_growth_rate_multiplier", "stage", vanaspati_successional_stage_name(stage),
+      "multiplier", multiplier);
+    return multiplier;
 }
 
-# A stage's usual life (years): 30, 150 and 500.
+# A stage's usual life (years): 30, 150 and 500, round values of the library's own. The 30 is for short-lived pioneers:
+# a paper birch matures at 60 to 70 years, and few live past 140 to 200 (US Forest Service, Silvics of North America).
 #must_use
 fn vanaspati_typical_lifespan_years(stage): f64 {
+    var years: f64 = F64_NAN;
     match stage {
-        VANASPATI_SUCCESSIONAL_STAGE_PIONEER => { return 30.0; }
-        VANASPATI_SUCCESSIONAL_STAGE_MID_SUCCESSIONAL => { return 150.0; }
-        VANASPATI_SUCCESSIONAL_STAGE_CLIMAX => { return 500.0; }
-        _ => { return F64_NAN; }
+        VANASPATI_SUCCESSIONAL_STAGE_PIONEER => { years = 30.0; }
+        VANASPATI_SUCCESSIONAL_STAGE_MID_SUCCESSIONAL => { years = 150.0; }
+        VANASPATI_SUCCESSIONAL_STAGE_CLIMAX => { years = 500.0; }
+        _ => { }
     }
-    return F64_NAN;
+    _vanaspati_trace_of("succession: typical_lifespan_years", "stage", vanaspati_successional_stage_name(stage),
+      "years", years);
+    return years;
 }
 
 # The probability that a seedling takes hold: ((light - least) / (1 - least))^p, where the least light is one less the
-# stage's shade tolerance and p is 0.5 for a pioneer, 1 between and 2 for a climax species. 0 with less than that.
-# `light_fraction`, of full sunlight, is held to 0 to 1.
+# stage's shade tolerance and p is 0.5 for a pioneer, 1 between and 2 for a climax species, a simplification of the
+# library's own. 0 with less than that. `light_fraction`, of full sunlight, is held to 0 to 1.
 #must_use
 fn vanaspati_establishment_probability(light_fraction: f64, stage): f64 {
     var tolerance = _vanaspati_shade(stage);
@@ -97,7 +111,7 @@ fn vanaspati_establishment_probability(light_fraction: f64, stage): f64 {
 }
 
 # The probability that an invader of the given stage displaces what grows in the light that is left: its shade tolerance
-# times (1 - light). `light_fraction`, of full sunlight, is held to 0 to 1.
+# times (1 - light), a simplification of the library's own. `light_fraction`, of full sunlight, is held to 0 to 1.
 #must_use
 fn vanaspati_competitive_displacement(light_fraction: f64, invader_stage): f64 {
     var shade = _vanaspati_i(1) - _vanaspati_unit(_vanaspati_n(light_fraction));
@@ -110,7 +124,8 @@ fn vanaspati_competitive_displacement(light_fraction: f64, invader_stage): f64 {
 }
 
 # A stage's growth in a light, as a multiple of the usual: 2 min(1, light / 0.85)^2 for a pioneer, the light itself
-# between, and 0.5 sqrt(light) for a climax species. `light_fraction`, of full sunlight, is held to 0 to 1.
+# between, and 0.5 sqrt(light) for a climax species, curves of the library's own. `light_fraction`, of full sunlight, is
+# held to 0 to 1; a NaN is full light for a pioneer.
 #must_use
 fn vanaspati_effective_growth_multiplier(light_fraction: f64, stage): f64 {
     var effective: f64 = _vanaspati_f(_vanaspati_growth_in(_vanaspati_unit(_vanaspati_n(light_fraction)), stage));
@@ -119,6 +134,7 @@ fn vanaspati_effective_growth_multiplier(light_fraction: f64, stage): f64 {
     return effective;
 }
 
+# vanaspati_effective_growth_multiplier unrounded, for a `light` of 0 to 1.
 #must_use
 fn _vanaspati_growth_in(light: VanaspatiNum, stage): VanaspatiNum {
     match stage {

@@ -19,7 +19,7 @@ vanaspati/
 ├── Soil & resources
 │   ├── water.cyr          — soil types, water storage, infiltration, drainage, daily balance
 │   ├── nitrogen.cyr       — N pools, mineralization, uptake, leaching, stress factor
-│   └── decomposition.cyr  — litter types, Q10 decay, nitrogen release, CENTURY SOM pools
+│   └── decomposition.cyr  — litter types, Q10 decay, nitrogen release, CENTURY-style soil carbon
 │
 ├── Reproduction & dispersal
 │   ├── pollination.cyr    — pollination methods, distance-based probability
@@ -44,6 +44,7 @@ vanaspati/
 │
 ├── Infrastructure
 │   ├── num.cyr            — 128-bit floating point on integers: what every formula is worked in
+│   ├── wide.cyr           — 256 to 2,560 bits, for a difference that takes more than 60 of the 128
 │   ├── owned.cyr          — growable buffers, and the memory a JSON reader uses
 │   ├── json.cyr           — reading and writing JSON as serde_json does
 │   ├── error.cyr          — error codes and their messages
@@ -52,7 +53,8 @@ vanaspati/
 └── vanaspati.cyr          — includes them all, in the order of cyrius.cyml
 ```
 
-`dist/vanaspati.cyr` is all of `src/` in one file, made by `cyrius distlib`: what a consumer includes.
+`dist/vanaspati.cyr` is all of `src/` in one file, made by `cyrius distlib`. A consumer names it in the `modules` of its
+`cyrius.cyml`, finds it as `lib/vanaspati.cyr`, and includes that.
 
 ## Data flow
 
@@ -79,8 +81,12 @@ an f64 once. A function that needs another's result takes its unrounded form, a 
 scripts/truth/model.py   every formula from its definition, in MPFR; reads neither the port nor the Rust crate
 scripts/truth/gen.py     → tests/golden/rows.bin, tests/golden_calls.cyr   → tests/golden.tcyr   each number returned
 scripts/truth/num.py     → tests/golden/num.bin                            → tests/num.tcyr      the arithmetic
+scripts/truth/wide.py    → tests/golden/wide.bin                           → tests/wide.tcyr     the wide arithmetic
+scripts/truth/drawing.py → tests/drawing_rows.cyr                          → tests/soorat.tcyr   the drawing records
 scripts/truth/example.py → docs/examples/basic.expected                                          the example's text
-tests/<module>.tcyr      1.0.1's scenarios      json, soorat, presets, limits, logging: what is not one number
+tests/flush.tcyr         gen.py's rows again, with subnormal f64s flushed to zero by the processor
+tests/edges.tcyr         every threshold at it and on both sides of it; tests/guards.cyr: NaN, infinity, 0 and -1 for each argument
+tests/<module>.tcyr      1.0.1's scenarios      the other suites, such as json, limits and owned: what is not one number
 tests/vanaspati.fcyr     random and damaged arguments      tests/vanaspati.bcyr   1.0.1's 100 benches
 ```
 
@@ -104,9 +110,10 @@ The Cyrius standard library: alloc, bayan (JSON), fnptr, freelist, ganita, math,
 
 - **Accuracy first** — one error limit for every function, below 1 ulp ([ADR 002](../adr/002-one-error-limit.md))
 - **The same bits on every target** — integer arithmetic, no libm
-- **Pure functions** — nothing but the record a daily balance is given changes
+- **Pure functions** — nothing changes but a record that a function is given to change, as its comment says
 - **f64 throughout**
 - **Presets** — oak, bamboo, grass and others, to start from
 - **`#must_use`** on every pure function
-- **No failing formulas** — out of range is a documented number or NaN; only memory and JSON return error codes
-- **JSON as 1.0.1's** — saved data still reads
+- **No failing formulas** — out of range is a documented number or NaN; only memory, JSON and a
+  drawing map's counts return error codes
+- **JSON as 1.0.1's** — what 1.0.1 saved and can read itself still reads, but a map's dimension of 2^63 or more

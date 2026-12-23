@@ -1,6 +1,6 @@
 # growth.cyr — growth stages, logistic height growth, and what drought does to growth.
 #
-# spec: growth.rs
+# Rust 1.0.1: src/growth.rs
 
 # A plant's growth stage.
 enum VanaspatiGrowthStage {
@@ -34,23 +34,25 @@ fn vanaspati_growth_stage_name(k): cstring {
 }
 
 # Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+#must_use
 fn vanaspati_growth_stage_to_json(k, out: *VanaspatiBuf): i64 {
     return _vanaspati_json_write_variant(k, &vanaspati_growth_stage_name, 8, out);
 }
 
 # Reads the `n` bytes at `p` as a variant into the word at `out`.
+#must_use
 fn vanaspati_growth_stage_from_json(out, p, n, err: *VanaspatiError): i64 {
     return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_growth_stage_name, 8);
 }
 
 # The growth stage of a plant `current_height` (m) tall whose species grows to `max_height` (m), by the fraction of it
 # reached: below 1% a seed, 5% germination, 15% a seedling, 60% vegetative, 80% flowering, 95% fruiting, and senescence
-# from there. The fraction is rounded to an f64 before it is compared, so 0.15 m of 1 m is 15%. A height that is NaN, 0
-# or below is a seed.
+# from there. The limits are the library's own. The fraction is rounded to an f64 before it is compared, so 0.15 m of 1
+# m is 15%. When either height is NaN, 0 or below, it is a seed.
 #must_use
 fn vanaspati_growth_stage(current_height: f64, max_height: f64): i64 {
     if (f64_is_nan(current_height) || f64_is_nan(max_height)) { return VANASPATI_GROWTH_STAGE_SEED; }
-    if (current_height <= 0.0 || max_height <= 0.0) { return VANASPATI_GROWTH_STAGE_SEED; }
+    if (_vanaspati_no(current_height) || _vanaspati_no(max_height)) { return VANASPATI_GROWTH_STAGE_SEED; }
     var fraction: f64 = _vanaspati_f(_vanaspati_n(current_height) / _vanaspati_n(max_height));
     var stage = VANASPATI_GROWTH_STAGE_SENESCENCE;
     if (fraction < 0.01) { stage = VANASPATI_GROWTH_STAGE_SEED; }
@@ -68,7 +70,10 @@ fn vanaspati_growth_stage(current_height: f64, max_height: f64): i64 {
 # `initial_height` h0 (m).
 struct VanaspatiGrowthModel { max_height: f64; growth_rate: f64; initial_height: f64; }
 
-# An oak: tall, and slow to grow.
+# An oak: 25 m tall, from 0.1 m, at 0.005 a day. That is the rate of a day of full growth: what
+# vanaspati_growth_model_daily_growth gives is to be multiplied by vanaspati_growing_conditions_to_growth_multiplier. By
+# vanaspati_growth_model_height_at_day alone the tree is half grown in 3 years. This and the two presets below are round
+# values of the library's own.
 #must_use
 fn vanaspati_growth_model_oak(): VanaspatiGrowthModel {
     var m: VanaspatiGrowthModel;
@@ -78,7 +83,8 @@ fn vanaspati_growth_model_oak(): VanaspatiGrowthModel {
     return m;
 }
 
-# A bamboo: fast.
+# A bamboo: 20 m tall, from 0.1 m, at 0.05 a day, which makes it half grown in 106 days. A culm, full grown in about 40
+# days (Yen 2016, Bot. Stud. 57:10), needs about 0.26.
 #must_use
 fn vanaspati_growth_model_bamboo(): VanaspatiGrowthModel {
     var m: VanaspatiGrowthModel;
@@ -88,7 +94,7 @@ fn vanaspati_growth_model_bamboo(): VanaspatiGrowthModel {
     return m;
 }
 
-# A grass: very fast, and short.
+# A grass: 0.5 m tall, from 0.01 m, at 0.1 a day, which makes it half grown in 39 days.
 #must_use
 fn vanaspati_growth_model_grass(): VanaspatiGrowthModel {
     var m: VanaspatiGrowthModel;
@@ -98,8 +104,10 @@ fn vanaspati_growth_model_grass(): VanaspatiGrowthModel {
     return m;
 }
 
-# The height (m) on day `day`. Above `max_height` the curve comes down to it. 0 when `initial_height` or `max_height` is
-# NaN, 0 or below.
+# The height (m) on day `day`, counted from the day of `initial_height`; it may be negative or have a fraction. A plant
+# that starts above `max_height` comes down to it as growth_rate x day grows. Where growth_rate x day is below 0 such a
+# plant is taller the further back, without bound toward growth_rate x day = -ln(h0 / (h0 - K)), and past that the
+# formula's height is negative. 0 when `initial_height` or `max_height` is NaN, 0 or below.
 #must_use
 fn vanaspati_growth_model_height_at_day(m: *VanaspatiGrowthModel, day: f64): f64 {
     var height: f64 = _vanaspati_f(_vanaspati_height_at_day(m, day));
@@ -108,32 +116,62 @@ fn vanaspati_growth_model_height_at_day(m: *VanaspatiGrowthModel, day: f64): f64
     return height;
 }
 
+# The same (m), before it is rounded to an f64.
 #must_use
 fn _vanaspati_height_at_day(m: *VanaspatiGrowthModel, day: f64): VanaspatiNum {
     if (f64_is_nan(m.initial_height) || f64_is_nan(m.max_height)) { return _vanaspati_zero(); }
-    if (m.initial_height <= 0.0 || m.max_height <= 0.0) { return _vanaspati_zero(); }
+    if (_vanaspati_no(m.initial_height) || _vanaspati_no(m.max_height)) { return _vanaspati_zero(); }
     var k = _vanaspati_n(m.max_height);
     var h0 = _vanaspati_n(m.initial_height);
     var x = _vanaspati_neg(_vanaspati_n(m.growth_rate) * _vanaspati_n(day));
-    var decay = _vanaspati_exp(x);
-    var below = h0 + (k - h0) * decay;
-    # From above, h0 (1 - e^x) + K e^x is the same sum with nothing to cancel.
-    if (m.initial_height > m.max_height) { below = k * decay - h0 * _vanaspati_expm1(x); }
+    if (_vanaspati_is_nan(x)) { return x; }
+    var above = h0 - k;
+    if (_vanaspati_is_zero(above)) { return k; }
+    # K h0 / (h0 + (K - h0) e^x), whose terms are of one sign from below. From above, K - (h0 - K)(e^x - 1) has terms of
+    # one sign for x < 0. For x > 0 it falls through 0, where the curve has its pole.
+    var below = h0 - above * _vanaspati_exp(x);
+    if (above.s == 0) {
+        below = k - above * _vanaspati_expm1(x);
+        if (_vanaspati_lost(below, k)) { below = _vanaspati_height_below(k, h0, x); }
+    }
     return k * h0 / below;
 }
 
-# The growth rate (m/day) at `current_height` (m): the logistic curve's slope, r h (1 - h / K). It is negative above
-# `max_height`, and 0 when that is 0 or below.
+# K - (h0 - K)(e^x - 1) (m) where that is nearly 0, in as many bits as it takes.
+#must_use
+fn _vanaspati_height_below(k: VanaspatiNum, h0: VanaspatiNum, x: VanaspatiNum): VanaspatiNum {
+    var most: i64[_VANASPATI_WIDE_SLOTS];
+    var above: i64[_VANASPATI_WIDE_SLOTS];
+    var grown: i64[_VANASPATI_WIDE_SLOTS];
+    var n = _VANASPATI_WIDE_FIRST;
+    while (true) {
+        _vanaspati_wide_of(&most, n, k);
+        _vanaspati_wide_of(&above, n, h0);
+        _vanaspati_wide_add(&above, n, &above, &most, 1);
+        _vanaspati_wide_of(&grown, n, x);
+        _vanaspati_wide_expm1(&grown, n, &grown);
+        _vanaspati_wide_mul(&grown, n, &grown, &above);
+        _vanaspati_wide_add(&grown, n, &most, &grown, 1);
+        if (_vanaspati_wide_sure(&grown, most[0], n)) { return _vanaspati_wide_num(&grown, n); }
+        n = _vanaspati_wide_next(n);
+    }
+    return _vanaspati_nan();
+}
+
+# The growth rate (m/day) at `current_height` (m): the logistic curve's slope, r h (1 - h / K). For a plant that grows,
+# r above 0, it is negative above `max_height`. 0 when `max_height` is 0 or below.
 #must_use
 fn vanaspati_growth_model_daily_growth(m: *VanaspatiGrowthModel, current_height: f64): f64 {
-    if (m.max_height <= 0.0) { return 0.0; }
+    if (_vanaspati_no(m.max_height)) { return 0.0; }
     var h = _vanaspati_n(current_height);
     var rate: f64 = _vanaspati_f(_vanaspati_of_left(_vanaspati_n(m.growth_rate) * h, h, _vanaspati_n(m.max_height)));
     _vanaspati_trace("growth: daily_growth", "current_height rate", current_height, rate);
     return rate;
 }
 
-# Appends `m` as JSON.
+# Appends `m` as JSON. Returns VANASPATI_ERR_NONE or VANASPATI_ERR_OUT_OF_MEMORY. A NaN or an infinity is written as
+# null, as serde_json does, and that vanaspati_growth_model_from_json refuses.
+#must_use
 fn vanaspati_growth_model_to_json(m: *VanaspatiGrowthModel, out: *VanaspatiBuf): i64 {
     var before = out.len;
     var e = _vanaspati_buf_cstr(out, "{");
@@ -141,11 +179,11 @@ fn vanaspati_growth_model_to_json(m: *VanaspatiGrowthModel, out: *VanaspatiBuf):
     e = e | _vanaspati_json_put_key(out, "growth_rate") | _vanaspati_json_put_f64(out, m.growth_rate);
     e = e | _vanaspati_json_put_key(out, "initial_height") | _vanaspati_json_put_f64(out, m.initial_height);
     e = e | _vanaspati_buf_cstr(out, "}");
-    if (e != VANASPATI_ERR_NONE) { out.len = before; }
-    return e;
+    return _vanaspati_json_wrote(out, before, e);
 }
 
 # Reads the `n` bytes at `p` as such a JSON document into `m`, which a failure leaves as it was.
+#must_use
 fn vanaspati_growth_model_from_json(m: *VanaspatiGrowthModel, p, n, err: *VanaspatiError): i64 {
     var t: VanaspatiGrowthModel;
     var r: VanaspatiJson;
@@ -158,14 +196,16 @@ fn vanaspati_growth_model_from_json(m: *VanaspatiGrowthModel, p, n, err: *Vanasp
     return e;
 }
 
-# What drought leaves of growth, 0 to 1: min(1, RWC / 0.6). Growth gives way before photosynthesis does, since a cell's
-# expansion is the first thing a water deficit stops (Hsiao 1973); the 0.6 is a round value, not one of Hsiao's.
-# `relative_water_content` is the fraction of the plant-available water that is left, 0 to 1.
+# What drought leaves of the growth of leaves and stems, 0 to 1: min(1, RWC / 0.56), the mean threshold of tissue
+# expansion over many experiments with crops (Sadras & Milroy 1996, Field Crops Res. 47:253). Expansion gives way before
+# gas exchange does (Hsiao 1973), and it is not the gain of mass. `relative_water_content` is what is left of the water
+# that plants can take, 0 at the wilting point and 1 at field capacity, as vanaspati_soil_water_relative_water_content
+# gives it, and not the share of the pore space that holds water. 0 when it is 0 or below.
 #must_use
 fn vanaspati_water_stress_growth_factor(relative_water_content: f64): f64 {
-    if (relative_water_content <= 0.0) { return 0.0; }
+    if (_vanaspati_no(relative_water_content)) { return 0.0; }
     var rwc = _vanaspati_n(relative_water_content);
-    var factor: f64 = _vanaspati_f(_vanaspati_unit(rwc * _vanaspati_i(5) / _vanaspati_i(3)));
+    var factor: f64 = _vanaspati_f(_vanaspati_unit(rwc * _vanaspati_i(25) / _vanaspati_i(14)));
     _vanaspati_trace("growth: water_stress_growth_factor", "relative_water_content factor", relative_water_content,
       factor);
     return factor;

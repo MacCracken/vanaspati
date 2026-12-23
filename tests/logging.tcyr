@@ -1,4 +1,5 @@
-# logging.tcyr — VANASPATI_LOG's levels and the events. It compiles the events in, whatever the command line says.
+# logging.tcyr — VANASPATI_LOG's levels and the text of every event. It compiles the events in, whatever the command
+# line says.
 
 #ifndef VANASPATI_LOGGING
 #define VANASPATI_LOGGING
@@ -6,36 +7,66 @@
 
 include "src/vanaspati.cyr"
 include "tests/checks.cyr"
+include "tests/records.cyr"
 
-# What sakshi passed on since the last forget(): how many events, and the last one's level and text.
+# What sakshi passed on since the last forget(): how many events, and the level and the text of each, up to 8 of them;
+# and how many of them next_is() has read.
+const EVENTS = 8;
+const EVENT_BYTES = 512;
 var seen = 0;
-var seen_level = 0;
-var seen_len = 0;
-var seen_text: i64[64];
+var seen_read = 0;
+var seen_level: i64[8];
+var seen_len: i64[8];
+var seen_text: i64[512];
+# The text of each event that next_is() found to be right, a line each.
+const RIGHT_BYTES = 65536;
+var right_text = 0;
+var right_len = 0;
 
 # sakshi's hook: keeps the event.
 fn on_event(ts, level, category, msg, n, fields): i64 {
+    assert(seen < EVENTS && n <= EVENT_BYTES, "an event is kept whole");
+    if (seen < EVENTS && n <= EVENT_BYTES) {
+        seen_level[seen] = level;
+        seen_len[seen] = n;
+        memcpy(&seen_text + EVENT_BYTES * seen, msg, n);
+    }
     seen = seen + 1;
-    seen_level = level;
-    if (n > 500) { n = 500; }
-    seen_len = n;
-    memcpy(&seen_text, msg, n);
     return 0;
 }
 
 # Forgets what was seen, and sets the level for what comes.
 fn forget(level): i64 {
     seen = 0;
-    seen_level = -1;
-    seen_len = 0;
+    seen_read = 0;
     return sakshi_set_level(level);
+}
+
+# The next event that was seen has the level `level` and the `n` bytes at `text`, which `what` tells. Returns whether it
+# has.
+fn next_is(level, text, n, what: cstring): bool {
+    var at = seen_read;
+    var there = at < seen && at < EVENTS;
+    assert(there, what);
+    if (there == false) { return false; }
+    seen_read = at + 1;
+    assert_eq(seen_level[at], level, what);
+    var same_text = seen_len[at] == n && memeq(&seen_text + EVENT_BYTES * at, text, n) == 1;
+    assert(same_text, what);
+    if (same_text == false) { return false; }
+    assert(right_len + n + 1 <= RIGHT_BYTES, "right_text holds every event");
+    if (right_len + n + 1 <= RIGHT_BYTES) {
+        store8(right_text + right_len, 10);
+        memcpy(right_text + right_len + 1, text, n);
+        right_len = right_len + n + 1;
+    }
+    return true;
 }
 
 # One event was seen, at `level`, and its text is `want`.
 fn saw(level, want: cstring): i64 {
     assert_eq(seen, 1, want);
-    assert_eq(seen_level, level, want);
-    assert(seen_len == strlen(want) && memeq(&seen_text, want, seen_len) == 1, want);
+    next_is(level, want, strlen(want), want);
     return 0;
 }
 
@@ -66,50 +97,647 @@ fn test_levels(): i64 {
     asks("loud", -1);
     asks("vanaspati::growth=trace", -1);
     asks("hisab=trace", -1);
+    # Rust parses a number after `vanaspati=` with its optional plus, and a level alone without one.
+    asks("vanaspati=+5", SK_TRACE);
+    asks("vanaspati=+2", SK_WARN);
+    asks("+5", -1);
+    asks("vanaspati=+", -1);
+    asks("vanaspati=", SK_TRACE);
+    asks("vanaspati-info", -1);
+    asks("vanaspati-trace", -1);
+    asks("vanaspatis", -1);
+    asks("12", -1);
+    asks("05", SK_TRACE);
+    asks("18446744073709551617", -1);
+    asks("50", -1);
+    asks("TRACE", SK_TRACE);
+    asks("xrace", -1);
+    asks("txace", -1);
+    asks("trac", -1);
+    asks("traced", -1);
+    # `off` is a level like another, and one item that is refused refuses the list.
+    asks("vanaspati=off", 0);
+    asks("vanaspati=off,trace", 0);
+    asks("trace,off", 0);
+    asks("loud,info", -1);
+    asks("vanaspati=loud,vanaspati=info", -1);
+    asks(",,info,", SK_INFO);
+    asks("info,,", SK_INFO);
+    asks(" info", -1);
     return 0;
 }
 
+# The level that VANASPATI_LOG's value sets when the first call finds it: `text`, or 0 for an unset variable.
+fn starts(text, level, what: cstring): i64 {
+    forget(SK_INFO);
+    _vanaspati_log_level = -1;
+    assert_eq(_vanaspati_log_start(text), level, what);
+    assert_eq(sakshi_get_level(), level, what);
+    # The first call decides, off too: a later one says the same, and leaves the level that the program sets.
+    sakshi_set_level(SK_DEBUG);
+    assert_eq(vanaspati_log_init(), level, what);
+    assert_eq(sakshi_get_level(), SK_DEBUG, what);
+    return 0;
+}
+
+# The level that the program's VANASPATI_LOG sets, then what other values set.
 fn test_init(): i64 {
     var text = getenv("VANASPATI_LOG");
     var want = SK_WARN;
     if (text != 0 && _vanaspati_log_list(text, strlen(text)) >= 0) { want = _vanaspati_log_list(text, strlen(text)); }
+    forget(SK_WARN);
     assert_eq(vanaspati_log_init(), want, "warn, or what VANASPATI_LOG asks for");
     assert_eq(sakshi_get_level(), want, "sakshi's level is set");
-    sakshi_set_level(SK_ERROR);
-    assert_eq(vanaspati_log_init(), want, "a second call says the same");
-    assert_eq(sakshi_get_level(), SK_ERROR, "and changes nothing");
+    starts(0, SK_WARN, "unset: warn");
+    assert_eq(seen, 0, "unset: no warning");
+    starts("off", 0, "off");
+    assert_eq(seen, 0, "off: no warning");
+    starts("vanaspati=trace", SK_TRACE, "trace");
+    assert_eq(seen, 0, "trace: no warning");
+    starts("loud", SK_WARN, "not understood: warn");
+    saw(SK_WARN, "vanaspati: logging: VANASPATI_LOG not understood, using the default");
     return 0;
 }
 
-# An event names the module and the function, an enum's variant, and the numbers as Rust writes them.
-fn test_events(): i64 {
+# ── events ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# The next trace event that no row has read is "vanaspati: " and `want`, in which each `#` stands for the next of the
+# numbers x1, x2, …, as Rust's `{}` writes it. A row of a table: the event's text, written from the function's
+# signature, then the call that sends it, whose answer is x1, or what the call before the row gave. A call that sends
+# several has a row for each, in their order.
+fn row(want: cstring, x1: f64, x2: f64 = 0.0, x3: f64 = 0.0, x4: f64 = 0.0, x5: f64 = 0.0, x6: f64 = 0.0,
+  x7: f64 = 0.0): i64 {
+    var x: f64[7];
+    x[0] = x1;
+    x[1] = x2;
+    x[2] = x3;
+    x[3] = x4;
+    x[4] = x5;
+    x[5] = x6;
+    x[6] = x7;
+    var text: VanaspatiBuf;
+    vanaspati_buf_init(&text, 0);
+    var e = _vanaspati_buf_cstr(&text, "vanaspati: ");
+    var k = 0;
+    var at = want;
+    while (load8(at) != 0) {
+        if (load8(at) == 35) {
+            e = e | _vanaspati_buf_display(&text, x[k]);
+            k = k + 1;
+        } else {
+            e = e | _vanaspati_buf_append(&text, at, 1, 1);
+        }
+        at = at + 1;
+    }
+    assert_eq(e, VANASPATI_ERR_NONE, want);
+    # After a row that is wrong, the next one begins with its own call.
+    var is_right = next_is(SK_TRACE, text.ptr, text.len, want);
+    if (is_right == false || seen_read == seen) { forget(SK_TRACE); }
+    vanaspati_buf_drop(&text);
+    return 0;
+}
+
+# A table's end: every event that was sent has had its row.
+fn all_read(): i64 {
+    assert_eq(seen, 0, "every event has a row");
+    return 0;
+}
+
+# growth, photosynthesis and season.
+fn test_plants(): i64 {
     forget(SK_TRACE);
-    var x: f64 = vanaspati_net_primary_productivity(800.0, 300.5);
-    saw(SK_TRACE, "vanaspati: ecosystem: net_primary_productivity gross_productivity=800 respiration=300.5 npp=499.5");
+    assert_eq(vanaspati_growth_stage(10.0, 20.0), VANASPATI_GROWTH_STAGE_VEGETATIVE, "growth_stage");
+    row("growth: growth_stage stage=Vegetative current_height=10 max_height=20 fraction=0.5", 0.0);
+    var oak: VanaspatiGrowthModel = vanaspati_growth_model_oak();
+    row("growth: height_at_day max_height=25 initial_height=0.1 growth_rate=0.005 day=900 height=#",
+      vanaspati_growth_model_height_at_day(&oak, 900.0));
+    row("growth: daily_growth current_height=12 rate=#", vanaspati_growth_model_daily_growth(&oak, 12.0));
+    row("growth: water_stress_growth_factor relative_water_content=0.4 factor=#",
+      vanaspati_water_stress_growth_factor(0.4));
+
+    row("photosynthesis: photosynthesis_rate max_rate=20 quantum_yield=0.05 light_intensity=500 rate=#",
+      vanaspati_photosynthesis_rate(20.0, 0.05, 500.0));
+    row("photosynthesis: light_compensation_point respiration_rate=1.5 quantum_yield=0.05 point=#",
+      vanaspati_light_compensation_point(1.5, 0.05));
+    row("photosynthesis: water_use_efficiency carbon_fixed=10 water_transpired=4 wue=2.5",
+      vanaspati_water_use_efficiency(10.0, 4.0));
+    row("photosynthesis: temperature_factor temp_celsius=18 optimum=25 factor=#",
+      vanaspati_temperature_factor(18.0, 25.0));
+    row("photosynthesis: temperature_factor_c4 temp_celsius=28 factor=#", vanaspati_temperature_factor_c4(28.0));
+    row("photosynthesis: temperature_factor_cam temp_celsius=22 factor=#", vanaspati_temperature_factor_cam(22.0));
+    var optimum: f64 = 0.0;
+    var yield: f64 = 0.0;
+    var most: f64 = 0.0;
+    optimum, yield, most = vanaspati_pathway_params(VANASPATI_PHOTOSYNTHESIS_PATHWAY_CAM);
+    row("photosynthesis: pathway_params pathway=CAM optimum=28 quantum_yield=0.04 max_rate=10", optimum);
+    row("photosynthesis: co2_factor pathway=C3 co2_ppm=300 factor=#",
+      vanaspati_co2_factor(300.0, VANASPATI_PHOTOSYNTHESIS_PATHWAY_C3));
+    row("photosynthesis: photosynthesis_rate_co2 pathway=CAM max_rate=20 quantum_yield=0.05 light_intensity=500"
+      + " co2_ppm=300 rate=#",
+      vanaspati_photosynthesis_rate_co2(20.0, 0.05, 500.0, 300.0, VANASPATI_PHOTOSYNTHESIS_PATHWAY_CAM));
+    row("photosynthesis: water_stress_factor relative_water_content=0.4 factor=#",
+      vanaspati_water_stress_factor(0.4));
+    row("photosynthesis: canopy_light_at_depth par_above=1500 lai_above=3 extinction_k=0.5 par=#",
+      vanaspati_canopy_light_at_depth(1500.0, 3.0, 0.5));
+    row("photosynthesis: understory_light_fraction total_lai=4 extinction_k=0.6 fraction=#",
+      vanaspati_understory_light_fraction(4.0, 0.6));
+    row("photosynthesis: light_interception total_lai=2 extinction_k=0.7 intercepted=#",
+      vanaspati_light_interception(2.0, 0.7));
+    row("photosynthesis: shaded_photosynthesis_rate max_rate=20 quantum_yield=0.05 par_above_canopy=1500 lai_above=3"
+      + " extinction_k=0.5 rate=#", vanaspati_shaded_photosynthesis_rate(20.0, 0.05, 1500.0, 3.0, 0.5));
+
+    row("season: daylight_hours_at day_of_year=100 latitude_deg=30 hours=#", vanaspati_daylight_hours_at(100, 30.0));
+    row("season: growth_modifier_at day_of_year=100 latitude_deg=30 modifier=#",
+      vanaspati_growth_modifier_at(100, 30.0));
+    all_read();
+    return 0;
+}
+
+# water, root, pollination, dispersal, biomass and mortality.
+fn test_water(): i64 {
     forget(SK_TRACE);
-    x = vanaspati_daily_input(50.0, VANASPATI_ALLELOPATHIC_POTENCY_STRONG);
-    saw(SK_TRACE, "vanaspati: allelopathy: daily_input potency=Strong biomass_kg=50 input=0.75");
+    var s: VanaspatiSoilWater = vanaspati_soil_water_new(VANASPATI_SOIL_TYPE_LOAM, 1.0);
+    s.water_content_mm = 200.0;
+    row("water: relative_water_content water_content_mm=200 rwc=#", vanaspati_soil_water_relative_water_content(&s));
+    s.water_content_mm = s.saturation_mm - 25.0;
+    var x: f64 = vanaspati_soil_water_add_water(&s, 32.0);
+    row("water: add_water water_mm=32 runoff=# content=#", x, s.water_content_mm);
+    s.water_content_mm = 25.0;
+    x = vanaspati_soil_water_remove_water(&s, 32.0);
+    row("water: remove_water water_mm=32 actual=25 content=0", x);
+    s.water_content_mm = s.saturation_mm;
+    x = vanaspati_soil_water_drain(&s, 0.5);
+    row("water: drain fraction_of_day=0.5 drained=# content=#", x, s.water_content_mm);
+    row("water: infiltration_rate soil_type=SandyLoam deficit_mm=40 depth_mm=500 rainfall_rate_mm_hr=200 effective=#",
+      vanaspati_infiltration_rate(VANASPATI_SOIL_TYPE_SANDY_LOAM, 40.0, 500.0, 200.0));
+    row("water: saturated_conductivity soil_type=Clay k=14.4",
+      vanaspati_saturated_conductivity(VANASPATI_SOIL_TYPE_CLAY));
+    row("water: soil_evaporation potential_evaporation_mm_day=6 water_content_mm=90 field_capacity_mm=270 evap=#",
+      vanaspati_soil_evaporation(6.0, 90.0, 270.0));
+    s.water_content_mm = s.saturation_mm - 25.0;
+    var w: VanaspatiWaterFluxes = vanaspati_daily_water_balance(&s, 32.0, 4.0, 3.0);
+    row("water: daily_water_balance rainfall=32 infiltration=# runoff=# drainage=# transpiration=# evaporation=#"
+      + " content=#", w.infiltration_mm, w.runoff_mm, w.drainage_mm, w.transpiration_mm, w.evaporation_mm,
+      s.water_content_mm);
+
+    var oak: VanaspatiRootSystem = vanaspati_root_system_oak();
+    row("root: root_zone_fraction max_depth_m=5 soil_depth_m=8 fraction=0.625",
+      vanaspati_root_system_root_zone_fraction(&oak, 8.0));
+    row("root: stabilization_factor root_type=Taproot factor=0.6", vanaspati_root_system_stabilization_factor(&oak));
+    oak.water_uptake_rate = 6.0;
+    s.water_content_mm = s.wilting_point_mm + 4.25;
+    row("root: water_uptake_mm transpiration_demand_mm=8 root_capacity=6 uptake=4.25",
+      vanaspati_root_system_water_uptake_mm(&oak, &s, 8.0));
+
+    row("pollination: pollination_probability method=Insect distance_m=300 prob=#",
+      vanaspati_pollination_probability(VANASPATI_POLLINATION_METHOD_INSECT, 300.0));
+    row("dispersal: dispersal_distance method=Wind seed_mass_g=0.05 release_height_m=20 wind_speed_m_s=4 distance=#",
+      vanaspati_dispersal_distance(VANASPATI_DISPERSAL_METHOD_WIND, 0.05, 20.0, 4.0));
+    row("dispersal: dispersal_probability method=Animal distance_m=300 prob=#",
+      vanaspati_dispersal_probability(VANASPATI_DISPERSAL_METHOD_ANIMAL, 300.0));
+
+    var p: VanaspatiBiomassPool = vanaspati_allocate(900.0, VANASPATI_ALLOCATION_STRATEGY_BALANCED);
+    row("biomass: allocate strategy=Balanced total_carbon_g=900 leaf_kg=# stem_kg=# root_kg=# reproductive_kg=#",
+      p.leaf_kg, p.stem_kg, p.root_kg, p.reproductive_kg);
+    p = vanaspati_allocate(900.0, VANASPATI_ALLOCATION_STRATEGY_STRESSED_ROOT);
+    row("biomass: allocate strategy=StressedRoot total_carbon_g=900 leaf_kg=# stem_kg=# root_kg=# reproductive_kg=#",
+      p.leaf_kg, p.stem_kg, p.root_kg, p.reproductive_kg);
+    row("biomass: height_to_diameter height_m=16 species_coefficient=0.0048 diameter=#",
+      vanaspati_height_to_diameter(16.0, 0.0048));
+    row("biomass: height_to_leaf_area height_m=16 species_coefficient=0.04 area=#",
+      vanaspati_height_to_leaf_area(16.0, 0.04));
+
+    row("mortality: age_mortality_rate current_age_days=3000 max_lifespan_days=4000 rate=#",
+      vanaspati_age_mortality_rate(3000.0, 4000.0));
+    row("mortality: self_thinning_mortality density=0.9 mean_mass_kg=50 fraction=#",
+      vanaspati_self_thinning_mortality(0.9, 50.0));
+    row("mortality: frost_mortality temp_celsius=-12 hardiness_celsius=-10 prob=#",
+      vanaspati_frost_mortality(-12.0, -10.0));
+    row("mortality: drought_mortality water_available=2 water_needed=5 prob=#",
+      vanaspati_drought_mortality(2.0, 5.0));
+    row("mortality: drought_mortality water_available=-2 water_needed=5 prob=1",
+      vanaspati_drought_mortality(-2.0, 5.0));
+    row("mortality: fire_mortality fire_intensity=0.7 bark_protection=0.4 prob=#",
+      vanaspati_fire_mortality(0.7, 0.4));
+    row("mortality: disease_mortality stress_level=0.6 prob=#", vanaspati_disease_mortality(0.6));
+    row("mortality: windthrow_mortality wind_speed_ms=30 critical_speed_ms=25 soil_saturation=0.5 prob=#",
+      vanaspati_windthrow_mortality(30.0, 25.0, 0.5));
+    all_read();
+    return 0;
+}
+
+# decomposition, respiration, lai, evapotranspiration, succession and stomata.
+fn test_carbon(): i64 {
+    forget(SK_TRACE);
+    row("decomposition: temperature_decomposition_factor temp_celsius=18 factor=#",
+      vanaspati_temperature_decomposition_factor(18.0));
+    row("decomposition: moisture_decomposition_factor moisture_fraction=0.4 factor=#",
+      vanaspati_moisture_decomposition_factor(0.4));
+    row("decomposition: base_decomposition_rate litter_type=Wood rate=#",
+      vanaspati_base_decomposition_rate(VANASPATI_LITTER_TYPE_WOOD));
+    row("decomposition: som_turnover_rate pool=Slow rate=0.02", vanaspati_som_turnover_rate(VANASPATI_SOM_POOL_SLOW));
+    var next: f64 = 0.0;
+    var respired: f64 = 0.0;
+    next, respired = vanaspati_som_transfer_fractions(VANASPATI_SOM_POOL_SLOW);
+    row("decomposition: som_transfer_fractions pool=Slow next=0.03 respired=0.55", next);
+    row("decomposition: daily_decomposition_rate litter_type=FineRoot temp_celsius=18 moisture_fraction=0.4 k_daily=#",
+      vanaspati_daily_decomposition_rate(VANASPATI_LITTER_TYPE_FINE_ROOT, 18.0, 0.4));
+    row("decomposition: remaining_mass initial_mass_kg=12 rate_per_day=0.01 days=30 mass=#",
+      vanaspati_remaining_mass(12.0, 0.01, 30.0));
+    row("decomposition: mass_decomposed initial_mass_kg=12 rate_per_day=0.01 days=30 mass=#",
+      vanaspati_mass_decomposed(12.0, 0.01, 30.0));
+    row("decomposition: nitrogen_release decomposed_mass_kg=12 carbon_nitrogen_ratio=25 n_released=#",
+      vanaspati_nitrogen_release(12.0, 25.0));
+    row("decomposition: half_life_days rate_per_day=0.01 t=#", vanaspati_half_life_days(0.01));
+    var c: VanaspatiSoilCarbon = vanaspati_soil_carbon_new(2.0, 5.0, 9.0);
+    var som: VanaspatiSomFluxes = vanaspati_daily_som_turnover(&c, 0.25, 18.0, 0.4);
+    row("decomposition: daily_som_turnover litter_input=0.25 temp_celsius=18 moisture_fraction=0.4 rh=# active=#"
+      + " slow=# passive=#", som.heterotrophic_respiration, c.active, c.slow, c.passive);
+
+    row("respiration: maintenance_respiration biomass_kg=12 nitrogen_concentration=0.02 temp_celsius=18 r_m=#",
+      vanaspati_maintenance_respiration(12.0, 0.02, 18.0));
+    row("respiration: partitioned_maintenance_respiration leaf_kg=2 stem_kg=5 root_kg=3 leaf_n=0.02 wood_n=0.002"
+      + " temp_celsius=18 total=#", vanaspati_partitioned_maintenance_respiration(2.0, 5.0, 3.0, 0.02, 0.002, 18.0));
+    row("respiration: growth_respiration new_biomass_carbon_kg=12 r_g=#", vanaspati_growth_respiration(12.0));
+    row("respiration: total_autotrophic_respiration maintenance_kg_c=2 growth_kg_c=3 ra=5",
+      vanaspati_total_autotrophic_respiration(2.0, 3.0));
+    row("respiration: net_primary_productivity_carbon gross_photosynthesis_kg_c=12 autotrophic_respiration_kg_c=5"
+      + " npp=7", vanaspati_net_primary_productivity_carbon(12.0, 5.0));
+
+    row("lai: lai_from_biomass leaf_biomass_kg=12 sla_m2_per_kg=15 ground_area_m2=40 lai=4.5",
+      vanaspati_lai_from_biomass(12.0, 15.0, 40.0));
+    row("lai: seasonal_lai_multiplier habit=Deciduous day_of_year=100 latitude_deg=30 mult=#",
+      vanaspati_seasonal_lai_multiplier(VANASPATI_LEAF_HABIT_DECIDUOUS, 100, 30.0));
+    row("lai: drought_leaf_retention habit=DroughtDeciduous relative_water_content=0.3 retention=#",
+      vanaspati_drought_leaf_retention(0.3, VANASPATI_LEAF_HABIT_DROUGHT_DECIDUOUS));
+    row("lai: frost_leaf_loss temp_celsius=-7 frost_threshold_celsius=-4 killed=#",
+      vanaspati_frost_leaf_loss(-7.0, -4.0));
+    row("lai: effective_lai lai_biomass=6 lai_max=5 seasonal=0.75 drought_retention=0.5 frost_loss_fraction=0.25"
+      + " effective=#", vanaspati_effective_lai(6.0, 5.0, 0.75, 0.5, 0.25));
+
+    row("evapotranspiration: svp_slope temp_celsius=18 slope=#", vanaspati_svp_slope(18.0));
+    row("evapotranspiration: psychrometric_constant pressure_kpa=90 gamma=#", vanaspati_psychrometric_constant(90.0));
+    row("evapotranspiration: penman_monteith_et net_radiation=15 ground_heat_flux=1 temp_celsius=18 vpd_kpa=1.5"
+      + " wind_speed_m_s=2 surface_resistance_s_m=70 pressure_kpa=90 et=#",
+      vanaspati_penman_monteith_et(15.0, 1.0, 18.0, 1.5, 2.0, 70.0, 90.0));
+    row("evapotranspiration: surface_resistance stomatal_conductance_mol_m2_s=0.3 lai=4 r_s=#",
+      vanaspati_surface_resistance(0.3, 4.0));
+    row("evapotranspiration: reference_et net_radiation=15 temp_celsius=18 vpd_kpa=1.5 wind_speed_m_s=2 et=#",
+      vanaspati_reference_et(15.0, 18.0, 1.5, 2.0));
+
+    row("succession: shade_tolerance stage=Climax tolerance=#",
+      vanaspati_shade_tolerance(VANASPATI_SUCCESSIONAL_STAGE_CLIMAX));
+    row("succession: max_growth_rate_multiplier stage=Pioneer multiplier=2",
+      vanaspati_max_growth_rate_multiplier(VANASPATI_SUCCESSIONAL_STAGE_PIONEER));
+    row("succession: typical_lifespan_years stage=MidSuccessional years=150",
+      vanaspati_typical_lifespan_years(VANASPATI_SUCCESSIONAL_STAGE_MID_SUCCESSIONAL));
+    row("succession: establishment_probability stage=Pioneer light_fraction=0.3 prob=#",
+      vanaspati_establishment_probability(0.3, VANASPATI_SUCCESSIONAL_STAGE_PIONEER));
+    row("succession: competitive_displacement invader_stage=MidSuccessional light_fraction=0.2 displacement=#",
+      vanaspati_competitive_displacement(0.2, VANASPATI_SUCCESSIONAL_STAGE_MID_SUCCESSIONAL));
+    row("succession: effective_growth_multiplier stage=Climax light_fraction=0.3 effective=#",
+      vanaspati_effective_growth_multiplier(0.3, VANASPATI_SUCCESSIONAL_STAGE_CLIMAX));
+
+    row("stomata: vapor_pressure_deficit saturation_vp_kpa=3 actual_vp_kpa=1.25 vpd=1.75",
+      vanaspati_vapor_pressure_deficit(3.0, 1.25));
+    row("stomata: saturation_vapor_pressure temp_celsius=18 es=#", vanaspati_saturation_vapor_pressure(18.0));
+    row("stomata: ball_berry_conductance min_conductance=0.01 slope=9 photosynthesis_rate=15 humidity_fraction=0.6"
+      + " co2_ppm=400 result=#", vanaspati_ball_berry_conductance(0.01, 9.0, 15.0, 0.6, 400.0));
+    row("stomata: transpiration_rate conductance_mol_m2_s=0.3 vpd_kpa=1.5 atmospheric_pressure_kpa=90 e=#",
+      vanaspati_transpiration_rate(0.3, 1.5, 90.0));
+    row("stomata: instantaneous_wue photosynthesis_umol=15 transpiration_mmol=4 wue=3.75",
+      vanaspati_instantaneous_wue(15.0, 4.0));
+    row("stomata: drought_stomatal_factor behavior=Isohydric soil_water_fraction=0.2 wilting_point=0.1"
+      + " field_capacity=0.35 factor=#",
+      vanaspati_drought_stomatal_factor(0.2, 0.1, 0.35, VANASPATI_STOMATAL_BEHAVIOR_ISOHYDRIC));
+    row("stomata: vpd_stomatal_factor vpd_kpa=1.5 sensitivity_d0_kpa=2 factor=#",
+      vanaspati_vpd_stomatal_factor(1.5, 2.0));
+    row("stomata: boundary_layer_conductance wind_speed_m_s=2 leaf_width_m=0.05 gb=#",
+      vanaspati_boundary_layer_conductance(2.0, 0.05));
+    row("stomata: total_leaf_conductance stomatal_conductance=0.3 boundary_conductance=1.5 total=#",
+      vanaspati_total_leaf_conductance(0.3, 1.5));
+    all_read();
+    return 0;
+}
+
+# phenology, nitrogen, herbivory, fire, mycorrhiza, allelopathy, reproduction and ecosystem.
+fn test_life(): i64 {
+    forget(SK_TRACE);
+    row("phenology: growing_degree_days daily_mean_temp_c=18 base_temp_c=5 gdd=13",
+      vanaspati_growing_degree_days(18.0, 5.0));
+    var days: f64[3];
+    days[0] = 18.0;
+    days[1] = 4.0;
+    days[2] = 12.0;
+    row("phenology: accumulated_gdd days=3 base_temp_c=5 total=20", vanaspati_accumulated_gdd(&days, 3, 5.0));
+    row("phenology: accumulated_chill hours=3 total=#", vanaspati_accumulated_chill(&days, 3));
+    # Progress asks for the threshold, which sends its own event first.
+    var needed: f64 = vanaspati_gdd_threshold(VANASPATI_PHENOLOGICAL_EVENT_FLOWERING);
+    row("phenology: gdd_threshold event=Flowering threshold=#", needed);
+    var progress: f64 = vanaspati_phenological_progress(60.0, VANASPATI_PHENOLOGICAL_EVENT_FLOWERING);
+    row("phenology: gdd_threshold event=Flowering threshold=#", needed);
+    row("phenology: phenological_progress event=Flowering accumulated_gdd=60 threshold=# progress=#", needed, progress);
+    var falls = vanaspati_senescence_triggered(9.5, 11.0, 6.0, 10.0);
+    row("phenology: senescence_triggered daylight_hours=9.5 daylight_threshold=11 temp_celsius=6 temp_threshold_c=10"
+      + " triggered=#", f64_from(falls));
+    var stops = vanaspati_dormancy_onset_triggered(9.5, 11.0, 6.0, -2.0);
+    row("phenology: dormancy_onset_triggered daylight_hours=9.5 daylight_threshold=11 temp_celsius=6"
+      + " frost_threshold_c=-2 triggered=#", f64_from(stops));
+
+    var n: VanaspatiSoilNitrogen = vanaspati_soil_nitrogen_new(0.25, 0.75);
+    row("nitrogen: remove_available requested=0.4 actual=0.25 available=0",
+      vanaspati_soil_nitrogen_remove_available(&n, 0.4));
+    n = vanaspati_soil_nitrogen_new(0.25, 0.75);
+    row("nitrogen: remove_available requested=0.125 actual=0.125 available=#",
+      vanaspati_soil_nitrogen_remove_available(&n, 0.125));
+    n = vanaspati_soil_nitrogen_new(0.25, 0.75);
+    var added: f64 = vanaspati_soil_nitrogen_add_available(&n, 0.5);
+    row("nitrogen: add_available n_kg_m2=0.5 available=0.75", added);
+    added = vanaspati_soil_nitrogen_add_organic(&n, 0.5);
+    row("nitrogen: add_organic n_kg_m2=0.5 organic=1.25", added);
+    row("nitrogen: mineralization_rate organic_n=0.75 temp_celsius=18 moisture_fraction=0.4 rate=#",
+      vanaspati_mineralization_rate(0.75, 18.0, 0.4));
+    row("nitrogen: nitrogen_uptake demand_kg_m2=0.02 available_n=0.01 root_biomass_kg=0.5 soil_moisture_fraction=0.4"
+      + " uptake=#", vanaspati_nitrogen_uptake(0.02, 0.01, 0.5, 0.4));
+    row("nitrogen: nitrogen_leaching available_n=0.01 drainage_mm=12 soil_water_mm=200 leached=#",
+      vanaspati_nitrogen_leaching(0.01, 12.0, 200.0));
+    row("nitrogen: nitrogen_stress_factor plant_n_concentration=0.01 critical_n_concentration=0.025 factor=#",
+      vanaspati_nitrogen_stress_factor(0.01, 0.025));
+    row("nitrogen: plant_n_demand growth_rate_kg_m2_day=0.03 target_n_concentration=0.02 demand=#",
+      vanaspati_plant_n_demand(0.03, 0.02));
+    var f: VanaspatiNitrogenFluxes = vanaspati_daily_nitrogen_balance(&n, 18.0, 0.4, 0.02, 0.5, 12.0, 200.0);
+    row("nitrogen: daily_nitrogen_balance mineralization=# plant_uptake=# leaching=# available=# organic=#",
+      f.mineralization, f.plant_uptake, f.leaching, n.available_n, n.organic_n);
+
+    var o: VanaspatiOrgans = vanaspati_biomass_removal(4.0, 5.0, 3.0, 0.7, VANASPATI_HERBIVORY_TYPE_BROWSING, 0.6);
+    row("herbivory: biomass_removal herbivory_type=Browsing intensity=0.6 leaf_removed=# stem_removed=#"
+      + " root_removed=# repro_removed=#", o.leaf, o.stem, o.root, o.reproductive);
+    o = vanaspati_organ_vulnerability(VANASPATI_HERBIVORY_TYPE_BROWSING);
+    row("herbivory: organ_vulnerability herbivory_type=Browsing leaf=0.5 stem=0.3 root=0 reproductive=0.2", o.leaf);
+    row("herbivory: total_biomass_removed herbivory_type=Grazing intensity=0.6 total=#",
+      vanaspati_total_biomass_removed(2.0, 5.0, 3.0, 0.7, VANASPATI_HERBIVORY_TYPE_GRAZING, 0.6));
+    row("herbivory: compensatory_growth_factor defoliation_fraction=0.3 compensation_capacity=0.8 factor=#",
+      vanaspati_compensatory_growth_factor(0.3, 0.8));
+    row("herbivory: herbivory_mortality defoliation_fraction=0.9 vulnerability=0.8 mort=#",
+      vanaspati_herbivory_mortality(0.9, 0.8));
+
+    row("fire: bark_protection strategy=ThickBarked protection=0.8",
+      vanaspati_bark_protection(VANASPATI_FIRE_STRATEGY_THICK_BARKED));
+    row("fire: resprout_vigor strategy=Resprouter fire_intensity=0.6 vigor=#",
+      vanaspati_resprout_vigor(VANASPATI_FIRE_STRATEGY_RESPROUTER, 0.6));
+    row("fire: serotinous_release seed_bank=500 fire_intensity=0.6 released=#",
+      vanaspati_serotinous_release(VANASPATI_FIRE_STRATEGY_SEROTINOUS, 500.0, 0.6));
+    row("fire: post_fire_establishment strategy=ThickBarked fire_intensity=0.6 advantage=#",
+      vanaspati_post_fire_establishment(VANASPATI_FIRE_STRATEGY_THICK_BARKED, 0.6));
+
+    var for_n: f64 = 0.0;
+    var for_p: f64 = 0.0;
+    for_n, for_p = vanaspati_nutrient_enhancement(VANASPATI_MYCORRHIZAL_TYPE_ERICOID);
+    row("mycorrhiza: nutrient_enhancement myc_type=Ericoid n_mult=1.8 p_mult=1.4", for_n);
+    row("mycorrhiza: carbon_cost_fraction myc_type=Arbuscular cost=#",
+      vanaspati_carbon_cost_fraction(VANASPATI_MYCORRHIZAL_TYPE_ARBUSCULAR));
+    row("mycorrhiza: hyphal_reach_m myc_type=Ectomycorrhizal reach=#",
+      vanaspati_hyphal_reach_m(VANASPATI_MYCORRHIZAL_TYPE_ECTOMYCORRHIZAL));
+    row("mycorrhiza: colonization_rate myc_type=Ericoid soil_p_saturation=0.3 col=#",
+      vanaspati_colonization_rate(VANASPATI_MYCORRHIZAL_TYPE_ERICOID, 0.3));
+    row("mycorrhiza: enhanced_n_uptake myc_type=Arbuscular base_uptake=12 colonization=0.6 effective=#",
+      vanaspati_enhanced_n_uptake(12.0, VANASPATI_MYCORRHIZAL_TYPE_ARBUSCULAR, 0.6));
+    row("mycorrhiza: net_benefit_ratio myc_type=Ectomycorrhizal colonization=0.6 nutrient_limitation=0.8 ratio=#",
+      vanaspati_net_benefit_ratio(VANASPATI_MYCORRHIZAL_TYPE_ECTOMYCORRHIZAL, 0.6, 0.8));
+
+    row("allelopathy: soil_concentration current_concentration=2 daily_input=0.5 temp_celsius=18 moisture_fraction=0.4"
+      + " new_conc=#", vanaspati_soil_concentration(2.0, 0.5, 18.0, 0.4));
+    row("allelopathy: growth_inhibition concentration=2 sensitivity=0.7 inhibition=#",
+      vanaspati_growth_inhibition(2.0, 0.7));
+    row("allelopathy: germination_inhibition concentration=2 sensitivity=0.7 inhibition=#",
+      vanaspati_germination_inhibition(2.0, 0.7));
+    row("allelopathy: production_rate potency=Moderate rate=#",
+      vanaspati_production_rate(VANASPATI_ALLELOPATHIC_POTENCY_MODERATE));
+    row("allelopathy: daily_input potency=Strong biomass_kg=50 input=0.75",
+      vanaspati_daily_input(50.0, VANASPATI_ALLELOPATHIC_POTENCY_STRONG));
+
+    row("reproduction: spread_distance_m method=Runner dist=#",
+      vanaspati_spread_distance_m(VANASPATI_VEGETATIVE_METHOD_RUNNER));
+    row("reproduction: base_ramet_rate method=Rhizome rate=#",
+      vanaspati_base_ramet_rate(VANASPATI_VEGETATIVE_METHOD_RHIZOME));
+    row("reproduction: ramet_cost_fraction method=Layering cost=#",
+      vanaspati_ramet_cost_fraction(VANASPATI_VEGETATIVE_METHOD_LAYERING));
+    row("reproduction: resource_limited_ramets method=Rhizome water_stress_factor=0.6 nitrogen_stress_factor=0.8"
+      + " actual=#", vanaspati_resource_limited_ramets(VANASPATI_VEGETATIVE_METHOD_RHIZOME, 0.6, 0.8));
+    row("reproduction: clonal_area_m2 method=Runner years=3 area=#",
+      vanaspati_clonal_area_m2(VANASPATI_VEGETATIVE_METHOD_RUNNER, 3.0));
+    row("reproduction: parent_cost_kg method=RootSprout parent_biomass_kg=50 num_ramets=3 total=#",
+      vanaspati_parent_cost_kg(50.0, VANASPATI_VEGETATIVE_METHOD_ROOT_SPROUT, 3.0));
+
+    row("ecosystem: competition_growth population=100 growth_rate=0.5 carrying_capacity=1000 competitor=50 alpha=0.8"
+      + " result=#", vanaspati_competition_growth(100.0, 0.5, 1000.0, 50.0, 0.8));
+    var parts: f64[2];
+    parts[0] = 0.25;
+    parts[1] = 0.75;
+    row("ecosystem: shannon_diversity species_count=2 diversity=#", vanaspati_shannon_diversity(&parts, 2));
+    row("ecosystem: net_primary_productivity gross_productivity=800 respiration=300.5 npp=499.5",
+      vanaspati_net_primary_productivity(800.0, 300.5));
+    all_read();
+    return 0;
+}
+
+# bridge.
+fn test_bridge(): i64 {
+    forget(SK_TRACE);
+    row("bridge: solar_to_par irradiance_w_m2=100 par=#", vanaspati_solar_to_par(100.0));
+    var celsius: f64 = 0.0;
+    var par: f64 = 0.0;
+    celsius, par = vanaspati_atmosphere_to_photosynthesis_inputs(290.0, 100.0);
+    row("bridge: atmosphere_to_photosynthesis_inputs temperature_k=290 temp_c=# par=#", celsius, par);
+    row("bridge: rainfall_to_water_supply rate_mm_hr=12 duration_hours=3 supply=36",
+      vanaspati_rainfall_to_water_supply(12.0, 3.0));
+    row("bridge: frost_risk_to_mortality temperature_celsius=-12 frost_risk=0.8 hardiness_celsius=-10 result=#",
+      vanaspati_frost_risk_to_mortality(-12.0, 0.8, -10.0));
+    row("bridge: wind_to_dispersal_speed speed_ref_ms=5 z_ref_m=10 z_release_m=2 z0_m=0.1 speed=#",
+      vanaspati_wind_to_dispersal_speed(5.0, 10.0, 2.0, 0.1));
+    var dormant = vanaspati_frost_to_dormancy(-3.0, 0.8, 4.0);
+    row("bridge: frost_to_dormancy temperature_celsius=-3 frost_risk=0.8 dormancy_threshold_celsius=4 dormant=#",
+      f64_from(dormant));
+    row("bridge: soil_temperature_to_growth_factor (frozen) soil_temperature_k=270",
+      vanaspati_soil_temperature_to_growth_factor(270.0));
+    row("bridge: growing_conditions_to_growth_multiplier temperature_celsius=18 optimum_celsius=25"
+      + " solar_irradiance_w_m2=300 day_of_year=100 latitude_deg=30 multiplier=#",
+      vanaspati_growing_conditions_to_growth_multiplier(18.0, 25.0, 300.0, 100, 30.0));
+    row("bridge: soil_temperature_to_root_activity soil_temperature_k=290 activity=#",
+      vanaspati_soil_temperature_to_root_activity(290.0));
+    row("bridge: evapotranspiration_cooling et_rate_mm_hr=0.3 cooling=#", vanaspati_evapotranspiration_cooling(0.3));
+    row("bridge: wet_bulb_to_heat_stress wet_bulb_k=305 stress=#", vanaspati_wet_bulb_to_heat_stress(305.0));
+    row("bridge: humidity_to_vpd temperature_celsius=18 relative_humidity_fraction=0.6 vpd=#",
+      vanaspati_humidity_to_vpd(18.0, 0.6));
+    row("bridge: light_to_successional_advantage understory_light_fraction=0.3 ratio=#",
+      vanaspati_light_to_successional_advantage(0.3));
+    row("bridge: fire_weather_risk temperature_celsius=35 relative_humidity=0.2 wind_speed_ms=8 risk=#",
+      vanaspati_fire_weather_risk(35.0, 0.2, 8.0));
+    row("bridge: allelopathy_growth_factor concentration=2 sensitivity=0.7 factor=#",
+      vanaspati_allelopathy_growth_factor(2.0, 0.7));
+    row("bridge: canopy_to_habitat_score leaf_area_index=2 score=#", vanaspati_canopy_to_habitat_score(2.0));
+    row("bridge: seed_production_to_food reproductive_biomass_kg=0.1 seed_mass_g=0.4 score=#",
+      vanaspati_seed_production_to_food(0.1, 0.4));
+    all_read();
+    return 0;
+}
+
+# The warnings, the levels, and what an event is made of: up to ten numbers, as Rust writes them.
+fn test_others(): i64 {
     forget(SK_WARN);
-    x = vanaspati_competition_growth(100.0, 0.5, 0.0, 0.0, 0.0);
+    var x: f64 = vanaspati_competition_growth(100.0, 0.5, -1.5, 50.0, 0.8);
     saw(SK_WARN, "vanaspati: ecosystem: competition_growth called with a carrying capacity that is not positive"
-      + " carrying_capacity=0");
-    # Below its level an event is not made, and a guard that answers at once makes none.
+      + " carrying_capacity=-1.5");
+    # Both counts of a map, to the last digit, once where every level passes too.
+    var m: VanaspatiEcosystemMap;
+    vanaspati_ecosystem_map_init(&m, 0);
+    forget(SK_TRACE);
+    assert_eq(vanaspati_ecosystem_map_uniform(&m, 2, 0x7FFFFFFFFFFFFFFF, 10.0, "Oak", 3, 1.0), VANASPATI_ERR_NONE,
+      "map: too many cells");
+    saw(SK_WARN, "vanaspati: soorat: ecosystem_map_uniform: nx ny is past an i64 nx=2 ny=9223372036854775807");
     forget(SK_WARN);
+    assert_eq(vanaspati_ecosystem_map_uniform(&m, 0x7FFFFFFFFFFFFFFF, 2, 10.0, "Oak", 3, 1.0), VANASPATI_ERR_NONE,
+      "map: too many cells");
+    saw(SK_WARN, "vanaspati: soorat: ecosystem_map_uniform: nx ny is past an i64 nx=9223372036854775807 ny=2");
+    forget(SK_ERROR);
+    assert_eq(vanaspati_ecosystem_map_uniform(&m, 0x7FFFFFFFFFFFFFFF, 2, 10.0, "Oak", 3, 1.0), VANASPATI_ERR_NONE,
+      "map: too many cells");
+    x = vanaspati_competition_growth(100.0, 0.5, 0.0, 0.0, 0.0);
+    assert_eq(seen, 0, "a warning at error");
+    forget(SK_WARN);
+    assert_eq(vanaspati_ecosystem_map_uniform(&m, 2, 2, 10.0, "Oak", 3, 1.0), VANASPATI_ERR_NONE, "map: four cells");
+    assert_eq(seen, 0, "a map with its cells");
+    vanaspati_ecosystem_map_drop(&m);
+    # Below its level an event is not made, and a guard that answers at once makes none.
+    forget(SK_DEBUG);
     x = vanaspati_net_primary_productivity(800.0, 300.5);
-    assert_eq(seen, 0, "a trace event at warn");
+    assert_eq(seen, 0, "a trace event at debug");
+    var ev: VanaspatiBuf;
+    ev.ptr = -7;
+    var made = _vanaspati_event(&ev, SK_TRACE, "vanaspati", "module: function");
+    assert_eq(made, 0, "a trace event at debug is not made");
+    assert_eq(ev.ptr, -7, "a trace event at debug is not made");
     forget(SK_TRACE);
     x = vanaspati_photosynthesis_rate(20.0, 0.05, 0.0);
     assert_eq(seen, 0, "a guard's answer");
+    _vanaspati_trace_of("module: function", "k", "Word", "a b c d e f g h i j", 1.5, -2.0, 0.1,
+      1000000000000000000000.0, 0.0000001, 6.0, 7.0, 8.0, 9.0, 10.0);
+    row("module: function k=Word a=1.5 b=-2 c=0.1 d=1000000000000000000000 e=0.0000001 f=6 g=7 h=8 i=9 j=10", 0.0);
+    _vanaspati_trace("module: function", "a", F64_NAN);
+    row("module: function a=NaN", 0.0);
+    # Memory that is refused costs the event's text, and nothing else.
+    var live = fl_live_count();
+    var n = 0;
+    while (n < 8) {
+        forget(SK_TRACE);
+        fl_fail_after(n);
+        x = vanaspati_net_primary_productivity(800.0, 300.5);
+        fl_fail_after(-1);
+        same(x, 499.5, "an event refused its memory: the answer");
+        assert_eq(fl_live_count(), live, "an event refused its memory: no block is left");
+        n = n + 1;
+    }
     return 0;
 }
 
+# ── every event has a row ───────────────────────────────────────────────────────────────────────────────────────────
+
+# How many events that begin with the `n` bytes at `text`, a line's end first, were found to be right.
+#must_use
+fn right(text, n): i64 {
+    var count = 0;
+    var k = 0;
+    while (k + n <= right_len) {
+        if (load8(right_text + k) == 10 && memeq(right_text + k, text, n) == 1) { count = count + 1; }
+        k = k + 1;
+    }
+    return count;
+}
+
+# Each message of a call "<call>(" in the `n` bytes of source at `p`, the file `name`, begins an event that was found to
+# be right, and one that k calls send begins k of them. Returns how many calls there are.
+fn sent(p, n, call: cstring, name: cstring): i64 {
+    var count = 0;
+    var line = alloc(256);
+    var at = 0;
+    while (find(p + at, n - at, call) >= 0) {
+        at = at + find(p + at, n - at, call) + strlen(call);
+        while (load8(p + at) == 32 || load8(p + at) == 10) { at = at + 1; }
+        # Only where the events are defined does something other than their text follow.
+        if (load8(p + at) != 34) { assert(streq(name, "src/logging.cyr") == 1, name); }
+        if (load8(p + at) == 34) {
+            at = at + 1;
+            var len = 0;
+            while (load8(p + at + len) != 34) { len = len + 1; }
+            memcpy(line, "\nvanaspati: ", 12);
+            memcpy(line + 12, p + at, len);
+            memcpy(line + 12 + len, " ", 2);
+            # The same message in the calls up to this one.
+            var calls = 0;
+            var k = 1;
+            while (k <= at) {
+                if (load8(p + k - 1) == 34 && load8(p + k + len) == 34 && memeq(p + k, p + at, len) == 1) {
+                    calls = calls + 1;
+                }
+                k = k + 1;
+            }
+            assert(right(line, 13 + len) >= calls, line + 1);
+            count = count + 1;
+        }
+    }
+    return count;
+}
+
+# Every event that a module sends has been found to be right by now: a new one needs a row above.
+fn test_every_event(): i64 {
+    var size = 0;
+    var list = file_read_whole("src/vanaspati.cyr", &size);
+    assert(list != 0, "src/vanaspati.cyr is read");
+    if (list == 0) { return 0; }
+    var modules = 0;
+    var events = 0;
+    var at = find(list, size, "\ninclude \"");
+    while (at >= 0) {
+        var name = list + at + 10;
+        var end = name;
+        while (load8(end) != 34) { end = end + 1; }
+        store8(end, 0);
+        var n = 0;
+        var text = file_read_whole(name, &n);
+        assert(text != 0, name);
+        if (text != 0) {
+            events = events + sent(text, n, "_vanaspati_trace(", name) + sent(text, n, "_vanaspati_trace_of(", name);
+            events = events + sent(text, n, "_vanaspati_warn(", name) + sent(text, n, "_vanaspati_warn_counts(", name);
+        }
+        modules = modules + 1;
+        at = end + 1 - list;
+        var next = find(list + at, size - at, "\ninclude \"");
+        if (next < 0) { at = -1; }
+        if (next >= 0) { at = at + next; }
+    }
+    assert(modules >= 31, "every module was read");
+    assert(events >= 124, "every event was found");
+    return 0;
+}
+
+# Every test, with the live blocks counted before the first and after the last.
 fn main() {
     alloc_init();
+    fl_poison_enable();
+    var live = fl_live_count();
     test_group("logging");
+    right_text = alloc(RIGHT_BYTES);
     assert_eq(sakshi_set_emit_hook(&on_event), 0, "the suite's own hook");
     test_levels();
     test_init();
-    test_events();
+    test_plants();
+    test_water();
+    test_carbon();
+    test_life();
+    test_bridge();
+    test_others();
+    tidy(live);
+    test_every_event();
     return assert_summary();
 }
 

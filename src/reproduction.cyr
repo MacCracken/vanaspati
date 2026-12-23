@@ -1,8 +1,8 @@
 # reproduction.cyr — plants that spread without seed: runners, rhizomes, root sprouts and layers.
 #
-# spec: reproduction.rs
+# Rust 1.0.1: src/reproduction.rs
 
-# How a plant makes a new one, a ramet, of itself.
+# How a plant makes a new one, a ramet, of itself. A function that gives a number answers NaN for any other value.
 enum VanaspatiVegetativeMethod {
     # Stems along the ground: strawberry.
     VANASPATI_VEGETATIVE_METHOD_RUNNER = 0;
@@ -29,16 +29,18 @@ fn vanaspati_vegetative_method_name(k): cstring {
 }
 
 # Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+#must_use
 fn vanaspati_vegetative_method_to_json(k, out: *VanaspatiBuf): i64 {
     return _vanaspati_json_write_variant(k, &vanaspati_vegetative_method_name, 4, out);
 }
 
 # Reads the `n` bytes at `p` as a variant into the word at `out`.
+#must_use
 fn vanaspati_vegetative_method_from_json(out, p, n, err: *VanaspatiError): i64 {
     return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_vegetative_method_name, 4);
 }
 
-# How far a method spreads in a season (m).
+# How far a method spreads in a year (m), or NaN for no method.
 #must_use
 fn _vanaspati_spread(k): VanaspatiNum {
     match k {
@@ -52,13 +54,16 @@ fn _vanaspati_spread(k): VanaspatiNum {
 }
 
 # How far from its parent a ramet takes hold in a year (m): 1.5 for a runner, 3 for a rhizome, 5 for a root sprout and 2
-# for a layer.
+# for a layer, round values of the library's own.
 #must_use
 fn vanaspati_spread_distance_m(method): f64 {
-    return _vanaspati_f(_vanaspati_spread(method));
+    var dist: f64 = _vanaspati_f(_vanaspati_spread(method));
+    _vanaspati_trace_of("reproduction: spread_distance_m", "method", vanaspati_vegetative_method_name(method), "dist",
+      dist);
+    return dist;
 }
 
-# The ramets a parent makes in a year.
+# The ramets a parent makes in a year, or NaN for no method.
 #must_use
 fn _vanaspati_ramets(k): VanaspatiNum {
     match k {
@@ -71,13 +76,16 @@ fn _vanaspati_ramets(k): VanaspatiNum {
     return _vanaspati_nan();
 }
 
-# The ramets a parent makes in a year, wanting nothing: 8, 15, 5 and 2.
+# The ramets a parent makes in a year, wanting nothing: 8, 15, 5 and 2 by method, round values of the library's own.
 #must_use
 fn vanaspati_base_ramet_rate(method): f64 {
-    return _vanaspati_f(_vanaspati_ramets(method));
+    var rate: f64 = _vanaspati_f(_vanaspati_ramets(method));
+    _vanaspati_trace_of("reproduction: base_ramet_rate", "method", vanaspati_vegetative_method_name(method), "rate",
+      rate);
+    return rate;
 }
 
-# What a ramet costs its parent, in thousandths of its mass.
+# What a ramet costs its parent, in thousandths of its mass, or -1 for no method.
 #must_use
 #pure
 fn _vanaspati_ramet_cost(k): i64 {
@@ -91,14 +99,17 @@ fn _vanaspati_ramet_cost(k): i64 {
     return -1;
 }
 
-# The part of the parent's mass one ramet costs: 0.02, 0.015, 0.05 and 0.03.
+# The part of the parent's mass one ramet costs: 0.02, 0.015, 0.05 and 0.03 by method, values of the library's own.
 #must_use
 fn vanaspati_ramet_cost_fraction(method): f64 {
-    return _vanaspati_entry(_vanaspati_ramet_cost(method), 1000);
+    var cost: f64 = _vanaspati_entry(_vanaspati_ramet_cost(method), 1000);
+    _vanaspati_trace_of("reproduction: ramet_cost_fraction", "method", vanaspati_vegetative_method_name(method), "cost",
+      cost);
+    return cost;
 }
 
 # The ramets a parent makes in a year with what water and nitrogen it has: vanaspati_base_ramet_rate times the lesser of
-# the two factors, each held to 0 to 1.
+# the two factors, each held to 0 to 1. Of a NaN and a number the number is taken.
 #must_use
 fn vanaspati_resource_limited_ramets(method, water_stress_factor: f64, nitrogen_stress_factor: f64): f64 {
     var water = _vanaspati_unit(_vanaspati_n(water_stress_factor));
@@ -110,11 +121,13 @@ fn vanaspati_resource_limited_ramets(method, water_stress_factor: f64, nitrogen_
 }
 
 # The ground a clone can cover in `years` years (m2): a circle whose radius grows by vanaspati_spread_distance_m a year.
-# 0 when they are 0 or below.
+# 0 when `years` is 0 or below.
 #must_use
 fn vanaspati_clonal_area_m2(method, years: f64): f64 {
-    if (years <= 0.0) { return 0.0; }
-    var radius = _vanaspati_spread(method) * _vanaspati_n(years);
+    var spread = _vanaspati_spread(method);
+    if (_vanaspati_is_nan(spread)) { return F64_NAN; }
+    if (_vanaspati_no(years)) { return 0.0; }
+    var radius = spread * _vanaspati_n(years);
     var area: f64 = _vanaspati_f(_vanaspati_pi() * radius * radius);
     _vanaspati_trace_of("reproduction: clonal_area_m2", "method", vanaspati_vegetative_method_name(method),
       "years area", years, area);
@@ -122,13 +135,13 @@ fn vanaspati_clonal_area_m2(method, years: f64): f64 {
 }
 
 # What `num_ramets` ramets cost a parent of `parent_biomass_kg` (kg), in kg: vanaspati_ramet_cost_fraction of its mass
-# each, and never more than all of it. 0 when either is 0 or below.
+# each, and never more than all of it. 0 when either is 0 or below, and all of it for a NaN of ramets.
 #must_use
 fn vanaspati_parent_cost_kg(parent_biomass_kg: f64, method, num_ramets: f64): f64 {
-    if (parent_biomass_kg <= 0.0 || num_ramets <= 0.0) { return 0.0; }
-    var parent = _vanaspati_n(parent_biomass_kg);
     var cost = _vanaspati_ramet_cost(method);
     if (cost < 0) { return F64_NAN; }
+    if (_vanaspati_no(parent_biomass_kg) || _vanaspati_no(num_ramets)) { return 0.0; }
+    var parent = _vanaspati_n(parent_biomass_kg);
     var all = _vanaspati_times(parent * _vanaspati_n(num_ramets), cost, 1000);
     var total: f64 = _vanaspati_f(_vanaspati_min(all, parent));
     _vanaspati_trace_of("reproduction: parent_cost_kg", "method", vanaspati_vegetative_method_name(method),

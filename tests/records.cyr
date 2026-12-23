@@ -1,0 +1,143 @@
+# records.cyr — what the suites of the records share: text compared, and calls made with memory running out at the first
+# allocation, then at the second, and on until it does not. A suite that includes it calls fl_poison_enable() before
+# anything else, since only then does the freelist count its blocks, and tidy() at its end.
+
+# No call a suite makes here allocates more often.
+const REFUSALS = 64;
+
+# At a suite's end: `live` blocks are live, as many as at its start, and nothing was written outside a block, whether it
+# is live or was given back.
+fn tidy(live): i64 {
+    assert_eq(fl_live_count(), live, "every block was given back");
+    assert_eq(poison_sweep(), 0, "nothing was written outside a block");
+    assert_eq(fl_poison_violations(), 0, "nothing was written outside a block that was given back");
+    return 0;
+}
+
+# Whether `b` holds the text `want`.
+#must_use
+fn holds(b: *VanaspatiBuf, want: cstring): bool {
+    return b.len == strlen(want) && memeq(b.ptr, want, b.len) == 1;
+}
+
+# Where the text `want` is in the `n` bytes at `p`, or -1.
+#must_use
+fn find(p, n, want: cstring): i64 {
+    var len = strlen(want);
+    var k = 0;
+    while (k + len <= n) {
+        if (load8(p + k) == load8(want) && memeq(p + k, want, len) == 1) { return k; }
+        k = k + 1;
+    }
+    return -1;
+}
+
+# The word at `p` is `want`: the same bits, where == takes -0.0 for 0.0 and no NaN for another.
+fn bits(p, want, what: cstring): i64 {
+    assert_eq(load64(p), want, what);
+    return 0;
+}
+
+# Calls the writer `to` on `m`, which is a record or a variant, for the text after "kept" in a buffer that holds just
+# that, and refuses the allocations from number n on (0: all; -1: none). No block is left behind, and a failure leaves
+# the buffer as it was. Returns the code.
+fn written(to, m, n, what: cstring): i64 {
+    var live = fl_live_count();
+    var kept: VanaspatiBuf;
+    var out: VanaspatiBuf;
+    vanaspati_buf_init(&kept, 0);
+    assert_eq(_vanaspati_buf_cstr(&kept, "kept"), VANASPATI_ERR_NONE, what);
+    assert_eq(_vanaspati_buf_clone(&out, &kept, 1), VANASPATI_ERR_NONE, what);
+    fl_fail_after(n);
+    var e = fncall2(to, m, &out);
+    fl_fail_after(-1);
+    if (e != VANASPATI_ERR_NONE) { assert(holds(&out, "kept"), what); }
+    if (e == VANASPATI_ERR_NONE) { assert(out.len > 4 && memeq(out.ptr, "kept", 4) == 1, what); }
+    vanaspati_buf_drop(&kept);
+    vanaspati_buf_drop(&out);
+    assert_eq(fl_live_count(), live, what);
+    return e;
+}
+
+# The writer `to` on `m`, into a buffer with room for `room` more bytes and no more memory, for each `room` up to the
+# text's length: it writes the text when that fits. When it does not, memory ran out, whatever shorter piece still had
+# room after the one that had none, and the buffer is as it was.
+fn fits(to, m, what: cstring): i64 {
+    var whole: VanaspatiBuf;
+    vanaspati_buf_init(&whole, 0);
+    assert_eq(fncall2(to, m, &whole), VANASPATI_ERR_NONE, what);
+    var wrong = 0;
+    var room = 0;
+    while (room <= whole.len) {
+        var out: VanaspatiBuf;
+        vanaspati_buf_init(&out, 0);
+        var ready = _vanaspati_buf_reserve(&out, 4 + room, 1) | _vanaspati_buf_cstr(&out, "kept");
+        out.cap = 4 + room;
+        fl_fail_after(0);
+        var e = fncall2(to, m, &out);
+        fl_fail_after(-1);
+        if (ready != VANASPATI_ERR_NONE) {
+            wrong = wrong + 1;
+        } elif (room < whole.len) {
+            if (e != VANASPATI_ERR_OUT_OF_MEMORY || holds(&out, "kept") == false) { wrong = wrong + 1; }
+        } elif (e != VANASPATI_ERR_NONE || out.len != 4 + whole.len) {
+            wrong = wrong + 1;
+        } elif (memeq(out.ptr, "kept", 4) == 0 || memeq(out.ptr + 4, whole.ptr, whole.len) == 0) {
+            wrong = wrong + 1;
+        }
+        vanaspati_buf_drop(&out);
+        room = room + 1;
+    }
+    assert_eq(wrong, 0, what);
+    vanaspati_buf_drop(&whole);
+    return 0;
+}
+
+# The writer `to` says that memory ran out at whichever allocation it does, and writes `m` when it does not.
+fn writes(to, m, what: cstring): i64 {
+    var n = 0;
+    var e = VANASPATI_ERR_OUT_OF_MEMORY;
+    while (e == VANASPATI_ERR_OUT_OF_MEMORY && n < REFUSALS) {
+        e = written(to, m, n, what);
+        n = n + 1;
+    }
+    assert(n > 1, what);
+    assert_eq(e, VANASPATI_ERR_NONE, what);
+    return 0;
+}
+
+# The writer `to` does not write `m`, which has a value its type has not, and says so wherever memory runs out.
+fn cannot_write(to, m, what: cstring): i64 {
+    var n = -1;
+    while (n < 16) {
+        assert_eq(written(to, m, n, what), VANASPATI_ERR_INVALID_PARAMETER, what);
+        n = n + 1;
+    }
+    return 0;
+}
+
+# The reader `from` says that memory ran out at whichever allocation it does, in its answer and in the caller's record,
+# and leaves the `size` bytes at `m` as they were; it reads `text` when it does not. Neither leaves a block behind.
+fn reads_or_refuses(from, m, size, what: cstring, text: cstring): i64 {
+    var was: i64[32];
+    assert(size <= 256, what);
+    memcpy(&was, m, size);
+    var live = fl_live_count();
+    var err: VanaspatiError;
+    vanaspati_error_init(&err, 0);
+    var n = 0;
+    var e = VANASPATI_ERR_OUT_OF_MEMORY;
+    while (e == VANASPATI_ERR_OUT_OF_MEMORY && n < REFUSALS) {
+        fl_fail_after(n);
+        e = fncall4(from, m, text, strlen(text), &err);
+        fl_fail_after(-1);
+        assert_eq(err.code, e, what);
+        if (e != VANASPATI_ERR_NONE) { assert(memeq(m, &was, size) == 1, what); }
+        vanaspati_error_drop(&err);
+        assert_eq(fl_live_count(), live, what);
+        n = n + 1;
+    }
+    assert(n > 1, what);
+    assert_eq(e, VANASPATI_ERR_NONE, what);
+    return 0;
+}

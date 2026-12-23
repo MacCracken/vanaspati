@@ -1,10 +1,11 @@
 # error.cyr — vanaspati's errors: a code for the program, and the text 1.0.1's `VanaspatiError` carries.
 #
-# spec: error.rs
+# Rust 1.0.1: src/error.rs
 #
 # A fallible function returns a code, VANASPATI_ERR_NONE when it succeeded, and may take an `err: *VanaspatiError`,
-# which may be 0, for the text. Codes 1 to 3 are 1.0.1's variants in order; the rest are the port's own. They are
-# append-only and never renumbered. No formula fails: each says what it gives for an input outside its model.
+# which may be 0, for the text. After the call `err` holds that call's outcome, its code and its message: no error when
+# it succeeded, whatever `err` held before. Codes 1 to 3 are 1.0.1's variants in order; the rest are the port's own.
+# They are append-only and never renumbered. No formula fails: each says what it gives for an input outside its model.
 
 enum VanaspatiErrorCode {
     VANASPATI_ERR_NONE = 0;
@@ -91,9 +92,11 @@ fn _vanaspati_error_kind(code): cstring {
 
 # Appends the error's text to `out`, as Rust's `{}` writes it: "growth error: " and the message. The port's own codes
 # leave out the colon when there is no message. Returns VANASPATI_ERR_OUT_OF_MEMORY, with `out` as it was, if the text
-# does not fit.
+# does not fit, and VANASPATI_ERR_INVALID_PARAMETER, with nothing appended, for an `err` of 0: a program that keeps no
+# record has the code's vanaspati_error_name.
 #must_use
 fn vanaspati_error_display(err: *VanaspatiError, out: *VanaspatiBuf): i64 {
+    if (err == 0) { return VANASPATI_ERR_INVALID_PARAMETER; }
     var m: *VanaspatiBuf = _vanaspati_error_msg(err);
     var before = out.len;
     var e = _vanaspati_buf_cstr(out, _vanaspati_error_kind(err.code));

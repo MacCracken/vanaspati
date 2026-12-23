@@ -1,0 +1,627 @@
+# owned.tcyr — memory: the buffers, the regions a JSON reader uses, and the records that own buffers. Each allocation a
+# call makes is refused in turn, live blocks are counted before and after, and a record keeps to its own Allocator.
+
+include "src/vanaspati.cyr"
+include "tests/checks.cyr"
+include "tests/records.cyr"
+
+# An Allocator of this suite's own, over the freelist, so fl_fail_after refuses its blocks too; how many it has out.
+var mine_live = 0;
+
+# A block of the freelist, counted.
+fn mine_alloc(state, size): i64 {
+    var p = fl_alloc(size);
+    if (p != 0) { mine_live = mine_live + 1; }
+    return p;
+}
+
+# The library never asks for this.
+fn mine_realloc(state, old, old_size, size): i64 {
+    assert(false, "realloc");
+    return 0;
+}
+
+# Gives such a block back.
+fn mine_free(state, p): i64 {
+    mine_live = mine_live - 1;
+    return fl_free(p);
+}
+
+# Nothing: the library gives back each block.
+fn mine_reset(state): i64 {
+    return 0;
+}
+
+# ── buffers ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# A buffer grows as it is appended to, keeps what it holds, and gives back what it outgrew.
+fn test_growing(): i64 {
+    var live = fl_live_count();
+    var b: VanaspatiBuf;
+    vanaspati_buf_init(&b, 0);
+    vanaspati_buf_drop(&b);
+    var k = 0;
+    while (k < 1000) {
+        var byte = k & 127;
+        assert_eq(_vanaspati_buf_append(&b, &byte, 1, 1), VANASPATI_ERR_NONE, "append");
+        k = k + 1;
+    }
+    assert_eq(b.len, 1000, "appended");
+    assert_eq(fl_live_count(), live + 1, "a buffer has one block");
+    var wrong = 0;
+    k = 0;
+    while (k < 1000) {
+        if (load8(b.ptr + k) != (k & 127)) { wrong = wrong + 1; }
+        k = k + 1;
+    }
+    assert_eq(wrong, 0, "growing keeps the contents");
+    # Nothing to append is nothing to do.
+    assert_eq(_vanaspati_buf_append(&b, 0, 0, 1), VANASPATI_ERR_NONE, "append nothing");
+    assert_eq(_vanaspati_buf_append(&b, 0, -1, 1), VANASPATI_ERR_NONE, "append less than nothing");
+    assert_eq(b.len, 1000, "append nothing");
+    vanaspati_buf_drop(&b);
+    assert_eq(b.ptr | b.len | b.cap, 0, "dropped");
+    assert_eq(fl_live_count(), live, "dropped: its block is given back");
+    # So does a buffer of numbers, of 8 bytes each.
+    k = 0;
+    while (k < 100) {
+        var square = k * k;
+        assert_eq(_vanaspati_buf_append(&b, &square, 1, 8), VANASPATI_ERR_NONE, "append a number");
+        k = k + 1;
+    }
+    assert_eq(b.len, 100, "numbers appended");
+    wrong = 0;
+    k = 0;
+    while (k < 100) {
+        if (load64(b.ptr + 8 * k) != k * k) { wrong = wrong + 1; }
+        k = k + 1;
+    }
+    assert_eq(wrong, 0, "growing keeps the numbers");
+    vanaspati_buf_drop(&b);
+    assert_eq(fl_live_count(), live, "numbers dropped: their block is given back");
+    return 0;
+}
+
+# Room is counted in bytes, and a size that no block can have is refused before the Allocator is asked.
+fn test_room(): i64 {
+    var b: VanaspatiBuf;
+    vanaspati_buf_init(&b, 0);
+    assert_eq(_vanaspati_buf_reserve(&b, 4, 8), VANASPATI_ERR_NONE, "room for four");
+    assert(b.cap >= 32, "room for four");
+    assert_eq(_vanaspati_buf_reserve(&b, 5, 8), VANASPATI_ERR_NONE, "room for a fifth");
+    assert(b.cap >= 40, "room for a fifth");
+    assert_eq(_vanaspati_buf_reserve(&b, 1000, 8), VANASPATI_ERR_NONE, "room for a thousand");
+    assert(b.cap >= 8000, "room for a thousand");
+    var cap = b.cap;
+    var at = b.ptr;
+    # 2^61 elements of 8 bytes: the product is 2^64, and wraps round to 0.
+    assert_eq(_vanaspati_buf_reserve(&b, 0x2000000000000000, 8), VANASPATI_ERR_OUT_OF_MEMORY, "room for 2^61");
+    assert_eq(_vanaspati_buf_reserve(&b, _VANASPATI_BUF_MAX + 1, 1), VANASPATI_ERR_OUT_OF_MEMORY, "too many bytes");
+    vanaspati_buf_drop(&b);
+    assert_eq(_vanaspati_buf_cstr(&b, "ab"), VANASPATI_ERR_NONE, "two bytes");
+    assert_eq(_vanaspati_buf_append(&b, "c", 0x7FFFFFFFFFFFFFFF, 1), VANASPATI_ERR_OUT_OF_MEMORY, "the greatest count");
+    assert_eq(_vanaspati_buf_append(&b, "c", _VANASPATI_BUF_MAX, 1), VANASPATI_ERR_OUT_OF_MEMORY, "two too many");
+    assert(holds(&b, "ab"), "a refusal leaves the bytes");
+    vanaspati_buf_drop(&b);
+    # A text of 30 bytes grows to hold numbers: the block's 32 bytes are copied, not 30 numbers'.
+    assert_eq(_vanaspati_buf_cstr(&b, "thirty bytes of a species name"), VANASPATI_ERR_NONE, "thirty bytes");
+    assert_eq(_vanaspati_buf_reserve(&b, 5, 8), VANASPATI_ERR_NONE, "room for five numbers");
+    assert(holds(&b, "thirty bytes of a species name"), "room for five numbers");
+    assert_eq(poison_sweep(), 0, "room for five numbers: nothing was written past them");
+    vanaspati_buf_drop(&b);
+    return 0;
+}
+
+# A copy has a block of its length, from the same owner. A refused block leaves a buffer as it was, and a copy empty.
+fn test_copy(): i64 {
+    var live = fl_live_count();
+    var own = allocator_new(&mine_alloc, &mine_realloc, &mine_free, &mine_reset, 0);
+    var b: VanaspatiBuf;
+    var c: VanaspatiBuf;
+    vanaspati_buf_init(&b, own);
+    assert_eq(b.owner, own, "the owner");
+    assert_eq(_vanaspati_buf_clone(&c, &b, 1), VANASPATI_ERR_NONE, "an empty copy");
+    assert_eq(c.ptr | c.len | c.cap, 0, "an empty copy");
+    assert_eq(c.owner, own, "an empty copy has the owner");
+    assert_eq(_vanaspati_buf_cstr(&b, "oak"), VANASPATI_ERR_NONE, "a text");
+    assert_eq(mine_live, 1, "the owner is asked for the block");
+    fl_fail_after(0);
+    var e = _vanaspati_buf_clone(&c, &b, 1);
+    fl_fail_after(-1);
+    assert_eq(e, VANASPATI_ERR_OUT_OF_MEMORY, "a copy refused");
+    assert_eq(c.ptr | c.len | c.cap, 0, "a copy refused is empty");
+    assert_eq(_vanaspati_buf_clone(&c, &b, 1), VANASPATI_ERR_NONE, "a copy");
+    assert(holds(&c, "oak"), "a copy");
+    assert(c.ptr != b.ptr, "a copy has its own block");
+    assert_eq(c.cap, 3, "a copy's block is as long as it");
+    assert_eq(c.owner, own, "a copy has the owner");
+    assert_eq(mine_live, 2, "the owner is asked for the copy's block");
+    fl_fail_after(0);
+    e = _vanaspati_buf_cstr(&c, " and ash");
+    fl_fail_after(-1);
+    assert_eq(e, VANASPATI_ERR_OUT_OF_MEMORY, "growing refused");
+    assert(holds(&c, "oak"), "growing refused leaves it");
+    assert_eq(c.cap, 3, "growing refused leaves its block");
+    vanaspati_buf_drop(&b);
+    vanaspati_buf_drop(&c);
+    assert_eq(c.owner, own, "dropped: the owner stays");
+    assert_eq(mine_live, 0, "the owner has its blocks back");
+    assert_eq(fl_live_count(), live, "every block was given back");
+    return 0;
+}
+
+# ── regions ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# `size` bytes of `r`, 8-aligned and inside its block, filled with `byte`.
+#must_use
+fn piece(r: *VanaspatiRegion, size, byte): i64 {
+    var p = _vanaspati_region_alloc(r, size);
+    assert(p != 0 && (p & 7) == 0, "a piece: 8-aligned");
+    assert(p >= r.block + 8 && p + size <= r.end, "a piece: inside its block");
+    memset(p, byte, size);
+    return p;
+}
+
+# Whether the `size` bytes at `p` are all `byte`.
+#must_use
+fn all(p, size, byte): bool {
+    var k = 0;
+    while (k < size) {
+        if (load8(p + k) != byte) { return false; }
+        k = k + 1;
+    }
+    return true;
+}
+
+# Pieces, longer and shorter ones, refusals and drops.
+fn test_region(): i64 {
+    var live = fl_live_count();
+    var r: VanaspatiRegion;
+    _vanaspati_region_init(&r);
+    assert_eq(_vanaspati_region_alloc(&r, 0), 0, "a piece of nothing");
+    assert_eq(r.refused, 0, "a piece of nothing is no refusal");
+    assert_eq(fl_live_count(), live, "a piece of nothing needs no block");
+    # Pieces lie apart, small ones and one as long as the first block, which needs a block of its own.
+    var one = piece(&r, 1, 1);
+    var two = piece(&r, 13, 2);
+    var long = piece(&r, _VANASPATI_REGION_BLOCK, 3);
+    var longer = piece(&r, 5 * _VANASPATI_REGION_BLOCK, 4);
+    var last = piece(&r, 64, 5);
+    assert(all(one, 1, 1) && all(two, 13, 2) && all(long, _VANASPATI_REGION_BLOCK, 3), "pieces lie apart");
+    assert(all(longer, 5 * _VANASPATI_REGION_BLOCK, 4) && all(last, 64, 5), "pieces lie apart");
+    # A piece made shorter or longer starts with what it held, and no more of it than fits.
+    var short = _vanaspati_region_realloc(&r, last, 64, 8);
+    var after = _vanaspati_region_alloc(&r, 8);
+    assert(all(short, 8, 5), "a shorter piece keeps its start");
+    assert(all(after, 8, 5) == false, "a shorter piece ends where it ends");
+    var wider = _vanaspati_region_realloc(&r, two, 13, 100);
+    assert(all(wider, 13, 2), "a longer piece keeps all");
+    assert(_vanaspati_region_realloc(&r, 0, 0, 16) != 0, "a piece from none");
+    assert_eq(_vanaspati_region_free(&r, wider), 0, "a piece is not given back alone");
+    assert_eq(r.refused, 0, "none was refused");
+    _vanaspati_region_drop(&r);
+    assert_eq(r.block | r.at | r.end, 0, "dropped");
+    assert_eq(fl_live_count(), live, "dropped: every block is given back");
+    # A refusal is told by `refused`, and drops cleanly.
+    one = piece(&r, 100, 1);
+    var at = r.at;
+    assert_eq(_vanaspati_region_alloc(&r, 0), 0, "a piece of nothing beside another");
+    assert_eq(_vanaspati_region_alloc(&r, -16), 0, "a piece of less than nothing");
+    assert_eq(r.refused, 0, "a piece of nothing is no refusal");
+    assert_eq(r.at, at, "a piece of nothing takes nothing");
+    fl_fail_after(0);
+    two = _vanaspati_region_alloc(&r, 100);
+    long = _vanaspati_region_alloc(&r, 2 * _VANASPATI_REGION_BLOCK);
+    fl_fail_after(-1);
+    assert(two != 0, "a piece that fits its block needs no other");
+    assert_eq(long, 0, "a block refused");
+    assert_eq(r.refused, 1, "a block refused is told");
+    _vanaspati_region_drop(&r);
+    assert_eq(_vanaspati_region_alloc(&r, _VANASPATI_BUF_MAX + 1), 0, "more than the most bytes");
+    assert_eq(r.refused, 1, "more than the most bytes is told");
+    _vanaspati_region_drop(&r);
+    assert_eq(r.refused, 0, "dropped: nothing is refused");
+    # The greatest size, which rounded up to a multiple of 8 is past an i64, beside a piece that has room after it.
+    one = piece(&r, 100, 1);
+    at = r.at;
+    assert_eq(_vanaspati_region_alloc(&r, 0x7FFFFFFFFFFFFFFF), 0, "the greatest size");
+    assert_eq(r.refused, 1, "the greatest size is told");
+    assert_eq(r.at, at, "the greatest size takes nothing");
+    _vanaspati_region_drop(&r);
+    assert_eq(fl_live_count(), live, "dropped: every block is given back");
+    return 0;
+}
+
+# Pieces of each size around a multiple of 8 and around a block's end, and blocks that double.
+fn test_pieces(): i64 {
+    var live = fl_live_count();
+    var r: VanaspatiRegion;
+    var size = 1;
+    while (size <= 40) {
+        _vanaspati_region_init(&r);
+        var one = piece(&r, size, 1);
+        var two = piece(&r, size, 2);
+        assert(all(one, size, 1) && all(two, size, 2), "pieces of one size lie apart");
+        # The first piece of a region may be longer than its first block.
+        var long = _VANASPATI_REGION_BLOCK - 20 + size;
+        _vanaspati_region_drop(&r);
+        one = piece(&r, long, 1);
+        two = piece(&r, long, 2);
+        assert(all(one, long, 1) && all(two, long, 2), "pieces as long as a block lie apart");
+        _vanaspati_region_drop(&r);
+        size = size + 1;
+    }
+    # A piece that fills its block needs no other, and each block is at least twice the last.
+    var last = 0;
+    var k = 0;
+    while (k < 6) {
+        var first = piece(&r, 8, 3);
+        assert(r.end - r.block >= 2 * last, "a block is twice the last");
+        assert_eq(fl_live_count(), live + k + 1, "one more block");
+        last = r.end - r.block;
+        fl_fail_after(0);
+        var rest = _vanaspati_region_alloc(&r, r.end - r.at);
+        fl_fail_after(-1);
+        assert(rest != 0, "a piece that fills its block");
+        assert_eq(r.end, r.at, "a block that is full");
+        k = k + 1;
+    }
+    _vanaspati_region_drop(&r);
+    assert_eq(fl_live_count(), live, "dropped: every block is given back");
+    return 0;
+}
+
+# A region's address is an Allocator, as a library takes one.
+fn test_region_allocator(): i64 {
+    var live = fl_live_count();
+    var r: VanaspatiRegion;
+    memset(&r, 0x55, sizeof(VanaspatiRegion));
+    _vanaspati_region_init(&r);
+    var p = alloc_via(&r, 13);
+    assert(p != 0 && p == r.block + 8, "a piece by the Allocator");
+    memset(p, 2, 13);
+    var next = alloc_via(&r, 8);
+    memset(next, 9, 8);
+    var q = realloc_via(&r, p, 13, 100);
+    assert(q != 0 && q != p, "a longer piece by the Allocator");
+    assert(all(q, 13, 2), "a longer piece keeps all");
+    assert(all(q + 16, 8, 9) == false, "a longer piece takes nothing from the next one");
+    assert_eq(free_via(&r, q), 0, "a piece is not given back alone");
+    assert_eq(fl_live_count(), live + 1, "a piece is not given back alone");
+    fl_fail_after(0);
+    q = realloc_via(&r, p, 13, 2 * _VANASPATI_REGION_BLOCK);
+    fl_fail_after(-1);
+    assert_eq(q, 0, "a longer piece refused");
+    assert_eq(r.refused, 1, "a longer piece refused is told");
+    assert(all(p, 13, 2), "a longer piece refused leaves the old one");
+    reset_via(&r);
+    assert_eq(r.block | r.refused, 0, "reset is dropped");
+    assert_eq(fl_live_count(), live, "reset: every block is given back");
+    return 0;
+}
+
+# ── records that own buffers ────────────────────────────────────────────────────────────────────────────────────────
+
+# The most words of such a record.
+const WORDS = 16;
+
+# A type of such record: its functions; `make(m)`, which makes `m` from a model, a root system or numbers; `part(m, k)`,
+# buffer k of `m` or 0; the bytes of an element of buffer 0, where any other holds text; what a new one is written as;
+# and three documents: two that are read, of which the second holds more, and one that is refused when its text and its
+# cells have been read.
+struct Owning {
+    what: cstring; init; drop; clone; eq; to; from; make; part; size; empty: cstring; small: cstring; large: cstring;
+    late: cstring;
+}
+
+# Makes `m` an oak of 900 days.
+fn stem_make(m: *VanaspatiGrowthVisualization): i64 {
+    var oak: VanaspatiGrowthModel = vanaspati_growth_model_oak();
+    return vanaspati_growth_visualization_from_model(m, &oak, 900.0);
+}
+
+# Its one buffer is the name of its stage.
+fn stem_part(m: *VanaspatiGrowthVisualization, k): i64 {
+    if (k == 0) { return _vanaspati_growth_visualization_text(m); }
+    return 0;
+}
+
+# Makes `m` the roots of an oak.
+fn roots_make(m: *VanaspatiRootVisualization): i64 {
+    var oak: VanaspatiRootSystem = vanaspati_root_system_oak();
+    return vanaspati_root_visualization_from_root_system(m, &oak);
+}
+
+# Their one buffer is the name of their form.
+fn roots_part(m: *VanaspatiRootVisualization, k): i64 {
+    if (k == 0) { return _vanaspati_root_visualization_text(m); }
+    return 0;
+}
+
+# Makes `m` a map of 30 by 20 cells and a long name.
+fn map_make(m: *VanaspatiEcosystemMap): i64 {
+    return vanaspati_ecosystem_map_uniform(m, 30, 20, 10.0, "Quercus robur, the pedunculate oak of Europe", 44, 2.0);
+}
+
+# Its two buffers are its cells and its name.
+fn map_part(m: *VanaspatiEcosystemMap, k): i64 {
+    if (k == 0) { return _vanaspati_map_density(m); }
+    if (k == 1) { return _vanaspati_map_species(m); }
+    return 0;
+}
+
+# Buffer k of `m`, or 0.
+#must_use
+fn buffer(t: *Owning, m, k): *VanaspatiBuf {
+    var p = fncall2(t.part, m, k);
+    return p;
+}
+
+# How many blocks `m` holds. Each of its buffers belongs to `owner`.
+fn blocks(t: *Owning, m, owner): i64 {
+    var n = 0;
+    var k = 0;
+    while (buffer(t, m, k) != 0) {
+        var b: *VanaspatiBuf = buffer(t, m, k);
+        assert_eq(b.owner, owner, t.what);
+        if (b.ptr != 0) { n = n + 1; }
+        k = k + 1;
+    }
+    return n;
+}
+
+# Whether each buffer of `m`, a copy, has a block of its length.
+#must_use
+fn snug(t: *Owning, m): bool {
+    var k = 0;
+    var size = t.size;
+    while (buffer(t, m, k) != 0) {
+        var b: *VanaspatiBuf = buffer(t, m, k);
+        if (b.cap != b.len * size) { return false; }
+        size = 1;
+        k = k + 1;
+    }
+    return true;
+}
+
+# Does thing `k` to `m`: makes it anew, or reads the first or the second document into it.
+#must_use
+fn does(t: *Owning, k, m, err): i64 {
+    if (k == 0) { return fncall1(t.make, m); }
+    if (k == 1) { return fncall4(t.from, m, t.small, strlen(t.small), err); }
+    return fncall4(t.from, m, t.large, strlen(t.large), err);
+}
+
+# The type `t` over the Allocator `owner` (0: the freelist).
+fn walk(t: *Owning, owner): i64 {
+    var live = fl_live_count();
+    var out = mine_live;
+    var m: i64[WORDS];
+    var twin: i64[WORDS];
+    var was: i64[WORDS];
+    var copy: i64[WORDS];
+    var fresh: i64[WORDS];
+    memset(&m, 0x55, 8 * WORDS);
+    memset(&twin, 0x55, 8 * WORDS);
+    memset(&fresh, 0x55, 8 * WORDS);
+    fncall2(t.init, &fresh, owner);
+    fncall2(t.init, &m, owner);
+    fncall2(t.init, &copy, owner);
+    assert_eq(blocks(t, &m, owner), 0, t.what);
+    assert_eq(fl_live_count(), live, t.what);
+    var text: VanaspatiBuf;
+    vanaspati_buf_init(&text, 0);
+    assert_eq(fncall2(t.to, &m, &text), VANASPATI_ERR_NONE, t.empty);
+    assert(holds(&text, t.empty), t.empty);
+    vanaspati_buf_drop(&text);
+    # Each thing is done after each, and the first to a new record.
+    var err: VanaspatiError;
+    vanaspati_error_init(&err, 0);
+    var k = 0;
+    while (k < 18) {
+        var thing = (k >> 1) % 3;
+        if ((k & 1) == 0) { thing = (k >> 1) / 3; }
+        assert_eq(fncall2(t.clone, &twin, &m), VANASPATI_ERR_NONE, t.what);
+        assert(fncall2(t.eq, &m, &twin) == true, t.what);
+        var both = blocks(t, &m, owner) + blocks(t, &twin, owner);
+        assert_eq(fl_live_count(), live + both, t.what);
+        memcpy(&was, &m, 8 * WORDS);
+        # A document that is refused late leaves the record, its blocks and what they hold.
+        assert_eq(fncall4(t.from, &m, t.late, strlen(t.late), 0), VANASPATI_ERR_DESERIALIZE, t.what);
+        assert(memeq(&m, &was, 8 * WORDS) == 1 && fncall2(t.eq, &m, &twin) == true, t.what);
+        assert_eq(fl_live_count(), live + both, t.what);
+        # So does each allocation refused.
+        var n = 0;
+        var e = VANASPATI_ERR_OUT_OF_MEMORY;
+        while (e == VANASPATI_ERR_OUT_OF_MEMORY && n < REFUSALS) {
+            fl_fail_after(n);
+            e = does(t, thing, &m, &err);
+            fl_fail_after(-1);
+            if (e != VANASPATI_ERR_NONE) {
+                assert(memeq(&m, &was, 8 * WORDS) == 1 && fncall2(t.eq, &m, &twin) == true, t.what);
+                assert_eq(fl_live_count(), live + both, t.what);
+            }
+            n = n + 1;
+        }
+        assert(n > 1, t.what);
+        assert_eq(e, VANASPATI_ERR_NONE, t.what);
+        assert_eq(fl_live_count(), live + blocks(t, &m, owner) + blocks(t, &twin, owner), t.what);
+        # It is what the same thing makes of a new record.
+        assert_eq(does(t, thing, &copy, 0), VANASPATI_ERR_NONE, t.what);
+        assert(fncall2(t.eq, &m, &copy) == true, t.what);
+        fncall1(t.drop, &copy);
+        fncall1(t.drop, &twin);
+        # A copy refused is as `init` makes one, whatever was there.
+        n = 0;
+        e = VANASPATI_ERR_OUT_OF_MEMORY;
+        while (e == VANASPATI_ERR_OUT_OF_MEMORY && n < REFUSALS) {
+            memset(&copy, 0x55, 8 * WORDS);
+            fl_fail_after(n);
+            e = fncall2(t.clone, &copy, &m);
+            fl_fail_after(-1);
+            if (e != VANASPATI_ERR_NONE) {
+                assert(memeq(&copy, &fresh, 8 * WORDS) == 1, t.what);
+                assert_eq(fl_live_count(), live + blocks(t, &m, owner), t.what);
+            }
+            n = n + 1;
+        }
+        assert_eq(e, VANASPATI_ERR_NONE, t.what);
+        assert(fncall2(t.eq, &m, &copy) == true, t.what);
+        assert_eq(blocks(t, &copy, owner), blocks(t, &m, owner), t.what);
+        assert(snug(t, &copy), t.what);
+        fncall1(t.drop, &copy);
+        writes(t.to, &m, t.what);
+        k = k + 1;
+    }
+    fits(t.to, &m, t.what);
+    # Dropped, once or twice, it is as `init` makes one.
+    fncall1(t.drop, &m);
+    assert(memeq(&m, &fresh, 8 * WORDS) == 1, t.what);
+    fncall1(t.drop, &m);
+    assert(memeq(&m, &fresh, 8 * WORDS) == 1, t.what);
+    assert_eq(fl_live_count(), live, t.what);
+    assert_eq(mine_live, out, t.what);
+    vanaspati_error_drop(&err);
+    return 0;
+}
+
+# The three types, over the freelist and over the suite's own Allocator.
+fn test_records(): i64 {
+    var own = allocator_new(&mine_alloc, &mine_realloc, &mine_free, &mine_reset, 0);
+    var stem = Owning {
+        "a stem", &vanaspati_growth_visualization_init, &vanaspati_growth_visualization_drop,
+        &vanaspati_growth_visualization_clone, &vanaspati_growth_visualization_eq,
+        &vanaspati_growth_visualization_to_json, &vanaspati_growth_visualization_from_json, &stem_make, &stem_part, 1,
+        "{\"height\":0.0,\"max_height\":0.0,\"stage\":\"\",\"diameter\":0.0,\"leaf_area\":0.0,\"maturity\":0.0}",
+        "[1.5,2.5,\"Seed\",3.5,4.5,5.5]",
+        "[6.5,7.5,\"a stage with a name that is longer than the first block, and longer than all that the writer puts"
+            + " after it\",8.5,9.5,10.5]",
+        "[1.5,2.5,\"Seedling\",3.5,4.5]"
+    };
+    walk(&stem, 0);
+    walk(&stem, own);
+    var roots = Owning {
+        "roots", &vanaspati_root_visualization_init, &vanaspati_root_visualization_drop,
+        &vanaspati_root_visualization_clone, &vanaspati_root_visualization_eq,
+        &vanaspati_root_visualization_to_json, &vanaspati_root_visualization_from_json, &roots_make, &roots_part, 1,
+        "{\"root_type\":\"\",\"max_depth\":0.0,\"spread_radius\":0.0,\"water_uptake_rate\":0.0,"
+            + "\"stabilization\":0.0}",
+        "[\"Fibrous\",1.5,2.5,3.5,4.5]",
+        "[\"a form with a name that is longer than the first block, and longer than all that the writer puts after"
+            + " it\",5.5,6.5,7.5,8.5]",
+        "[\"Fibrous\",1.5,2.5,3.5]"
+    };
+    walk(&roots, 0);
+    walk(&roots, own);
+    var map = Owning {
+        "a map", &vanaspati_ecosystem_map_init, &vanaspati_ecosystem_map_drop,
+        &vanaspati_ecosystem_map_clone, &vanaspati_ecosystem_map_eq,
+        &vanaspati_ecosystem_map_to_json, &vanaspati_ecosystem_map_from_json, &map_make, &map_part, 8,
+        "{\"density\":[],\"dimensions\":[0,0],\"cell_size\":0.0,\"species\":\"\",\"max_density\":0.0}",
+        "[[],[0,7],1.5,\"\",2.5]",
+        "[[1.5,2.5,3.5,4.5,5.5,6.5],[3,2],7.5,\"Fraxinus excelsior, the ash of Europe\",8.5]",
+        "[[1.5,2.5],[2,1],3.5,\"Oak\"]"
+    };
+    walk(&map, 0);
+    walk(&map, own);
+    return 0;
+}
+
+# A map that needs one block, for its cells or for its name, is refused when that is, though the other part needs none.
+fn test_one_block(): i64 {
+    var live = fl_live_count();
+    var m: VanaspatiEcosystemMap;
+    var copy: VanaspatiEcosystemMap;
+    vanaspati_ecosystem_map_init(&m, 0);
+    fl_fail_after(0);
+    var e = vanaspati_ecosystem_map_uniform(&m, 0, 7, 1.0, "Oak", 3, 1.0);
+    fl_fail_after(-1);
+    assert_eq(e, VANASPATI_ERR_OUT_OF_MEMORY, "a name without cells: refused");
+    assert_eq(m.ny, 0, "a name without cells: the map stays");
+    e = vanaspati_ecosystem_map_uniform(&m, 0, 7, 1.0, "Oak", 3, 1.0);
+    assert_eq(e, VANASPATI_ERR_NONE, "a name without cells");
+    fl_fail_after(0);
+    e = vanaspati_ecosystem_map_clone(&copy, &m);
+    fl_fail_after(-1);
+    assert_eq(e, VANASPATI_ERR_OUT_OF_MEMORY, "a name without cells: its copy refused");
+    assert_eq(copy.ny, 0, "a name without cells: its copy refused is empty");
+    fl_fail_after(0);
+    e = vanaspati_ecosystem_map_uniform(&m, 2, 3, 1.0, "", 0, 1.0);
+    fl_fail_after(-1);
+    assert_eq(e, VANASPATI_ERR_OUT_OF_MEMORY, "cells without a name: refused");
+    assert_eq(m.ny, 7, "cells without a name: the map stays");
+    e = vanaspati_ecosystem_map_uniform(&m, 2, 3, 1.0, "", 0, 1.0);
+    assert_eq(e, VANASPATI_ERR_NONE, "cells without a name");
+    fl_fail_after(0);
+    e = vanaspati_ecosystem_map_clone(&copy, &m);
+    fl_fail_after(-1);
+    assert_eq(e, VANASPATI_ERR_OUT_OF_MEMORY, "cells without a name: their copy refused");
+    assert_eq(copy.ny, 0, "cells without a name: their copy refused is empty");
+    vanaspati_ecosystem_map_drop(&m);
+    assert_eq(fl_live_count(), live, "every block was given back");
+    return 0;
+}
+
+# ── messages ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# An error's message that memory refuses is left empty, and its code stands. Text that does not fit is left out whole.
+fn test_message(): i64 {
+    var live = fl_live_count();
+    var err: VanaspatiError;
+    vanaspati_error_init(&err, 0);
+    vanaspati_error_set(&err, VANASPATI_ERR_COMPUTATION, "x", 1);
+    var long = "a message that is longer than the first block of thirty-two bytes";
+    fl_fail_after(0);
+    var e = vanaspati_error_set(&err, VANASPATI_ERR_GROWTH, long, strlen(long));
+    fl_fail_after(-1);
+    assert_eq(e, VANASPATI_ERR_GROWTH, "a message refused");
+    assert_eq(err.code, VANASPATI_ERR_GROWTH, "a message refused: the code stands");
+    assert_eq(_vanaspati_error_msg(&err).len, 0, "a message refused is empty");
+    vanaspati_error_set(&err, VANASPATI_ERR_GROWTH, long, strlen(long));
+    writes(&vanaspati_error_display, &err, "an error's text");
+    fits(&vanaspati_error_display, &err, "an error's text");
+    vanaspati_error_set(&err, VANASPATI_ERR_OUT_OF_MEMORY, "", 0);
+    writes(&vanaspati_error_display, &err, "an error's text without a message");
+    fits(&vanaspati_error_display, &err, "an error's text without a message");
+    vanaspati_error_drop(&err);
+    assert_eq(fl_live_count(), live, "every block was given back");
+    # A new record is no error, whatever was there, and its message comes from its own Allocator and goes back to it.
+    var own = allocator_new(&mine_alloc, &mine_realloc, &mine_free, &mine_reset, 0);
+    memset(&err, 0x55, sizeof(VanaspatiError));
+    vanaspati_error_init(&err, own);
+    assert_eq(err.code, VANASPATI_ERR_NONE, "a new record is no error");
+    assert_eq(_vanaspati_error_msg(&err).len, 0, "a new record has no message");
+    var oak: VanaspatiGrowthModel = vanaspati_growth_model_oak();
+    assert_eq(vanaspati_growth_model_from_json(&oak, "{}", 2, &err), VANASPATI_ERR_DESERIALIZE, "a reader's message");
+    assert_eq(_vanaspati_error_msg(&err).owner, own, "a reader's message has the record's owner");
+    assert_eq(mine_live, 1, "the owner is asked for the message's block");
+    vanaspati_error_drop(&err);
+    assert_eq(_vanaspati_error_msg(&err).owner, own, "dropped: the owner stays");
+    assert_eq(mine_live, 0, "the owner has the message's block back");
+    assert_eq(fl_live_count(), live, "every block was given back");
+    return 0;
+}
+
+# Every test, with the live blocks counted before the first and after the last.
+fn main() {
+    alloc_init();
+    fl_poison_enable();
+    var live = fl_live_count();
+    test_group("owned");
+    test_growing();
+    test_room();
+    test_copy();
+    test_region();
+    test_pieces();
+    test_region_allocator();
+    test_records();
+    test_one_block();
+    test_message();
+    assert_eq(mine_live, 0, "the suite's own Allocator has its blocks back");
+    tidy(live);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

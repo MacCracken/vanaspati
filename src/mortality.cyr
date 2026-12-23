@@ -1,6 +1,6 @@
 # mortality.cyr — what kills plants: age, crowding, frost, drought, fire, disease and wind.
 #
-# spec: mortality.rs
+# Rust 1.0.1: src/mortality.rs
 
 # What a plant died of.
 enum VanaspatiMortalityCause {
@@ -31,20 +31,24 @@ fn vanaspati_mortality_cause_name(k): cstring {
 }
 
 # Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+#must_use
 fn vanaspati_mortality_cause_to_json(k, out: *VanaspatiBuf): i64 {
     return _vanaspati_json_write_variant(k, &vanaspati_mortality_cause_name, 7, out);
 }
 
 # Reads the `n` bytes at `p` as a variant into the word at `out`.
+#must_use
 fn vanaspati_mortality_cause_from_json(out, p, n, err: *VanaspatiError): i64 {
     return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_mortality_cause_name, 7);
 }
 
-# The probability of dying of age in a day: Weibull's hazard, (3 / l) (t / l)^2 with l = 0.8 times the longest life, at
-# most 1. `current_age_days` is t and both are in days. 0 when either is 0 or below.
+# The probability of dying of age in a day: Weibull's hazard (NIST/SEMATECH e-Handbook, 8.1.6.2), (3 / l) (t / l)^2 with
+# l = 0.8 times the longest life, at most 1. `current_age_days` is t and both are in days. A hazard is a rate, and the
+# day's probability while it is small. The 3 and the 0.8 are the library's own; with them one plant in seven outlives
+# `max_lifespan_days`. 0 when either is 0 or below.
 #must_use
 fn vanaspati_age_mortality_rate(current_age_days: f64, max_lifespan_days: f64): f64 {
-    if (current_age_days <= 0.0 || max_lifespan_days <= 0.0) { return 0.0; }
+    if (_vanaspati_no(current_age_days) || _vanaspati_no(max_lifespan_days)) { return 0.0; }
     var scale = _vanaspati_n(max_lifespan_days) * _vanaspati_i(4) / _vanaspati_i(5);
     var ratio = _vanaspati_n(current_age_days) / scale;
     var rate: f64 = _vanaspati_f(_vanaspati_unit(_vanaspati_i(3) * ratio * ratio / scale));
@@ -54,13 +58,17 @@ fn vanaspati_age_mortality_rate(current_age_days: f64, max_lifespan_days: f64): 
 }
 
 # The fraction of a crowded stand that dies, by Yoda's -3/2 power law: 1 - most / density, where a mean mass of
-# `mean_mass_kg` (kg) allows at most (4 / mass)^(2/3) plants a square metre. `density` is in plants/m2. 0 up to that,
-# and when either is 0 or below.
+# `mean_mass_kg` (kg) allows at most (4 / mass)^(2/3) plants a square metre. The 4 kg is the library's own, and low: the
+# line through plants of all kinds has about 10 (Weller 1985), which allows 1.8 times as many. `density` is in
+# plants/m2. 0 up to that, and when either is 0 or below.
 #must_use
 fn vanaspati_self_thinning_mortality(density: f64, mean_mass_kg: f64): f64 {
-    if (density <= 0.0 || mean_mass_kg <= 0.0) { return 0.0; }
+    if (_vanaspati_no(density) || _vanaspati_no(mean_mass_kg)) { return 0.0; }
+    var one = _vanaspati_i(1);
     var most = _vanaspati_pow(_vanaspati_i(4) / _vanaspati_n(mean_mass_kg), _vanaspati_q(2, 3));
-    var left = _vanaspati_left(most, _vanaspati_n(density));
+    var live = most / _vanaspati_n(density);
+    var left = one - live;
+    if (_vanaspati_lost(left, one)) { left = _vanaspati_thinned(density, mean_mass_kg, live); }
     if (_vanaspati_none(left)) { left = _vanaspati_zero(); }
     var fraction: f64 = _vanaspati_f(left);
     _vanaspati_trace("mortality: self_thinning_mortality", "density mean_mass_kg fraction", density, mean_mass_kg,
@@ -68,8 +76,33 @@ fn vanaspati_self_thinning_mortality(density: f64, mean_mass_kg: f64): f64 {
     return fraction;
 }
 
+# 1 - q for q = (4 / m)^(2/3) / d next to 1, which is `live`: since q^3 is 16 / (d^3 m^2), it is (d^3 m^2 - 16) /
+# (d^3 m^2 (1 + q + q^2)), whose difference is exact.
+#must_use
+fn _vanaspati_thinned(density: f64, mean_mass_kg: f64, live: VanaspatiNum): VanaspatiNum {
+    var d = _vanaspati_n(density);
+    var whole: i64[_VANASPATI_WIDE_SLOTS];
+    var term: i64[_VANASPATI_WIDE_SLOTS];
+    var over: i64[_VANASPATI_WIDE_SLOTS];
+    var n = _VANASPATI_WIDE_FIRST;
+    while (true) {
+        _vanaspati_wide_of(&whole, n, d * _vanaspati_n(mean_mass_kg));
+        _vanaspati_wide_mul(&whole, n, &whole, &whole);
+        _vanaspati_wide_of(&term, n, d);
+        _vanaspati_wide_mul(&whole, n, &whole, &term);
+        _vanaspati_wide_of(&term, n, _vanaspati_i(16));
+        _vanaspati_wide_add(&over, n, &whole, &term, 1);
+        if (_vanaspati_wide_sure(&over, term[0], n)) {
+            var powers = _vanaspati_i(1) + live + live * live;
+            return _vanaspati_wide_num(&over, n) / (_vanaspati_wide_num(&whole, n) * powers);
+        }
+        n = _vanaspati_wide_next(n);
+    }
+    return _vanaspati_nan();
+}
+
 # The probability that frost kills: 1 / (1 + e^(4 (T - Th))), a half at the hardiness `hardiness_celsius`, Th. Both in
-# degrees C.
+# degrees C. The curve and its slope of 4 per degree are the library's own.
 #must_use
 fn vanaspati_frost_mortality(temp_celsius: f64, hardiness_celsius: f64): f64 {
     var prob: f64 = _vanaspati_f(_vanaspati_frost(_vanaspati_n(temp_celsius), _vanaspati_n(hardiness_celsius)));
@@ -78,18 +111,24 @@ fn vanaspati_frost_mortality(temp_celsius: f64, hardiness_celsius: f64): f64 {
     return prob;
 }
 
+# vanaspati_frost_mortality unrounded, of temperatures in degrees C.
 #must_use
 fn _vanaspati_frost(temp: VanaspatiNum, hardiness: VanaspatiNum): VanaspatiNum {
     var one = _vanaspati_i(1);
     return one / (one + _vanaspati_exp(_vanaspati_scale(temp - hardiness, 2)));
 }
 
-# The probability that drought kills: (1 - available / needed)^2, 0 when there is enough. Both in one unit, whatever it
-# is. 1 when there is no water, and 0 when none is needed.
+# The probability that drought kills: (1 - available / needed)^2, 0 when there is enough, a simplification of the
+# library's own. Both in one unit, whatever it is. 0 when none is needed, else 1 when there is none. A NaN beside a
+# number above 0 is taken as enough.
 #must_use
 fn vanaspati_drought_mortality(water_available: f64, water_needed: f64): f64 {
-    if (water_needed <= 0.0) { return 0.0; }
-    if (water_available <= 0.0) { return 1.0; }
+    if (_vanaspati_no(water_needed)) { return 0.0; }
+    if (_vanaspati_no(water_available)) {
+        _vanaspati_trace("mortality: drought_mortality", "water_available water_needed prob", water_available,
+          water_needed, 1.0);
+        return 1.0;
+    }
     var left = _vanaspati_left(_vanaspati_n(water_available), _vanaspati_n(water_needed));
     var deficit = _vanaspati_max(left, _vanaspati_zero());
     var prob: f64 = _vanaspati_f(deficit * deficit);
@@ -98,8 +137,9 @@ fn vanaspati_drought_mortality(water_available: f64, water_needed: f64): f64 {
     return prob;
 }
 
-# The probability that a fire kills: intensity (1 - protection), both held to 0 to 1. `fire_intensity` is 1 for a crown
-# fire, and `bark_protection` about 0.8 for thick bark and 0.1 for thin.
+# The probability that a fire kills: intensity (1 - protection), both held to 0 to 1, a simplification of the library's
+# own. `fire_intensity` is 1 for a crown fire, and `bark_protection` about 0.8 for thick bark and 0.1 for thin, as in
+# vanaspati_bark_protection.
 #must_use
 fn vanaspati_fire_mortality(fire_intensity: f64, bark_protection: f64): f64 {
     var bare = _vanaspati_i(1) - _vanaspati_unit(_vanaspati_n(bark_protection));
@@ -109,8 +149,9 @@ fn vanaspati_fire_mortality(fire_intensity: f64, bark_protection: f64): f64 {
     return prob;
 }
 
-# The probability of dying of disease in a day: 0.0001 for a healthy plant, up to five times that as `stress_level` goes
-# from 0 to 1.
+# The probability of dying of disease in a day: 0.0001 for a healthy plant, 3.6% a year, up to five times that as
+# `stress_level` goes from 0 to 1, to which it is held. Both numbers are the library's own, and high for trees: in old
+# forest about 1.1% a year, 0.00003 a day, die with insects or disease among the causes (from Das et al. 2016).
 #must_use
 fn vanaspati_disease_mortality(stress_level: f64): f64 {
     var stress = _vanaspati_unit(_vanaspati_n(stress_level));
@@ -120,17 +161,24 @@ fn vanaspati_disease_mortality(stress_level: f64): f64 {
 }
 
 # The probability that a wind of `wind_speed_ms` (m/s) throws a tree: (speed / critical)^3 above half the critical
-# speed, at most 1, and 0 up to it. `critical_speed_ms` (m/s) is the speed that surely throws it on dry soil; soil
-# saturated by `soil_saturation`, 0 to 1, lowers it by up to 30%. The ratio is rounded to an f64 before it is compared
-# with a half. 0 when either speed is 0 or below.
+# speed, at most 1, and 0 up to it, a simplification of the library's own. `critical_speed_ms` (m/s) is the speed that
+# surely throws it on dry soil, and `soil_saturation`, the share of the pore space that holds water, held to 0 to 1,
+# lowers it by up to 30%. The ratio is rounded to an f64 before it is compared with a half. 0 when either speed is 0 or
+# below.
 #must_use
 fn vanaspati_windthrow_mortality(wind_speed_ms: f64, critical_speed_ms: f64, soil_saturation: f64): f64 {
-    if (wind_speed_ms <= 0.0 || critical_speed_ms <= 0.0) { return 0.0; }
-    var wet = _vanaspati_unit(_vanaspati_n(soil_saturation));
-    var hold = (_vanaspati_i(10) - _vanaspati_i(3) * wet) / _vanaspati_i(10);
-    var ratio = _vanaspati_n(wind_speed_ms) / (_vanaspati_n(critical_speed_ms) * hold);
-    var compared: f64 = _vanaspati_f(ratio);
-    if (compared <= 0.5) { return 0.0; }
+    if (_vanaspati_no(wind_speed_ms) || _vanaspati_no(critical_speed_ms)) { return 0.0; }
+    var wind = _vanaspati_n(wind_speed_ms) * _vanaspati_i(10);
+    var dry = _vanaspati_n(critical_speed_ms);
+    var soaked = _vanaspati_unit(_vanaspati_n(soil_saturation));
+    if (dry.e == _VANASPATI_E_INF && wind.e < _VANASPATI_E_INF && soaked.e < _VANASPATI_E_INF) { return 0.0; }
+    var wet = dry * soaked * _vanaspati_i(3);
+    # As an f64 the ratio is above a half when it is above 1/2 + 2^-54: when 2^54 wind > (2^53 + 1)(10 dry - wet), whose
+    # terms are exact.
+    var past = _vanaspati_sum(_vanaspati_scale(wind, 54), _vanaspati_neg(dry * _vanaspati_i(90071992547409930)),
+      _vanaspati_scale(wet, 53), wet);
+    if (_vanaspati_none(past)) { return 0.0; }
+    var ratio = wind / (dry * _vanaspati_i(10) - wet);
     var prob: f64 = _vanaspati_f(_vanaspati_unit(ratio * ratio * ratio));
     _vanaspati_trace("mortality: windthrow_mortality", "wind_speed_ms critical_speed_ms soil_saturation prob",
       wind_speed_ms, critical_speed_ms, soil_saturation, prob);

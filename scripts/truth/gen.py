@@ -27,10 +27,32 @@ import mp  # noqa: E402
 ROWS = 240
 CALLS = os.path.join(ROOT, "tests", "golden_calls.cyr")
 DIGEST = os.path.join(HERE, "digest.txt")
-# Public functions with no number of their own to check: records, text and set-up, which tests/*.tcyr cover.
-OTHER = re.compile(r"_(to_json|from_json|name|init|drop|clone|eq)$|^(error|buf|log|allocator)_|^(growth_visualization|"
-                   r"root_visualization|ecosystem_map|seasonal_color)_|^\w+_(oak|bamboo|grass|mangrove|dandelion|maple|"
-                   r"acorn|coconut)$|^pft_params_from_type$")
+# The public functions that have no truth rows, by name: a new function is either defined in model.py or put here. They
+# are the enums' names, the JSON of enums and records, and what the last list holds: buffers and errors, presets, and
+# the drawing records. tests/*.tcyr cover them.
+ENUMS = """
+growth_stage photosynthesis_pathway season soil_type root_type pollination_method dispersal_method allocation_strategy
+mortality_cause litter_type som_pool respiration_component leaf_habit successional_stage pft_type stomatal_behavior
+phenological_event herbivory_type fire_strategy mycorrhizal_type allelopathic_potency vegetative_method
+""".split()
+RECORDS = """
+growth_model soil_water water_fluxes root_system seed_profile biomass_pool soil_carbon som_fluxes pft_params
+soil_nitrogen nitrogen_fluxes growth_visualization root_visualization ecosystem_map seasonal_color
+""".split()
+OTHER = [e + end for e in ENUMS for end in ("_name", "_to_json", "_from_json")]
+OTHER += [r + end for r in RECORDS for end in ("_to_json", "_from_json")]
+OTHER += """
+buf_init buf_drop log_init error_init error_drop error_set error_name error_display
+growth_model_oak growth_model_bamboo growth_model_grass root_system_oak root_system_grass root_system_mangrove
+seed_profile_dandelion seed_profile_maple seed_profile_acorn seed_profile_coconut
+biomass_pool_oak biomass_pool_bamboo biomass_pool_grass pft_params_from_type
+growth_visualization_init growth_visualization_drop growth_visualization_clone growth_visualization_eq
+growth_visualization_from_model
+root_visualization_init root_visualization_drop root_visualization_clone root_visualization_eq
+root_visualization_from_root_system
+ecosystem_map_init ecosystem_map_drop ecosystem_map_clone ecosystem_map_eq ecosystem_map_uniform
+seasonal_color_at_day seasonal_color_eq
+""".split()
 
 
 def sources():
@@ -39,14 +61,22 @@ def sources():
 
 
 def signatures():
-    """name: (parameters, what it returns, whether it changes its struct), and struct: how many words."""
-    fns, structs = {}, {}
+    """name: (parameters, what it returns, whether it writes to a struct it is given), and struct: how many words."""
+    fns, structs, named = {}, {}, []
     for text in sources().values():
         for name, body in re.findall(r"^struct Vanaspati(\w+) \{(.*?)\}", text, re.M | re.S):
             structs[name] = len([f for f in re.sub(r"#.*", "", body).split(";") if f.strip()])
-        for m in re.finditer(r"((?:^#.*\n)*)^fn vanaspati_(\w+)\(([^)]*)\)(?:: ([^{]+))? \{", text, re.M):
-            params = [tuple((p.strip() + ":").split(":")[:2]) for p in m[3].replace("\n", " ").split(",") if p.strip()]
-            fns[m[2]] = ([(n.strip(), t.strip()) for n, t in params], (m[4] or "i64").strip(), "#must_use" not in m[1])
+        for m in re.finditer(r"^fn vanaspati_(\w+)\(([^)]*)\)(?:: ([^{]+))? \{(.*?)^\}", text, re.M | re.S):
+            params = [tuple((p.strip() + ":").split(":")[:2]) for p in m[2].replace("\n", " ").split(",") if p.strip()]
+            params = [(n.strip(), t.strip()) for n, t in params]
+            writes = any(t.startswith("*") and re.search(r"\b%s\.\w+ = " % n, m[4]) for n, t in params)
+            fns[m[1]] = (params, (m[3] or "i64").strip(), writes)
+        code = re.sub(r'"(?:\\.|[^"\\\n])*"|#[ \t#].*$', "", text, flags=re.M)              # no strings and comments
+        named += re.findall(r"\bfn\s+vanaspati_(\w+)", code)
+    unread = [n for n in named if n not in fns]
+    if unread:
+        raise SystemExit("no signature is read of %s: a public function begins a line with `fn vanaspati_`, and its brace "
+                         "closes on a line of its own" % unread)
     return fns, structs
 
 
@@ -118,7 +148,8 @@ def calls(fns, structs, names):
 
 def answer(name, row):
     got = []
-    for prec in (4600, 5400):              # either holds the least product of two f64s beside the greatest
+    # Either holds mp.CUT bits of what is left when an f64 cancels to a trace of the least one, 2^2100 times smaller.
+    for prec in (6800, 7600):
         mp.PREC[0] = prec
         args = [[mp.R(v) for v in x] if isinstance(x, list) else mp.R(x) if isinstance(x, float) else x for x in row]
         a = model.FNS[name][0](*args)
@@ -133,6 +164,7 @@ def answer(name, row):
 
 def work(job):
     i, name, count, seed = job
+    mp.PREC[0] = 500                       # what rows are drawn with, whatever this process has done before
     out = []
     for row in model.rows(name, count, seed):
         words = []
@@ -153,10 +185,11 @@ def main():
     ap.add_argument("--only", help="a regular expression on the functions' names")
     o = ap.parse_args()
     fns, structs = signatures()
-    missing = [n for n in fns if n not in model.FNS and not OTHER.search(n)]
-    extra = [n for n in model.FNS if n not in fns]
-    if missing or extra:
-        raise SystemExit("no truth for %s; no function for %s" % (missing, extra))
+    missing = [n for n in fns if n not in model.FNS and n not in OTHER]
+    extra = [n for n in [*model.FNS, *OTHER] if n not in fns]
+    twice = [n for n in OTHER if n in model.FNS or OTHER.count(n) > 1]
+    if missing or extra or twice:
+        raise SystemExit("no truth for %s; no function for %s; listed twice %s" % (missing, extra, twice))
     names = [n for n in fns if n in model.FNS]
     jobs = [(i, n, o.rows if model.FNS[n][1] else 1, o.seed) for i, n in enumerate(names) if not o.only or re.search(o.only, n)]
     with multiprocessing.Pool(max(1, (os.cpu_count() or 2) // 2)) as pool:

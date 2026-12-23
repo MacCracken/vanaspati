@@ -149,9 +149,10 @@ fn test_vpd_factor_high_deficit(): i64 {
 }
 
 fn test_boundary_layer_basic(): i64 {
-    # wind=2 m/s, leaf=0.05m → gb = 0.147 × sqrt(2/0.05) = 0.147 × 6.32 = 0.929
-    var gb: f64 = vanaspati_boundary_layer_conductance(2.0, 0.05);
-    near(gb, 0.929, 0.05, "boundary layer basic");
+    # A leaf 0.05 m wide has a dimension of 0.036 m: 0.147 sqrt(2 / 0.036).
+    same(vanaspati_boundary_layer_conductance(2.0, 0.05), 1.095673308974897, "boundary layer basic");
+    same(vanaspati_boundary_layer_conductance(1.0, 0.05), 0.7747580267412529, "boundary layer in half the wind");
+    same(vanaspati_boundary_layer_conductance(2.0, 1.0), 0.245, "boundary layer of a leaf a metre wide: 0.147 / 0.6");
     return 0;
 }
 

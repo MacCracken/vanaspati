@@ -1,11 +1,11 @@
 # nitrogen.cyr — nitrogen in the soil: freed by decay, taken up by roots, washed out, and what its lack does to growth.
 #
-# spec: nitrogen.rs
+# Rust 1.0.1: src/nitrogen.rs
 
 # A soil's nitrogen (kg N/m2): what plants can take, and what organic matter holds.
 struct VanaspatiSoilNitrogen { available_n: f64; organic_n: f64; }
 
-# Such a soil; a negative pool is empty.
+# Such a soil, from its two pools in kg N/m2; a negative one, or a NaN, is empty.
 #must_use
 fn vanaspati_soil_nitrogen_new(available_n: f64, organic_n: f64): VanaspatiSoilNitrogen {
     var s: VanaspatiSoilNitrogen;
@@ -14,36 +14,39 @@ fn vanaspati_soil_nitrogen_new(available_n: f64, organic_n: f64): VanaspatiSoilN
     return s;
 }
 
-# Fertile farmland: 80 kg N/ha for plants to take.
+# Fertile farmland: 80 kg N/ha for plants to take and 4,000 in organic matter. The three presets are round values of the
+# library's own, for about the top 0.3 m of the soil.
 #must_use
 fn vanaspati_soil_nitrogen_fertile(): VanaspatiSoilNitrogen {
     return vanaspati_soil_nitrogen_new(0.008, 0.4);
 }
 
-# A temperate forest: 40 kg N/ha, and a large organic pool.
+# A temperate forest: 40 kg N/ha for plants to take and 5,000 in organic matter.
 #must_use
 fn vanaspati_soil_nitrogen_forest(): VanaspatiSoilNitrogen {
     return vanaspati_soil_nitrogen_new(0.004, 0.5);
 }
 
-# Poor sand: 10 kg N/ha.
+# Poor sand: 10 kg N/ha for plants to take and 1,000 in organic matter.
 #must_use
 fn vanaspati_soil_nitrogen_poor(): VanaspatiSoilNitrogen {
     return vanaspati_soil_nitrogen_new(0.001, 0.1);
 }
 
-# Appends `m` as JSON.
+# Appends `m` as JSON, a NaN or an infinity as null, which the reader refuses. Returns VANASPATI_ERR_NONE or
+# VANASPATI_ERR_OUT_OF_MEMORY.
+#must_use
 fn vanaspati_soil_nitrogen_to_json(m: *VanaspatiSoilNitrogen, out: *VanaspatiBuf): i64 {
     var before = out.len;
     var e = _vanaspati_buf_cstr(out, "{");
     e = e | _vanaspati_json_put_key(out, "available_n") | _vanaspati_json_put_f64(out, m.available_n);
     e = e | _vanaspati_json_put_key(out, "organic_n") | _vanaspati_json_put_f64(out, m.organic_n);
     e = e | _vanaspati_buf_cstr(out, "}");
-    if (e != VANASPATI_ERR_NONE) { out.len = before; }
-    return e;
+    return _vanaspati_json_wrote(out, before, e);
 }
 
 # Reads the `n` bytes at `p` as such a JSON document into `m`, which a failure leaves as it was.
+#must_use
 fn vanaspati_soil_nitrogen_from_json(m: *VanaspatiSoilNitrogen, p, n, err: *VanaspatiError): i64 {
     var t: VanaspatiSoilNitrogen;
     var r: VanaspatiJson;
@@ -55,33 +58,46 @@ fn vanaspati_soil_nitrogen_from_json(m: *VanaspatiSoilNitrogen, p, n, err: *Vana
     return e;
 }
 
-# Both pools (kg N/m2).
+# Both pools together (kg N/m2).
 #must_use
 fn vanaspati_soil_nitrogen_total_n(s: *VanaspatiSoilNitrogen): f64 {
     return _vanaspati_f(_vanaspati_n(s.available_n) + _vanaspati_n(s.organic_n));
 }
 
-# Adds `n_kg_m2` (kg N/m2) that plants can take, as fertiliser, rain and fixation do. Returns what was added; 0 when it
-# is 0 or below.
+# Adds `n_kg_m2` (kg N/m2) that plants can take, as fertiliser, rain and fixation do. Returns what was added (kg N/m2);
+# 0 when it is 0 or below.
+#must_use
 fn vanaspati_soil_nitrogen_add_available(s: *VanaspatiSoilNitrogen, n_kg_m2: f64): f64 {
-    if (n_kg_m2 <= 0.0) { return 0.0; }
-    s.available_n = _vanaspati_f(_vanaspati_n(s.available_n) + _vanaspati_n(n_kg_m2));
-    return n_kg_m2;
+    if (_vanaspati_no(n_kg_m2)) { return 0.0; }
+    var added = _vanaspati_n(n_kg_m2);
+    s.available_n = _vanaspati_f(_vanaspati_n(s.available_n) + added);
+    var actual: f64 = _vanaspati_f(added);
+    _vanaspati_trace("nitrogen: add_available", "n_kg_m2 available", actual, s.available_n);
+    return actual;
 }
 
-# Adds `n_kg_m2` (kg N/m2) to the organic pool, as litter does. Returns what was added; 0 when it is 0 or below.
+# Adds `n_kg_m2` (kg N/m2) to the organic pool, as litter does. Returns what was added (kg N/m2); 0 when it is 0 or
+# below.
+#must_use
 fn vanaspati_soil_nitrogen_add_organic(s: *VanaspatiSoilNitrogen, n_kg_m2: f64): f64 {
-    if (n_kg_m2 <= 0.0) { return 0.0; }
-    s.organic_n = _vanaspati_f(_vanaspati_n(s.organic_n) + _vanaspati_n(n_kg_m2));
-    return n_kg_m2;
+    if (_vanaspati_no(n_kg_m2)) { return 0.0; }
+    var added = _vanaspati_n(n_kg_m2);
+    s.organic_n = _vanaspati_f(_vanaspati_n(s.organic_n) + added);
+    var actual: f64 = _vanaspati_f(added);
+    _vanaspati_trace("nitrogen: add_organic", "n_kg_m2 organic", actual, s.organic_n);
+    return actual;
 }
 
-# Takes `n_kg_m2` (kg N/m2) of what plants can take, or all there is. Returns what was taken; 0 when it is 0 or below.
+# Takes `n_kg_m2` (kg N/m2) of what plants can take, or all there is. Returns what was taken (kg N/m2); 0 when `n_kg_m2`
+# is 0 or below. A NaN takes all there is, and a NaN pool gives all that is asked.
+#must_use
 fn vanaspati_soil_nitrogen_remove_available(s: *VanaspatiSoilNitrogen, n_kg_m2: f64): f64 {
-    if (n_kg_m2 <= 0.0) { return 0.0; }
+    if (_vanaspati_no(n_kg_m2)) { return 0.0; }
     var there = _vanaspati_n(s.available_n);
-    var taken = _vanaspati_min(_vanaspati_n(n_kg_m2), there);
-    s.available_n = _vanaspati_f(there - taken);
+    var taken = _vanaspati_max(_vanaspati_min(_vanaspati_n(n_kg_m2), there), _vanaspati_zero());
+    var left = there - taken;
+    if (there.e == _VANASPATI_E_INF && taken.e == _VANASPATI_E_INF) { left = _vanaspati_zero(); }
+    s.available_n = _vanaspati_f(left);
     var actual: f64 = _vanaspati_f(taken);
     _vanaspati_trace("nitrogen: remove_available", "requested actual available", n_kg_m2, actual, s.available_n);
     return actual;
@@ -89,8 +105,10 @@ fn vanaspati_soil_nitrogen_remove_available(s: *VanaspatiSoilNitrogen, n_kg_m2: 
 
 # The nitrogen decay frees from `organic_n` (kg N/m2) in a day (kg N/m2/day): 2% a year at 25 degrees C and the best
 # moisture, times vanaspati_temperature_decomposition_factor and vanaspati_moisture_decomposition_factor.
-# `moisture_fraction` is the part of the pore space that holds water, 0 to 1. 0 when there is none, or below 0 degrees
-# C.
+# `moisture_fraction` is the share of the pore space that holds water (water_content_mm / saturation_mm), held to 0 to
+# 1, not the relative water content. 0 when `organic_n` is 0 or below, or below 0 degrees C. The 2% is the library's
+# own: a soil in the field frees about 1 to 3% a year in the climate it has (Oregon State University Extension, EM
+# 9281), and at a steady 10 degrees C this gives 0.7% at most.
 #must_use
 fn vanaspati_mineralization_rate(organic_n: f64, temp_celsius: f64, moisture_fraction: f64): f64 {
     var rate: f64 = _vanaspati_f(_vanaspati_mineral(organic_n, temp_celsius, _vanaspati_n(moisture_fraction)));
@@ -99,17 +117,20 @@ fn vanaspati_mineralization_rate(organic_n: f64, temp_celsius: f64, moisture_fra
     return rate;
 }
 
+# vanaspati_mineralization_rate unrounded (kg N/m2/day).
 #must_use
 fn _vanaspati_mineral(organic_n: f64, temp_celsius: f64, moisture: VanaspatiNum): VanaspatiNum {
-    if (organic_n <= 0.0 || temp_celsius < 0.0) { return _vanaspati_zero(); }
+    if (_vanaspati_no(organic_n) || _vanaspati_less(temp_celsius, 0.0)) { return _vanaspati_zero(); }
     var here = _vanaspati_soil_warmth(temp_celsius) * _vanaspati_soil_damp(moisture);
     return _vanaspati_n(organic_n) * here / _vanaspati_i(18250);             # 0.02 / 365
 }
 
 # The nitrogen roots take in a day (kg N/m2/day): the least of the plant's demand, what is there (`available_n`, kg
-# N/m2), and what the roots can take, 0.001 kg N for each kg of `root_biomass_kg` in moist soil, which falls in a
-# straight line with `soil_moisture_fraction`, the relative water content, 0 to 1. 0 when any of the first three is 0 or
-# below.
+# N/m2), and what the roots can take, 0.001 kg N for each kg of `root_biomass_kg` (kg dry mass under a square metre) in
+# moist soil, which falls in a straight line with `soil_moisture_fraction`, the relative water content, held to 0 to 1.
+# 0 when any of the first three is 0 or below; a NaN sets no limit, and with no limit at all it is 0. The 0.001 is the
+# library's own, of the right order for fine roots: LPJ-GUESS scales the most they take by 0.0028 kg N a day for each kg
+# of their carbon in woody plants and 0.0055 in grasses (Smith et al. 2014, Eq. C14).
 #must_use
 fn vanaspati_nitrogen_uptake(demand_kg_m2: f64, available_n: f64, root_biomass_kg: f64,
   soil_moisture_fraction: f64): f64 {
@@ -121,17 +142,19 @@ fn vanaspati_nitrogen_uptake(demand_kg_m2: f64, available_n: f64, root_biomass_k
     return uptake;
 }
 
+# vanaspati_nitrogen_uptake unrounded (kg N/m2/day), with `there` (kg N/m2) for what is there.
 #must_use
 fn _vanaspati_uptake(demand: f64, there: VanaspatiNum, roots: f64, moisture: f64): VanaspatiNum {
-    if (demand <= 0.0 || _vanaspati_none(there) || roots <= 0.0) { return _vanaspati_zero(); }
+    if (_vanaspati_no(demand) || _vanaspati_none(there) || _vanaspati_no(roots)) { return _vanaspati_zero(); }
     var can = _vanaspati_n(roots) * _vanaspati_unit(_vanaspati_n(moisture)) / _vanaspati_i(1000);
     var least = _vanaspati_min(_vanaspati_min(_vanaspati_n(demand), there), can);
     return _vanaspati_max(least, _vanaspati_zero());
 }
 
-# The nitrogen washed out in a day (kg N/m2/day): the part of the soil's water that drains, drainage / (water +
-# drainage), takes that part of what is there with it. `available_n` in kg N/m2; `drainage_mm` and `soil_water_mm`, the
-# water left, in mm. 0 when nothing is there or nothing drains.
+# The nitrogen washed out in a day (kg N/m2/day). A simplification, the soil as one well-mixed layer: as much of the
+# nitrogen goes as of the water, drainage / (water + drainage). `available_n` in kg N/m2; `drainage_mm` and
+# `soil_water_mm`, the water left, in mm. 0 when nothing is there or nothing drains. A soil water below 0, or a NaN, is
+# 0, and then all of it goes.
 #must_use
 fn vanaspati_nitrogen_leaching(available_n: f64, drainage_mm: f64, soil_water_mm: f64): f64 {
     var leached: f64 = _vanaspati_f(_vanaspati_washed(_vanaspati_n(available_n), drainage_mm, soil_water_mm));
@@ -140,26 +163,32 @@ fn vanaspati_nitrogen_leaching(available_n: f64, drainage_mm: f64, soil_water_mm
     return leached;
 }
 
+# vanaspati_nitrogen_leaching unrounded (kg N/m2/day), with `there` (kg N/m2) for what is there.
 #must_use
 fn _vanaspati_washed(there: VanaspatiNum, drainage_mm: f64, soil_water_mm: f64): VanaspatiNum {
-    if (_vanaspati_none(there) || drainage_mm <= 0.0) { return _vanaspati_zero(); }
+    if (_vanaspati_none(there) || _vanaspati_no(drainage_mm)) { return _vanaspati_zero(); }
     var drainage = _vanaspati_n(drainage_mm);
-    return there * drainage / (_vanaspati_some(soil_water_mm) + drainage);
+    var water = _vanaspati_some(soil_water_mm);
+    if (water.e == _VANASPATI_E_INF && drainage.e < _VANASPATI_E_INF) { return _vanaspati_zero(); }
+    return there * drainage / (water + drainage);
 }
 
-# What _vanaspati_washed leaves: the water's own part of it, so that nothing is left when all the water drains.
+# What _vanaspati_washed leaves (kg N/m2): the water's own part of it, so that nothing is left when all the water
+# drains.
 #must_use
 fn _vanaspati_unwashed(there: VanaspatiNum, drainage_mm: f64, soil_water_mm: f64): VanaspatiNum {
-    if (_vanaspati_none(there) || drainage_mm <= 0.0) { return there; }
+    if (_vanaspati_none(there) || _vanaspati_no(drainage_mm)) { return there; }
     var water = _vanaspati_some(soil_water_mm);
+    if (water.e == _VANASPATI_E_INF) { return there; }
+    if (there.e == _VANASPATI_E_INF && _vanaspati_is_zero(water) != 0) { return water; }
     return there * water / (water + _vanaspati_n(drainage_mm));
 }
 
 # What a lack of nitrogen leaves of growth, 0 to 1: min(1, the tissue's / the critical concentration), both in kg N/kg
-# (Agren 1985). 0 when either is 0 or below.
+# dry mass. It is the nitrogen nutrition index (Lemaire & Meynard 1997), held to 1. 0 when either is 0 or below.
 #must_use
 fn vanaspati_nitrogen_stress_factor(plant_n_concentration: f64, critical_n_concentration: f64): f64 {
-    if (plant_n_concentration <= 0.0 || critical_n_concentration <= 0.0) { return 0.0; }
+    if (_vanaspati_no(plant_n_concentration) || _vanaspati_no(critical_n_concentration)) { return 0.0; }
     var ratio = _vanaspati_n(plant_n_concentration) / _vanaspati_n(critical_n_concentration);
     var factor: f64 = _vanaspati_f(_vanaspati_unit(ratio));
     _vanaspati_trace("nitrogen: nitrogen_stress_factor", "plant_n_concentration critical_n_concentration factor",
@@ -167,7 +196,9 @@ fn vanaspati_nitrogen_stress_factor(plant_n_concentration: f64, critical_n_conce
     return factor;
 }
 
-# The nitrogen below which growth suffers (kg N/kg): 0.008 for a conifer and 0.012 for a broadleaf.
+# The nitrogen below which growth suffers (kg N/kg dry mass): 0.008 for a conifer and 0.012 for a broadleaf. Round
+# values of the library's own, the same for plants of every size, though the critical concentration falls as a stand
+# grows.
 #must_use
 fn vanaspati_critical_n_concentration(is_conifer: bool): f64 {
     if (is_conifer) { return 0.008; }
@@ -175,10 +206,10 @@ fn vanaspati_critical_n_concentration(is_conifer: bool): f64 {
 }
 
 # The nitrogen new growth needs (kg N/m2/day): the growth (kg/m2/day) times the concentration it aims at (kg N/kg),
-# about 1.5 times the critical one. 0 when either is 0 or below.
+# about 1.5 times the critical one by a rule of the library's own. 0 when either is 0 or below.
 #must_use
 fn vanaspati_plant_n_demand(growth_rate_kg_m2_day: f64, target_n_concentration: f64): f64 {
-    if (growth_rate_kg_m2_day <= 0.0 || target_n_concentration <= 0.0) { return 0.0; }
+    if (_vanaspati_no(growth_rate_kg_m2_day) || _vanaspati_no(target_n_concentration)) { return 0.0; }
     var demand: f64 = _vanaspati_f(_vanaspati_n(growth_rate_kg_m2_day) * _vanaspati_n(target_n_concentration));
     _vanaspati_trace("nitrogen: plant_n_demand", "growth_rate_kg_m2_day target_n_concentration demand",
       growth_rate_kg_m2_day, target_n_concentration, demand);
@@ -188,7 +219,9 @@ fn vanaspati_plant_n_demand(growth_rate_kg_m2_day: f64, target_n_concentration: 
 # A day's nitrogen (kg N/m2): what decay freed, what plants took and what was washed out.
 struct VanaspatiNitrogenFluxes { mineralization: f64; plant_uptake: f64; leaching: f64; }
 
-# Appends `m` as JSON.
+# Appends `m` as JSON, a NaN or an infinity as null, which the reader refuses. Returns VANASPATI_ERR_NONE or
+# VANASPATI_ERR_OUT_OF_MEMORY.
+#must_use
 fn vanaspati_nitrogen_fluxes_to_json(m: *VanaspatiNitrogenFluxes, out: *VanaspatiBuf): i64 {
     var before = out.len;
     var e = _vanaspati_buf_cstr(out, "{");
@@ -196,11 +229,11 @@ fn vanaspati_nitrogen_fluxes_to_json(m: *VanaspatiNitrogenFluxes, out: *Vanaspat
     e = e | _vanaspati_json_put_key(out, "plant_uptake") | _vanaspati_json_put_f64(out, m.plant_uptake);
     e = e | _vanaspati_json_put_key(out, "leaching") | _vanaspati_json_put_f64(out, m.leaching);
     e = e | _vanaspati_buf_cstr(out, "}");
-    if (e != VANASPATI_ERR_NONE) { out.len = before; }
-    return e;
+    return _vanaspati_json_wrote(out, before, e);
 }
 
 # Reads the `n` bytes at `p` as such a JSON document into `m`, which a failure leaves as it was.
+#must_use
 fn vanaspati_nitrogen_fluxes_from_json(m: *VanaspatiNitrogenFluxes, p, n, err: *VanaspatiError): i64 {
     var t: VanaspatiNitrogenFluxes;
     var r: VanaspatiJson;
@@ -213,7 +246,8 @@ fn vanaspati_nitrogen_fluxes_from_json(m: *VanaspatiNitrogenFluxes, p, n, err: *
     return e;
 }
 
-# What the plants' pool gained (kg N/m2), or lost when it is negative.
+# What the plants' pool gained (kg N/m2), or lost when it is negative: what was freed, less what was taken and washed
+# out.
 #must_use
 fn vanaspati_nitrogen_fluxes_net_available_change(f: *VanaspatiNitrogenFluxes): f64 {
     return _vanaspati_f(_vanaspati_sum(_vanaspati_n(f.mineralization), _vanaspati_neg(_vanaspati_n(f.plant_uptake)),
@@ -221,7 +255,8 @@ fn vanaspati_nitrogen_fluxes_net_available_change(f: *VanaspatiNitrogenFluxes): 
 }
 
 # The part of a loam's pore space that holds water at a relative water content, held to 0 to 1: from wilting point over
-# saturation to field capacity over saturation. Loam is the texture whose field capacity is the best moisture for decay.
+# saturation to field capacity over saturation, 0.30 to 0.61. Loam is the texture whose field capacity is about the best
+# moisture for decay.
 #must_use
 fn _vanaspati_loam_pores(relative_water_content: f64): VanaspatiNum {
     var full, field, wilting = _vanaspati_soil_hundredths(VANASPATI_SOIL_TYPE_LOAM);
@@ -229,30 +264,103 @@ fn _vanaspati_loam_pores(relative_water_content: f64): VanaspatiNum {
     return (_vanaspati_i(wilting) + span) / _vanaspati_i(full);
 }
 
+# a - b plus what a day's decay frees, or less it when `less` is 1, all in thousandths of kg N/m2, where the two nearly
+# cancel. a and b are exact, and the rest is vanaspati_daily_nitrogen_balance's.
+#must_use
+fn _vanaspati_with_freed(a: VanaspatiNum, b: VanaspatiNum, less, organic_n: f64, temp_celsius: f64,
+  relative_water_content: f64): VanaspatiNum {
+    var full, field, wilting = _vanaspati_soil_hundredths(VANASPATI_SOIL_TYPE_LOAM);
+    var all = _vanaspati_n(organic_n) * _vanaspati_i(1000);
+    if (less == 1) { all = _vanaspati_neg(all); }
+    var freed: i64[_VANASPATI_WIDE_SLOTS];
+    var term: i64[_VANASPATI_WIDE_SLOTS];
+    var sum: i64[_VANASPATI_WIDE_SLOTS];
+    var n = _VANASPATI_WIDE_FIRST;
+    while (true) {
+        # _vanaspati_loam_pores, and then _vanaspati_mineral.
+        _vanaspati_wide_of(&sum, n, _vanaspati_unit(_vanaspati_n(relative_water_content)));
+        _vanaspati_wide_times(&sum, n, &sum, field - wilting, 1);
+        _vanaspati_wide_of(&term, n, _vanaspati_i(wilting));
+        _vanaspati_wide_add(&sum, n, &sum, &term, 0);
+        _vanaspati_wide_times(&sum, n, &sum, 1, full);
+        _vanaspati_wide_decay(&freed, n, temp_celsius, &sum);
+        # A day that would take more than there is takes all, and the sum's terms are exact.
+        _vanaspati_wide_of(&term, n, _vanaspati_i(18250));
+        if (_vanaspati_wide_cmp(n, &freed, &term) >= 0) {
+            return _vanaspati_sum(a, _vanaspati_neg(b), all, _vanaspati_zero());
+        }
+        _vanaspati_wide_of(&term, n, all);
+        _vanaspati_wide_mul(&freed, n, &freed, &term);
+        _vanaspati_wide_times(&freed, n, &freed, 1, 18250);
+        _vanaspati_wide_of(&sum, n, a);
+        _vanaspati_wide_of(&term, n, b);
+        _vanaspati_wide_add(&sum, n, &sum, &term, 1);
+        _vanaspati_wide_add(&sum, n, &sum, &freed, 0);
+        # a - b is exact where they are neighbours, so that only what is freed is off.
+        if (_vanaspati_wide_sure(&sum, freed[0], n)) { return _vanaspati_wide_num(&sum, n); }
+        n = _vanaspati_wide_next(n);
+    }
+    return _vanaspati_nan();
+}
+
 # One day of `s`: decay frees nitrogen, roots take it by vanaspati_nitrogen_uptake, and drainage washes some of the rest
-# out. `moisture_fraction` is the relative water content, 0 to 1; for decay it is turned into a loam's water-filled pore
-# space, so for another texture or a waterlogged soil use vanaspati_mineralization_rate. The other arguments are
-# vanaspati_nitrogen_uptake's and vanaspati_nitrogen_leaching's. Returns the day's fluxes.
+# out by vanaspati_nitrogen_leaching. `temp_celsius` in degrees C. `moisture_fraction` is the relative water content,
+# held to 0 to 1; for decay it is turned into a loam's water-filled pore space, so for another texture or a waterlogged
+# soil use vanaspati_mineralization_rate. The other arguments are vanaspati_nitrogen_uptake's and
+# vanaspati_nitrogen_leaching's. Returns the day's fluxes. A NaN temperature or moisture frees all the organic nitrogen
+# at once, and a NaN drainage, or a NaN soil water while any drains, empties the plants' pool.
+#must_use
 fn vanaspati_daily_nitrogen_balance(s: *VanaspatiSoilNitrogen, temp_celsius: f64, moisture_fraction: f64,
   plant_demand_kg_m2: f64, root_biomass_kg: f64, drainage_mm: f64, soil_water_mm: f64): VanaspatiNitrogenFluxes {
+    var zero = _vanaspati_zero();
+    var thousand = _vanaspati_i(1000);
     var organic = _vanaspati_n(s.organic_n);
-    var freed = _vanaspati_mineral(s.organic_n, temp_celsius, _vanaspati_loam_pores(moisture_fraction));
-    freed = _vanaspati_min(freed, organic);
-    var there = _vanaspati_n(s.available_n) + freed;
-    var taken = _vanaspati_uptake(plant_demand_kg_m2, there, root_biomass_kg, moisture_fraction);
-    # What is there less what is taken, with nothing lost when the two are near, and nothing left when they are the
-    # same.
-    if (_vanaspati_cmp(taken, there) == 0) {
-        there = _vanaspati_zero();
-    } else {
-        there = _vanaspati_sum(_vanaspati_n(s.available_n), freed, _vanaspati_neg(taken), _vanaspati_zero());
+    var available = _vanaspati_n(s.available_n);
+    var pores = _vanaspati_loam_pores(moisture_fraction);
+    var asked = _vanaspati_mineral(s.organic_n, temp_celsius, pores);
+    var freed = asked;
+    if (organic.s == 0) { freed = _vanaspati_min(asked, organic); }
+    var kept = _vanaspati_rest(organic, freed, organic.e == _VANASPATI_E_INF
+      && _vanaspati_lt(_vanaspati_mineral(1.0, temp_celsius, pores), _vanaspati_i(1)) == false);
+    # What decay frees is an f64 where it is all or nothing. Elsewhere it is rounded, and a sum it nearly cancels in is
+    # worked again.
+    var all = _vanaspati_lost(organic - asked, organic) == false && _vanaspati_is_zero(kept) != 0;
+    var rounded = all == false && _vanaspati_is_zero(freed) == 0;
+    if (rounded && _vanaspati_lost(kept, organic)) {
+        kept = _vanaspati_with_freed(organic * thousand, zero, 1, s.organic_n, temp_celsius, moisture_fraction);
+        kept = kept / thousand;
     }
-    var washed = _vanaspati_washed(there, drainage_mm, soil_water_mm);
+    var there = available + freed;
+    if (rounded && _vanaspati_lost(there, freed)) {
+        there = _vanaspati_with_freed(available * thousand, zero, 0, s.organic_n, temp_celsius, moisture_fraction);
+        there = there / thousand;
+    }
 
-    s.organic_n = _vanaspati_f(organic - freed);
-    var left = _vanaspati_unwashed(there, drainage_mm, soil_water_mm);
-    if (_vanaspati_is_nan(washed)) { left = there - there; }                 # a NaN takes all there is
-    s.available_n = _vanaspati_f(left);
+    var taken = zero;
+    var left = there;
+    var wanted = (_vanaspati_no(plant_demand_kg_m2)) == false && (_vanaspati_no(root_biomass_kg)) == false;
+    if (wanted && _vanaspati_none(there) == false) {
+        # In thousandths, where what the roots can take is exact.
+        var can = _vanaspati_n(root_biomass_kg) * _vanaspati_unit(_vanaspati_n(moisture_fraction));
+        var want = _vanaspati_min(_vanaspati_n(plant_demand_kg_m2) * thousand, can);
+        left = _vanaspati_sum(available * thousand, freed * thousand, _vanaspati_neg(want), zero);
+        if (rounded && _vanaspati_lost(left, freed * thousand)) {
+            left = _vanaspati_with_freed(available * thousand, want, 0, s.organic_n, temp_celsius, moisture_fraction);
+        }
+        left = left / thousand;
+        taken = want / thousand;
+        # More than there is, or no number, takes all of it.
+        if (_vanaspati_none(left) || (want.e >= _VANASPATI_E_INF && _vanaspati_is_nan(there) == 0)) {
+            left = zero;
+            taken = there;
+        }
+    }
+    var washed = _vanaspati_washed(left, drainage_mm, soil_water_mm);
+
+    s.organic_n = _vanaspati_f(kept);
+    var rest = _vanaspati_unwashed(left, drainage_mm, soil_water_mm);
+    if (_vanaspati_is_nan(washed) && _vanaspati_is_nan(left) == 0) { rest = zero; }       # a NaN takes all there is
+    s.available_n = _vanaspati_f(rest);
     var f: VanaspatiNitrogenFluxes;
     f.mineralization = _vanaspati_f(freed);
     f.plant_uptake = _vanaspati_f(taken);

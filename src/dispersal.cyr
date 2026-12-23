@@ -1,8 +1,8 @@
-# dispersal.cyr — how far seeds travel, and how many land at a distance.
+# dispersal.cyr — how far seeds travel, and how many go at least a distance.
 #
-# spec: dispersal.rs
+# Rust 1.0.1: src/dispersal.rs
 
-# What carries a seed.
+# What carries a seed. A function that gives a number answers NaN for any other value.
 enum VanaspatiDispersalMethod {
     VANASPATI_DISPERSAL_METHOD_WIND = 0;
     VANASPATI_DISPERSAL_METHOD_ANIMAL = 1;
@@ -27,18 +27,21 @@ fn vanaspati_dispersal_method_name(k): cstring {
 }
 
 # Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+#must_use
 fn vanaspati_dispersal_method_to_json(k, out: *VanaspatiBuf): i64 {
     return _vanaspati_json_write_variant(k, &vanaspati_dispersal_method_name, 5, out);
 }
 
 # Reads the `n` bytes at `p` as a variant into the word at `out`.
+#must_use
 fn vanaspati_dispersal_method_from_json(out, p, n, err: *VanaspatiError): i64 {
     return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_dispersal_method_name, 5);
 }
 
-# A seed: its VANASPATI_DISPERSAL_METHOD_*, its mass (g) and the speed it falls at (m/s).
+# A seed: its VANASPATI_DISPERSAL_METHOD_*, its mass (g) and the speed it falls at in still air (m/s).
 struct VanaspatiSeedProfile { method; mass_g: f64; terminal_velocity: f64; }
 
+# A seed of these numbers.
 #must_use
 fn _vanaspati_seed(method, mass_g: f64, terminal_velocity: f64): VanaspatiSeedProfile {
     var s: VanaspatiSeedProfile;
@@ -48,31 +51,36 @@ fn _vanaspati_seed(method, mass_g: f64, terminal_velocity: f64): VanaspatiSeedPr
     return s;
 }
 
-# A dandelion's: next to weightless, under its pappus.
+# A dandelion's, under its pappus: 0.63 mg, falling at 0.39 m/s (Cummins et al. 2018, Nature 562:414).
 #must_use
 fn vanaspati_seed_profile_dandelion(): VanaspatiSeedProfile {
-    return _vanaspati_seed(VANASPATI_DISPERSAL_METHOD_WIND, 0.001, 0.3);
+    return _vanaspati_seed(VANASPATI_DISPERSAL_METHOD_WIND, 0.00063, 0.39);
 }
 
-# A maple's winged samara.
+# A maple's winged samara: 0.1 g, falling at 0.9 m/s. Those of silver maple are measured at about 1.0 m/s (Sipe &
+# Linnerooth 1995).
 #must_use
 fn vanaspati_seed_profile_maple(): VanaspatiSeedProfile {
     return _vanaspati_seed(VANASPATI_DISPERSAL_METHOD_WIND, 0.1, 0.9);
 }
 
-# An acorn: heavy, and falls where it hangs.
+# An acorn: 6 g, heavy, and falls where it hangs. Its 8 m/s is the library's own, and low: the drag on a sphere like it
+# gives about 16 to 23.
 #must_use
 fn vanaspati_seed_profile_acorn(): VanaspatiSeedProfile {
     return _vanaspati_seed(VANASPATI_DISPERSAL_METHOD_GRAVITY, 6.0, 8.0);
 }
 
-# A coconut: large, and floats.
+# A coconut: 1.4 kg, large, and floats. Its 12 m/s is the library's own, and low: the drag on a sphere like it gives
+# about 35 to 50.
 #must_use
 fn vanaspati_seed_profile_coconut(): VanaspatiSeedProfile {
     return _vanaspati_seed(VANASPATI_DISPERSAL_METHOD_WATER, 1400.0, 12.0);
 }
 
-# Appends `m` as JSON.
+# Appends `m` as JSON, a NaN or an infinity as null, which the reader refuses. Returns VANASPATI_ERR_NONE,
+# VANASPATI_ERR_OUT_OF_MEMORY, or VANASPATI_ERR_INVALID_PARAMETER for a method that is no variant.
+#must_use
 fn vanaspati_seed_profile_to_json(m: *VanaspatiSeedProfile, out: *VanaspatiBuf): i64 {
     var before = out.len;
     var e = _vanaspati_buf_cstr(out, "{");
@@ -80,11 +88,11 @@ fn vanaspati_seed_profile_to_json(m: *VanaspatiSeedProfile, out: *VanaspatiBuf):
     e = e | _vanaspati_json_put_key(out, "mass_g") | _vanaspati_json_put_f64(out, m.mass_g);
     e = e | _vanaspati_json_put_key(out, "terminal_velocity") | _vanaspati_json_put_f64(out, m.terminal_velocity);
     e = e | _vanaspati_buf_cstr(out, "}");
-    if (e != VANASPATI_ERR_NONE) { out.len = before; }
-    return e;
+    return _vanaspati_json_wrote(out, before, e);
 }
 
 # Reads the `n` bytes at `p` as such a JSON document into `m`, which a failure leaves as it was.
+#must_use
 fn vanaspati_seed_profile_from_json(m: *VanaspatiSeedProfile, p, n, err: *VanaspatiError): i64 {
     var t: VanaspatiSeedProfile;
     var r: VanaspatiJson;
@@ -98,21 +106,25 @@ fn vanaspati_seed_profile_from_json(m: *VanaspatiSeedProfile, p, n, err: *Vanasp
     return e;
 }
 
-# The farthest a seed of `seed_mass_g` (g) travels (m), let go at `release_height_m` (m):
-# - by wind, the time it falls times `wind_speed_m_s` (m/s), at a speed taken from the mass alone, 4 mass^0.3 m/s (a
-#   profile's terminal_velocity is not used); 0 without wind;
+# The farthest a seed of `seed_mass_g` (g) travels (m), let go at `release_height_m` (m), by simple rules of the
+# library's own:
+# - by wind, the time it falls times `wind_speed_m_s` (m/s), at a speed taken from the mass alone, 4 mass^0.3 m/s; 0
+#   without wind. A maple key falls at half that speed, so for a winged or plumed seed take the height times the wind
+#   over its terminal_velocity;
 # - by gravity, half the height; by animals 5,000 m, by water 10,000 m;
-# - thrown, 12 / sqrt(mass).
-# 0 when the mass is 0 or below or the height is negative.
+# - thrown, 12 / sqrt(mass). Measured distances rise with the mass, and do not fall: 12 m at 0.025 g for squirting
+#   cucumber (Box et al. 2024), 45 m at about 1.2 g for the sandbox tree (Swaine & Beer 1977).
+# 0 when the mass is 0 or below or the height is negative. A NaN that the carrier's rule does not use changes nothing.
 #must_use
 fn vanaspati_dispersal_distance(method, seed_mass_g: f64, release_height_m: f64, wind_speed_m_s: f64): f64 {
-    if (seed_mass_g <= 0.0 || release_height_m < 0.0) { return 0.0; }
+    if (method < 0 || method > VANASPATI_DISPERSAL_METHOD_EXPLOSIVE) { return F64_NAN; }
+    if (_vanaspati_no(seed_mass_g) || _vanaspati_less(release_height_m, 0.0)) { return 0.0; }
     var mass = _vanaspati_n(seed_mass_g);
     var height = _vanaspati_n(release_height_m);
     var far = _vanaspati_nan();
     match method {
         VANASPATI_DISPERSAL_METHOD_WIND => {
-            if (wind_speed_m_s <= 0.0) { return 0.0; }
+            if (_vanaspati_no(wind_speed_m_s)) { return 0.0; }
             var fall = _vanaspati_i(4) * _vanaspati_pow(mass, _vanaspati_q(3, 10));
             far = height / fall * _vanaspati_n(wind_speed_m_s);
         }
@@ -128,11 +140,12 @@ fn vanaspati_dispersal_distance(method, seed_mass_g: f64, release_height_m: f64,
     return distance;
 }
 
-# The probability that a seed lands `distance_m` (m) from its parent: e^(-distance / l), with l 100 m for wind, 500 for
-# animals, 3 for gravity, 1,000 for water and 2 for a thrown seed. 0 for a negative distance.
+# The probability that a seed travels at least `distance_m` (m) from its parent: e^(-distance / l), for distances that
+# are exponential with mean l: 100 m for wind, 500 for animals, 3 for gravity, 1,000 for water and 2 for a thrown seed.
+# These are the library's own, and the 2 m does not go with vanaspati_dispersal_distance, which throws a seed of 1 g 12
+# m. 0 for a negative distance.
 #must_use
 fn vanaspati_dispersal_probability(method, distance_m: f64): f64 {
-    if (distance_m < 0.0) { return 0.0; }
     var scale = 0;
     match method {
         VANASPATI_DISPERSAL_METHOD_WIND => { scale = 100; }
@@ -142,6 +155,7 @@ fn vanaspati_dispersal_probability(method, distance_m: f64): f64 {
         VANASPATI_DISPERSAL_METHOD_EXPLOSIVE => { scale = 2; }
         _ => { return F64_NAN; }
     }
+    if (_vanaspati_less(distance_m, 0.0)) { return 0.0; }
     var prob: f64 = _vanaspati_f(_vanaspati_exp(_vanaspati_neg(_vanaspati_n(distance_m) / _vanaspati_i(scale))));
     _vanaspati_trace_of("dispersal: dispersal_probability", "method", vanaspati_dispersal_method_name(method),
       "distance_m prob", distance_m, prob);

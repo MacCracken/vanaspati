@@ -1,8 +1,8 @@
 # herbivory.cyr — what animals eat of a plant, and how it answers.
 #
-# spec: herbivory.rs
+# Rust 1.0.1: src/herbivory.rs
 
-# What an animal eats.
+# What an animal eats. A function that gives a number answers NaN for any other value.
 enum VanaspatiHerbivoryType {
     # Leaves and shoots: cattle, sheep, grasshoppers.
     VANASPATI_HERBIVORY_TYPE_GRAZING = 0;
@@ -29,11 +29,13 @@ fn vanaspati_herbivory_type_name(k): cstring {
 }
 
 # Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+#must_use
 fn vanaspati_herbivory_type_to_json(k, out: *VanaspatiBuf): i64 {
     return _vanaspati_json_write_variant(k, &vanaspati_herbivory_type_name, 4, out);
 }
 
 # Reads the `n` bytes at `p` as a variant into the word at `out`.
+#must_use
 fn vanaspati_herbivory_type_from_json(out, p, n, err: *VanaspatiError): i64 {
     return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_herbivory_type_name, 4);
 }
@@ -41,6 +43,7 @@ fn vanaspati_herbivory_type_from_json(out, p, n, err: *VanaspatiError): i64 {
 # A number for each organ of a plant: a fraction of it, or its mass in kg.
 struct VanaspatiOrgans { leaf: f64; stem: f64; root: f64; reproductive: f64; }
 
+# The four numbers as one record.
 #must_use
 fn _vanaspati_organs(leaf: f64, stem: f64, root: f64, reproductive: f64): VanaspatiOrgans {
     var o: VanaspatiOrgans;
@@ -51,8 +54,8 @@ fn _vanaspati_organs(leaf: f64, stem: f64, root: f64, reproductive: f64): Vanasp
     return o;
 }
 
-# The tenths of the leaves, the stem and the reproductive organs that an animal of a type can get at; it can get at the
-# roots when it can at none of them.
+# The tenths of the leaves, the stem and the reproductive organs that an animal of a type can get at. The rest of ten is
+# the roots', and so all of it for a value that is no type, which the callers answer first.
 #must_use
 #pure
 fn _vanaspati_reach(herbivory_type): (i64, i64, i64) {
@@ -66,17 +69,22 @@ fn _vanaspati_reach(herbivory_type): (i64, i64, i64) {
 }
 
 # The fraction of each organ that an animal of a type can get at: leaves 0.8, stem 0.1 and reproductive 0.1 for a
-# grazer, 0.5, 0.3 and 0.2 for a browser, all of the fruit or all of the roots for the other two.
+# grazer, 0.5, 0.3 and 0.2 for a browser, all of the fruit or all of the roots for the other two. Round values of the
+# library's own.
 #must_use
 fn vanaspati_organ_vulnerability(herbivory_type): VanaspatiOrgans {
+    var o = _vanaspati_organs(F64_NAN, F64_NAN, F64_NAN, F64_NAN);
     match herbivory_type {
-        VANASPATI_HERBIVORY_TYPE_GRAZING => { return _vanaspati_organs(0.8, 0.1, 0.0, 0.1); }
-        VANASPATI_HERBIVORY_TYPE_BROWSING => { return _vanaspati_organs(0.5, 0.3, 0.0, 0.2); }
-        VANASPATI_HERBIVORY_TYPE_FRUGIVORY => { return _vanaspati_organs(0.0, 0.0, 0.0, 1.0); }
-        VANASPATI_HERBIVORY_TYPE_ROOT_FEEDING => { return _vanaspati_organs(0.0, 0.0, 1.0, 0.0); }
-        _ => { return _vanaspati_organs(F64_NAN, F64_NAN, F64_NAN, F64_NAN); }
+        VANASPATI_HERBIVORY_TYPE_GRAZING => { o = _vanaspati_organs(0.8, 0.1, 0.0, 0.1); }
+        VANASPATI_HERBIVORY_TYPE_BROWSING => { o = _vanaspati_organs(0.5, 0.3, 0.0, 0.2); }
+        VANASPATI_HERBIVORY_TYPE_FRUGIVORY => { o = _vanaspati_organs(0.0, 0.0, 0.0, 1.0); }
+        VANASPATI_HERBIVORY_TYPE_ROOT_FEEDING => { o = _vanaspati_organs(0.0, 0.0, 1.0, 0.0); }
+        _ => { }
     }
-    return _vanaspati_organs(F64_NAN, F64_NAN, F64_NAN, F64_NAN);
+    _vanaspati_trace_of("herbivory: organ_vulnerability", "herbivory_type",
+      vanaspati_herbivory_type_name(herbivory_type), "leaf stem root reproductive", o.leaf, o.stem, o.root,
+      o.reproductive);
+    return o;
 }
 
 # What an animal takes of each organ (kg): its mass, times vanaspati_organ_vulnerability, times `intensity`, the
@@ -90,8 +98,7 @@ fn vanaspati_biomass_removal(leaf_kg: f64, stem_kg: f64, root_kg: f64, reproduct
     var eaten = _vanaspati_unit(_vanaspati_n(intensity));
     if (_vanaspati_none(eaten)) { return _vanaspati_organs(0.0, 0.0, 0.0, 0.0); }
     var leaf, stem, fruit = _vanaspati_reach(herbivory_type);
-    var root = 0;
-    if (herbivory_type == VANASPATI_HERBIVORY_TYPE_ROOT_FEEDING) { root = 10; }
+    var root = 10 - leaf - stem - fruit;
     var o: VanaspatiOrgans;
     o.leaf = _vanaspati_f(_vanaspati_times(_vanaspati_n(leaf_kg) * eaten, leaf, 10));
     o.stem = _vanaspati_f(_vanaspati_times(_vanaspati_n(stem_kg) * eaten, stem, 10));
@@ -111,13 +118,9 @@ fn vanaspati_total_biomass_removed(leaf_kg: f64, stem_kg: f64, root_kg: f64, rep
     var eaten = _vanaspati_unit(_vanaspati_n(intensity));
     if (_vanaspati_none(eaten)) { return 0.0; }
     var leaf, stem, fruit = _vanaspati_reach(herbivory_type);
-    var tenths = _vanaspati_n(leaf_kg) * _vanaspati_i(leaf) + _vanaspati_n(stem_kg) * _vanaspati_i(stem);
-    tenths = tenths + _vanaspati_n(reproductive_kg) * _vanaspati_i(fruit);
-    if (herbivory_type == VANASPATI_HERBIVORY_TYPE_ROOT_FEEDING) { tenths = _vanaspati_n(root_kg) * _vanaspati_i(10); }
-    # An organ of NaN or infinite mass makes the sum NaN even when it is one the feeder leaves: 0 of it is no number.
-    var none = _vanaspati_zero();
-    tenths = tenths + (_vanaspati_n(leaf_kg) + _vanaspati_n(stem_kg)) * none;
-    tenths = tenths + (_vanaspati_n(root_kg) + _vanaspati_n(reproductive_kg)) * none;
+    var root = 10 - leaf - stem - fruit;
+    var tenths = _vanaspati_sum(_vanaspati_n(leaf_kg) * _vanaspati_i(leaf), _vanaspati_n(stem_kg) * _vanaspati_i(stem),
+      _vanaspati_n(root_kg) * _vanaspati_i(root), _vanaspati_n(reproductive_kg) * _vanaspati_i(fruit));
     var total: f64 = _vanaspati_f(tenths * eaten / _vanaspati_i(10));
     _vanaspati_trace_of("herbivory: total_biomass_removed", "herbivory_type",
       vanaspati_herbivory_type_name(herbivory_type), "intensity total", intensity, total);
@@ -125,9 +128,11 @@ fn vanaspati_total_biomass_removed(leaf_kg: f64, stem_kg: f64, root_kg: f64, rep
 }
 
 # What defoliation does to growth, as a multiple of an undamaged plant's: a hump that a light grazing earns, 1 + 8 c d
-# (0.5 - d) up to d = 0.5, and a straight fall from there, 1 + c (1 - 2 d) (the shape of McNaughton 1979 and Hilbert et
-# al. 1981). It is 1 + c/2 at a quarter, 1 at a half and 1 - c for a plant stripped bare. `defoliation_fraction` is d,
-# held to 0 to 1, and `compensation_capacity` c, held to 0 to 0.5: 0.3 to 0.5 for grasses, 0.1 to 0.2 for trees.
+# (0.5 - d) up to d = 0.5, and a straight fall from there, 1 + c (1 - 2 d). It is 1 + c/2 at a quarter, 1 at a half and
+# 1 - c for a plant stripped bare. The curve is the library's own. McNaughton (1979) has moderate grazing raise growth
+# too, but very intense grazing leave it as it was. `defoliation_fraction` is d, held to 0 to 1, and
+# `compensation_capacity` c, held to 0 to 0.5: 0.3 to 0.5 for grasses, 0.1 to 0.2 for trees, also the library's own. A
+# NaN in either gives 0, no growth.
 #must_use
 fn vanaspati_compensatory_growth_factor(defoliation_fraction: f64, compensation_capacity: f64): f64 {
     var one = _vanaspati_i(1);
@@ -143,7 +148,8 @@ fn vanaspati_compensatory_growth_factor(defoliation_fraction: f64, compensation_
 }
 
 # The probability that defoliation kills: ((d - 0.7) / 0.3)^2 times the vulnerability, and 0 up to d = 0.7. Both are
-# held to 0 to 1; the vulnerability is about 1 for a seedling, 0.3 for a grown tree and 0.1 for a grass.
+# held to 0 to 1; the vulnerability is about 1 for a seedling, 0.3 for a grown tree and 0.1 for a grass. The curve and
+# these numbers are the library's own.
 #must_use
 fn vanaspati_herbivory_mortality(defoliation_fraction: f64, vulnerability: f64): f64 {
     var d = _vanaspati_unit(_vanaspati_n(defoliation_fraction));

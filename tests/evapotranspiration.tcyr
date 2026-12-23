@@ -118,7 +118,7 @@ fn test_reference_et_winter_low(): i64 {
 }
 
 # The full FAO-56 Eq. 3, with the density of air from the gas law and a surface resistance of 70 s/m, is within 1% of
-# the paper's rounded Eq. 6, whose 900 is 891 unrounded. 1.0.1 gave Eq. 3 for the reference; Eq. 6 defines it.
+# the paper's rounded Eq. 6, whose 900 is 891 unrounded.
 fn test_pm_near_reference_et(): i64 {
     var rn: f64[4];
     var t: f64[4];
@@ -145,10 +145,27 @@ fn test_reference_et_example_18(): i64 {
     return 0;
 }
 
-# With nothing open to the air no vapour passes at all; 1.0.1 has f32::MAX.
+# With nothing open to the air no vapour passes at all.
 fn test_surface_resistance_with_nothing_to_divide_by(): i64 {
     same(vanaspati_surface_resistance(0.0, 4.0), F64_INFINITY, "surface resistance zero conductance");
     same(vanaspati_surface_resistance(0.25, 0.0), F64_INFINITY, "surface resistance zero lai");
+    return 0;
+}
+
+# At -237.3 degrees C the slope's formula has its pole, and at -273 the air its end.
+fn test_no_meaning(): i64 {
+    var x: f64 = vanaspati_reference_et(10.0, -237.3, 1.0, 2.0);
+    assert_eq(load64(&x), 0x401051EB851EB852, "reference ET at the pole: 0.408 x 10");
+    same(vanaspati_reference_et(10.0, F64_NAN, 1.0, 2.0), 0.0, "reference ET: NaN temperature");
+    same(vanaspati_reference_et(10.0, F64_INFINITY, 1.0, 2.0), 0.0, "reference ET: endless heat");
+    same(vanaspati_reference_et(10.0, -273.0, 1.0, 2.0), 0.0, "reference ET at -273 degrees C");
+    same(vanaspati_reference_et(0.0, -300.0, 1.0, 2.0), 0.0, "reference ET below it");
+    same(vanaspati_penman_monteith_et(10.0, 0.0, F64_NAN, 1.0, 2.0, 70.0, 101.3), 0.0, "ET: NaN temperature");
+    same(vanaspati_penman_monteith_et(10.0, 0.0, F64_INFINITY, 1.0, 2.0, 70.0, 101.3), 0.0, "ET: endless heat");
+    same(vanaspati_penman_monteith_et(10.0, 0.0, -273.0, 1.0, 2.0, 70.0, 101.3), 0.0, "ET at -273 degrees C");
+    same(vanaspati_penman_monteith_et(15.0, 0.0, 20.0, 1.0, 2.0, 70.0, -1.0), 0.0, "ET: a pressure below 0");
+    same(vanaspati_penman_monteith_et(15.0, 0.0, 20.0, 1.0, 2.0, 70.0, 0.0), 6.122448979591836,
+      "ET in no air: 15 / 2.45");
     return 0;
 }
 
@@ -173,6 +190,7 @@ fn main() {
     test_pm_near_reference_et();
     test_reference_et_example_18();
     test_surface_resistance_with_nothing_to_divide_by();
+    test_no_meaning();
     return assert_summary();
 }
 

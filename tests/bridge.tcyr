@@ -212,8 +212,7 @@ fn test_wet_bulb_onset(): i64 {
 
 fn test_wind_boundary_conductance_basic(): i64 {
     var gb: f64 = vanaspati_wind_to_boundary_conductance(2.0, 0.05);
-    less(0.5, gb, "wind boundary conductance basic");
-    less(gb, 1.5, "wind boundary conductance basic");
+    same(gb, 1.095673308974897, "wind boundary conductance basic");
     return 0;
 }
 
@@ -320,7 +319,7 @@ fn test_soil_water_growth_stress_wet(): i64 {
 
 fn test_soil_water_growth_stress_moderate(): i64 {
     var f: f64 = vanaspati_soil_water_to_growth_stress(0.3);
-    near(f, 0.5, 0.01, "soil water growth stress moderate");
+    same(f, 0.5357142857142857, "soil water growth stress moderate: 0.3 / 0.56");
     return 0;
 }
 

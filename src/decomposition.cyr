@@ -1,8 +1,8 @@
 # decomposition.cyr — litter rotting, the nitrogen it gives up, and the carbon of the soil in three pools.
 #
-# spec: decomposition.rs
+# Rust 1.0.1: src/decomposition.rs
 
-# What is rotting.
+# What is rotting. A function that gives a number answers NaN for any other value.
 enum VanaspatiLitterType {
     # Leaves: fast.
     VANASPATI_LITTER_TYPE_LEAF = 0;
@@ -29,23 +29,31 @@ fn vanaspati_litter_type_name(k): cstring {
 }
 
 # Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+#must_use
 fn vanaspati_litter_type_to_json(k, out: *VanaspatiBuf): i64 {
     return _vanaspati_json_write_variant(k, &vanaspati_litter_type_name, 4, out);
 }
 
 # Reads the `n` bytes at `p` as a variant into the word at `out`.
+#must_use
 fn vanaspati_litter_type_from_json(out, p, n, err: *VanaspatiError): i64 {
     return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_litter_type_name, 4);
 }
 
 # A litter's decay constant k at 25 degrees C and the best moisture (per year): 1.5 for leaves (half gone in about 5.5
-# months), 0.8 for fine roots (10), 0.1 for wood (7 years) and 3 for fruit and seeds (3 months). Round values within the
-# spread of the global syntheses of litter decay (Zhang et al. 2008, Cornwell et al. 2008).
+# months), 0.8 for fine roots (10 months), 0.1 for wood (7 years) and 3 for fruit and seeds (3 months). Round values of
+# the library's own. Rates measured in the field, each in its own climate, run from 0.006 to 4.99 a year, with means
+# near 0.8 for broad leaves, 0.4 for roots and 0.07 for wood (Zhang et al. 2008, read off its Fig. 4); roots under 2 mm
+# average 0.75 (Zhang & Wang 2015). Neither paper has a mean for fruit or seeds.
 #must_use
 fn vanaspati_base_decomposition_rate(litter_type): f64 {
-    return _vanaspati_f(_vanaspati_litter_rate(litter_type));
+    var rate: f64 = _vanaspati_f(_vanaspati_litter_rate(litter_type));
+    _vanaspati_trace_of("decomposition: base_decomposition_rate", "litter_type",
+      vanaspati_litter_type_name(litter_type), "rate", rate);
+    return rate;
 }
 
+# vanaspati_base_decomposition_rate unrounded (per year), or NaN for no litter.
 #must_use
 fn _vanaspati_litter_rate(litter_type): VanaspatiNum {
     match litter_type {
@@ -58,8 +66,9 @@ fn _vanaspati_litter_rate(litter_type): VanaspatiNum {
     return _vanaspati_nan();
 }
 
-# What temperature does to decay in soil or litter, as a multiple of the rate at 25 degrees C: 2^((T - 25) / 10), and 0
-# below 0 degrees C, where the soil is frozen.
+# What temperature does to decay in soil or litter, as a multiple of the rate at 25 degrees C: 2^((T - 25) / 10), which
+# JULES has by default for the respiration of soil (Clark et al. 2011, Eq. 65), without an upper limit. 0 below 0
+# degrees C, where the soil is taken as frozen: a step of the library's own, down from 0.18.
 #must_use
 fn vanaspati_temperature_decomposition_factor(temp_celsius: f64): f64 {
     var factor: f64 = _vanaspati_f(_vanaspati_soil_warmth(temp_celsius));
@@ -67,14 +76,17 @@ fn vanaspati_temperature_decomposition_factor(temp_celsius: f64): f64 {
     return factor;
 }
 
+# vanaspati_temperature_decomposition_factor unrounded.
 #must_use
 fn _vanaspati_soil_warmth(temp_celsius: f64): VanaspatiNum {
-    if (temp_celsius < 0.0) { return _vanaspati_zero(); }
+    if (_vanaspati_less(temp_celsius, 0.0)) { return _vanaspati_zero(); }
     return _vanaspati_exp2((_vanaspati_n(temp_celsius) - _vanaspati_i(25)) / _vanaspati_i(10));
 }
 
-# What moisture does to decay, 0 to 1: the bell e^(-(m - 0.6)^2 / 0.08), best at 0.6, which is about field capacity.
-# `moisture_fraction` is the part of the pore space that holds water, held to 0 to 1.
+# What moisture does to decay, 0.011 to 1: the bell e^(-(m - 0.6)^2 / 0.08), best with 60% of the pore space full of
+# water (Linn & Doran 1984), which is about a loam's field capacity; a sand's is 22% and a clay's 84%. The bell and its
+# width are the library's own. `moisture_fraction` is the share of the pore space that holds water (water_content_mm /
+# saturation_mm), held to 0 to 1, not the relative water content.
 #must_use
 fn vanaspati_moisture_decomposition_factor(moisture_fraction: f64): f64 {
     var factor: f64 = _vanaspati_f(_vanaspati_soil_damp(_vanaspati_n(moisture_fraction)));
@@ -83,14 +95,41 @@ fn vanaspati_moisture_decomposition_factor(moisture_fraction: f64): f64 {
     return factor;
 }
 
+# vanaspati_moisture_decomposition_factor unrounded: 25 / 2 is 1 / 0.08.
 #must_use
 fn _vanaspati_soil_damp(moisture: VanaspatiNum): VanaspatiNum {
     var off = _vanaspati_unit(moisture) - _vanaspati_q(3, 5);
     return _vanaspati_exp(_vanaspati_neg(off * off * _vanaspati_i(25) / _vanaspati_i(2)));
 }
 
+# The two factors' product in r, a wide number of `n` words, for `temp_celsius` of 0 or above and the wide `pores` at
+# least 0 and at most 1: e^(ln 2 (T - 25) / 10 - (5 m - 3)^2 / 2). Neither exponent is above 2^20: it is asked
+# for only where the product is below 365,001, or 128 bits cannot tell it from that.
+fn _vanaspati_wide_decay(r, n, temp_celsius: f64, pores): i64 {
+    var warmth: i64[_VANASPATI_WIDE_SLOTS];
+    var damp: i64[_VANASPATI_WIDE_SLOTS];
+    var term: i64[_VANASPATI_WIDE_SLOTS];
+    _vanaspati_wide_of(&warmth, n, _vanaspati_n(temp_celsius));
+    _vanaspati_wide_of(&term, n, _vanaspati_i(25));
+    _vanaspati_wide_add(&warmth, n, &warmth, &term, 1);
+    _vanaspati_wide_ln2(&term, n);
+    _vanaspati_wide_mul(&warmth, n, &warmth, &term);
+    _vanaspati_wide_times(&warmth, n, &warmth, 1, 10);
+    _vanaspati_wide_times(&damp, n, pores, 5, 1);
+    _vanaspati_wide_of(&term, n, _vanaspati_i(3));
+    _vanaspati_wide_add(&damp, n, &damp, &term, 1);
+    _vanaspati_wide_mul(&damp, n, &damp, &damp);
+    _vanaspati_wide_times(&damp, n, &damp, 1, 2);
+    _vanaspati_wide_add(&warmth, n, &warmth, &damp, 1);
+    _vanaspati_wide_expm1(&warmth, n, &warmth);
+    _vanaspati_wide_of(&term, n, _vanaspati_i(1));
+    return _vanaspati_wide_add(r, n, &warmth, &term, 0);
+}
+
 # A litter's decay constant (per day) at a temperature (degrees C) and a moisture: its yearly constant over 365, times
-# vanaspati_temperature_decomposition_factor and vanaspati_moisture_decomposition_factor.
+# vanaspati_temperature_decomposition_factor and vanaspati_moisture_decomposition_factor. `moisture_fraction` is the
+# share of the pore space that holds water (water_content_mm / saturation_mm), held to 0 to 1, not the relative water
+# content.
 #must_use
 fn vanaspati_daily_decomposition_rate(litter_type, temp_celsius: f64, moisture_fraction: f64): f64 {
     var here = _vanaspati_soil_warmth(temp_celsius) * _vanaspati_soil_damp(_vanaspati_n(moisture_fraction));
@@ -101,12 +140,12 @@ fn vanaspati_daily_decomposition_rate(litter_type, temp_celsius: f64, moisture_f
     return k_daily;
 }
 
-# What is left (kg) of `initial_mass_kg` (kg) after `days` days of decay at `rate_per_day` (per day): m e^(-k t). The
-# mass itself, or 0 for a negative one, when no time has passed.
+# What is left (kg) of `initial_mass_kg` (kg) after `days` days of decay at `rate_per_day` (per day): m e^(-k t). A
+# negative rate is growth. When `days` is 0 or below it is the mass itself, a NaN being 0. 0 for a mass of 0 or below.
 #must_use
 fn vanaspati_remaining_mass(initial_mass_kg: f64, rate_per_day: f64, days: f64): f64 {
     var m = _vanaspati_some(initial_mass_kg);
-    if (initial_mass_kg <= 0.0 || days <= 0.0) { return _vanaspati_f(m); }
+    if (_vanaspati_no(initial_mass_kg) || _vanaspati_no(days)) { return _vanaspati_f(m); }
     var gone = _vanaspati_neg(_vanaspati_n(rate_per_day) * _vanaspati_n(days));
     var mass: f64 = _vanaspati_f(_vanaspati_n(initial_mass_kg) * _vanaspati_exp(gone));
     _vanaspati_trace("decomposition: remaining_mass", "initial_mass_kg rate_per_day days mass", initial_mass_kg,
@@ -114,10 +153,11 @@ fn vanaspati_remaining_mass(initial_mass_kg: f64, rate_per_day: f64, days: f64):
     return mass;
 }
 
-# What decay has taken (kg) in the same time: m (1 - e^(-k t)).
+# What decay has taken (kg) in the same time: m (1 - e^(-k t)), negative for a negative rate. 0 when the mass or the
+# days are 0 or below.
 #must_use
 fn vanaspati_mass_decomposed(initial_mass_kg: f64, rate_per_day: f64, days: f64): f64 {
-    if (initial_mass_kg <= 0.0 || days <= 0.0) { return 0.0; }
+    if (_vanaspati_no(initial_mass_kg) || _vanaspati_no(days)) { return 0.0; }
     var x = _vanaspati_n(rate_per_day) * _vanaspati_n(days);
     var mass: f64 = _vanaspati_f(_vanaspati_n(initial_mass_kg) * _vanaspati_taken(x));
     _vanaspati_trace("decomposition: mass_decomposed", "initial_mass_kg rate_per_day days mass", initial_mass_kg,
@@ -125,11 +165,12 @@ fn vanaspati_mass_decomposed(initial_mass_kg: f64, rate_per_day: f64, days: f64)
     return mass;
 }
 
-# The nitrogen (kg) that `decomposed_mass_kg` (kg) of litter gives up: 45% of it is carbon, and `carbon_nitrogen_ratio`
-# that carbon over its nitrogen: 30 to 60 for leaves, 200 to 500 for wood. 0 when either is 0 or below.
+# The nitrogen (kg) that `decomposed_mass_kg` (kg) of litter gives up. A simplification: nitrogen leaves in step with
+# the mass, 45% of which is taken as carbon. `carbon_nitrogen_ratio` is that carbon over its nitrogen: 30 to 60 for
+# leaves, 200 to 500 for wood, round values. 0 when either is 0 or below.
 #must_use
 fn vanaspati_nitrogen_release(decomposed_mass_kg: f64, carbon_nitrogen_ratio: f64): f64 {
-    if (decomposed_mass_kg <= 0.0 || carbon_nitrogen_ratio <= 0.0) { return 0.0; }
+    if (_vanaspati_no(decomposed_mass_kg) || _vanaspati_no(carbon_nitrogen_ratio)) { return 0.0; }
     var carbon = _vanaspati_n(decomposed_mass_kg) * _vanaspati_i(9) / _vanaspati_i(20);
     var n_released: f64 = _vanaspati_f(carbon / _vanaspati_n(carbon_nitrogen_ratio));
     _vanaspati_trace("decomposition: nitrogen_release", "decomposed_mass_kg carbon_nitrogen_ratio n_released",
@@ -140,7 +181,7 @@ fn vanaspati_nitrogen_release(decomposed_mass_kg: f64, carbon_nitrogen_ratio: f6
 # The days in which half of a litter goes, ln 2 / k with k `rate_per_day` (per day). Infinity when k is 0 or below.
 #must_use
 fn vanaspati_half_life_days(rate_per_day: f64): f64 {
-    if (rate_per_day <= 0.0) { return F64_INFINITY; }
+    if (_vanaspati_no(rate_per_day)) { return F64_INFINITY; }
     var t: f64 = _vanaspati_f(_vanaspati_ln2() / _vanaspati_n(rate_per_day));
     _vanaspati_trace("decomposition: half_life_days", "rate_per_day t", rate_per_day, t);
     return t;
@@ -148,13 +189,14 @@ fn vanaspati_half_life_days(rate_per_day: f64): f64 {
 
 # ── Soil carbon ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-# A pool of soil organic matter, as CENTURY has them (Parton et al. 1987).
+# A pool of soil organic matter, and the time in which the field turns it over, as CENTURY has them (Parton et al.
+# 1987). A function that gives a number answers NaN for any other value.
 enum VanaspatiSomPool {
-    # Microbes and what they live on: turned over in 1 to 5 years.
+    # Live microbes, what they make, and what else goes fast: 1 to 5 years.
     VANASPATI_SOM_POOL_ACTIVE = 0;
-    # What the soil shields: in 20 to 40 years.
+    # What the soil shields, or what resists decay: 20 to 40 years.
     VANASPATI_SOM_POOL_SLOW = 1;
-    # What resists: in 200 to 1,500 years.
+    # What resists it most: 200 to 1,500 years.
     VANASPATI_SOM_POOL_PASSIVE = 2;
 }
 
@@ -172,11 +214,13 @@ fn vanaspati_som_pool_name(k): cstring {
 }
 
 # Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+#must_use
 fn vanaspati_som_pool_to_json(k, out: *VanaspatiBuf): i64 {
     return _vanaspati_json_write_variant(k, &vanaspati_som_pool_name, 3, out);
 }
 
 # Reads the `n` bytes at `p` as a variant into the word at `out`.
+#must_use
 fn vanaspati_som_pool_from_json(out, p, n, err: *VanaspatiError): i64 {
     return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_som_pool_name, 3);
 }
@@ -184,7 +228,7 @@ fn vanaspati_som_pool_from_json(out, p, n, err: *VanaspatiError): i64 {
 # A soil's organic carbon in the three pools, in kg C/m2.
 struct VanaspatiSoilCarbon { active: f64; slow: f64; passive: f64; }
 
-# Such a soil; a negative pool is empty.
+# Such a soil, from its three pools in kg C/m2; a negative one, or a NaN, is empty.
 #must_use
 fn vanaspati_soil_carbon_new(active: f64, slow: f64, passive: f64): VanaspatiSoilCarbon {
     var s: VanaspatiSoilCarbon;
@@ -194,13 +238,14 @@ fn vanaspati_soil_carbon_new(active: f64, slow: f64, passive: f64): VanaspatiSoi
     return s;
 }
 
-# A temperate forest's.
+# A temperate forest's: 0.5, 3 and 8 kg C/m2. The two presets are round values of the library's own, with about 70% in
+# the passive pool; CENTURY's manual has 30 to 40% there and about 55% in the slow (Metherell et al. 1993).
 #must_use
 fn vanaspati_soil_carbon_temperate_forest(): VanaspatiSoilCarbon {
     return vanaspati_soil_carbon_new(0.5, 3.0, 8.0);
 }
 
-# A grassland's.
+# A grassland's: 0.3, 2 and 5 kg C/m2.
 #must_use
 fn vanaspati_soil_carbon_grassland(): VanaspatiSoilCarbon {
     return vanaspati_soil_carbon_new(0.3, 2.0, 5.0);
@@ -213,7 +258,9 @@ fn vanaspati_soil_carbon_total(s: *VanaspatiSoilCarbon): f64 {
         _vanaspati_zero()));
 }
 
-# Appends `m` as JSON.
+# Appends `m` as JSON, a NaN or an infinity as null, which the reader refuses. Returns VANASPATI_ERR_NONE or
+# VANASPATI_ERR_OUT_OF_MEMORY.
+#must_use
 fn vanaspati_soil_carbon_to_json(m: *VanaspatiSoilCarbon, out: *VanaspatiBuf): i64 {
     var before = out.len;
     var e = _vanaspati_buf_cstr(out, "{");
@@ -221,11 +268,11 @@ fn vanaspati_soil_carbon_to_json(m: *VanaspatiSoilCarbon, out: *VanaspatiBuf): i
     e = e | _vanaspati_json_put_key(out, "slow") | _vanaspati_json_put_f64(out, m.slow);
     e = e | _vanaspati_json_put_key(out, "passive") | _vanaspati_json_put_f64(out, m.passive);
     e = e | _vanaspati_buf_cstr(out, "}");
-    if (e != VANASPATI_ERR_NONE) { out.len = before; }
-    return e;
+    return _vanaspati_json_wrote(out, before, e);
 }
 
 # Reads the `n` bytes at `p` as such a JSON document into `m`, which a failure leaves as it was.
+#must_use
 fn vanaspati_soil_carbon_from_json(m: *VanaspatiSoilCarbon, p, n, err: *VanaspatiError): i64 {
     var t: VanaspatiSoilCarbon;
     var r: VanaspatiJson;
@@ -239,38 +286,52 @@ fn vanaspati_soil_carbon_from_json(m: *VanaspatiSoilCarbon, p, n, err: *Vanaspat
 }
 
 # A pool's turnover (per year): 0.5, 0.02 and 0.001 for the active, slow and passive pools, residence times of 2, 50 and
-# 1,000 years. A simplification: those are residence times in the field, and here they stand for 25 degrees C and the
-# best moisture, so a cooler or drier soil turns over more slowly still. CENTURY's own greatest rates are 7.3, 0.2 and
-# 0.0066.
+# 1,000 years. Round values of the library's own, near the field's; the slow pool's 50 years is past the 20 to 40 of
+# Parton et al. 1987, and at the top of the 20 to 50 in the manual of CENTURY 4.0 (Metherell et al. 1993). A
+# simplification: these times are the field's, and here they stand for 25 degrees C and the best moisture, so a cooler,
+# drier or wetter soil turns over more slowly still. CENTURY's own greatest rates, at 35 degrees C, are 7.3 (in pure
+# sand), 0.2 and 0.0066 by that manual.
 #must_use
 fn vanaspati_som_turnover_rate(pool): f64 {
-    return _vanaspati_f(_vanaspati_som_rate(pool));
+    var years = _vanaspati_som_years(pool);
+    if (years == 0) { return F64_NAN; }
+    var rate: f64 = _vanaspati_f(_vanaspati_q(1, years));
+    _vanaspati_trace_of("decomposition: som_turnover_rate", "pool", vanaspati_som_pool_name(pool), "rate", rate);
+    return rate;
 }
 
+# The pools' residence times (years), or 0 for no pool.
 #must_use
-fn _vanaspati_som_rate(pool): VanaspatiNum {
+#pure
+fn _vanaspati_som_years(pool): i64 {
     match pool {
-        VANASPATI_SOM_POOL_ACTIVE => { return _vanaspati_q(1, 2); }
-        VANASPATI_SOM_POOL_SLOW => { return _vanaspati_q(1, 50); }
-        VANASPATI_SOM_POOL_PASSIVE => { return _vanaspati_q(1, 1000); }
-        _ => { return _vanaspati_nan(); }
+        VANASPATI_SOM_POOL_ACTIVE => { return 2; }
+        VANASPATI_SOM_POOL_SLOW => { return 50; }
+        VANASPATI_SOM_POOL_PASSIVE => { return 1000; }
+        _ => { return 0; }
     }
-    return _vanaspati_nan();
+    return 0;
 }
 
 # Where the carbon that leaves a pool goes: the fraction to the next slower pool and the fraction respired. The rest
-# goes back to the active one. By CENTURY (Parton et al. 1987): 0.40 and 0.60 from the active pool, whose 0.4% to the
-# passive goes with the 0.40, 0.03 and 0.55 from the slow, none and 0.55 from the passive. `var next, respired =
-# vanaspati_som_transfer_fractions(pool);`.
+# goes back to the active one. By Parton et al. 1987, Fig. 1: 0.03 and 0.55 from the slow pool, none and 0.55 from the
+# passive. From the active pool that model respires 0.85 - 0.68 T, with T the soil's fraction of silt and clay, and
+# sends 0.004 to the passive pool and the rest to the slow. A simplification: here 0.60 is respired in every soil, which
+# is that model's at a T of 0.37, a sandy loam, and 0.40 goes to the slow pool, the 0.004 with it.
+# `var next, respired = vanaspati_som_transfer_fractions(pool);`.
 #must_use
 fn vanaspati_som_transfer_fractions(pool): (f64, f64) {
+    var next: f64 = F64_NAN;
+    var respired: f64 = F64_NAN;
     match pool {
-        VANASPATI_SOM_POOL_ACTIVE => { return (0.4, 0.6); }
-        VANASPATI_SOM_POOL_SLOW => { return (0.03, 0.55); }
-        VANASPATI_SOM_POOL_PASSIVE => { return (0.0, 0.55); }
-        _ => { return (F64_NAN, F64_NAN); }
+        VANASPATI_SOM_POOL_ACTIVE => { next = 0.4; respired = 0.6; }
+        VANASPATI_SOM_POOL_SLOW => { next = 0.03; respired = 0.55; }
+        VANASPATI_SOM_POOL_PASSIVE => { next = 0.0; respired = 0.55; }
+        _ => { }
     }
-    return (F64_NAN, F64_NAN);
+    _vanaspati_trace_of("decomposition: som_transfer_fractions", "pool", vanaspati_som_pool_name(pool),
+      "next respired", next, respired);
+    return (next, respired);
 }
 
 # A day's soil carbon, in kg C/m2: what was respired, what went from the active pool to the slow and from the slow to
@@ -280,7 +341,9 @@ struct VanaspatiSomFluxes {
     heterotrophic_respiration: f64; active_to_slow: f64; slow_to_passive: f64; litter_to_active: f64;
 }
 
-# Appends `m` as JSON.
+# Appends `m` as JSON, a NaN or an infinity as null, which the reader refuses. Returns VANASPATI_ERR_NONE or
+# VANASPATI_ERR_OUT_OF_MEMORY.
+#must_use
 fn vanaspati_som_fluxes_to_json(m: *VanaspatiSomFluxes, out: *VanaspatiBuf): i64 {
     var before = out.len;
     var e = _vanaspati_buf_cstr(out, "{");
@@ -290,11 +353,11 @@ fn vanaspati_som_fluxes_to_json(m: *VanaspatiSomFluxes, out: *VanaspatiBuf): i64
     e = e | _vanaspati_json_put_key(out, "slow_to_passive") | _vanaspati_json_put_f64(out, m.slow_to_passive);
     e = e | _vanaspati_json_put_key(out, "litter_to_active") | _vanaspati_json_put_f64(out, m.litter_to_active);
     e = e | _vanaspati_buf_cstr(out, "}");
-    if (e != VANASPATI_ERR_NONE) { out.len = before; }
-    return e;
+    return _vanaspati_json_wrote(out, before, e);
 }
 
 # Reads the `n` bytes at `p` as such a JSON document into `m`, which a failure leaves as it was.
+#must_use
 fn vanaspati_som_fluxes_from_json(m: *VanaspatiSomFluxes, p, n, err: *VanaspatiError): i64 {
     var t: VanaspatiSomFluxes;
     var r: VanaspatiJson;
@@ -308,28 +371,155 @@ fn vanaspati_som_fluxes_from_json(m: *VanaspatiSomFluxes, p, n, err: *VanaspatiE
     return e;
 }
 
-# What a day takes from a pool that holds `held`, at `here` times its best rate; never more than there is.
+# Of what leaves the pool `from`, the hundredths that go to the pool `to`: vanaspati_som_transfer_fractions, and the
+# rest of it back to the active pool.
 #must_use
-fn _vanaspati_som_gone(held: VanaspatiNum, pool, here: VanaspatiNum): VanaspatiNum {
-    var zero = _vanaspati_zero();
-    var gone = held * _vanaspati_som_rate(pool) * here / _vanaspati_i(365);
-    return _vanaspati_clamp(gone, zero, _vanaspati_max(held, zero));
+#pure
+fn _vanaspati_som_share(from, to): i64 {
+    if (from == VANASPATI_SOM_POOL_ACTIVE && to == VANASPATI_SOM_POOL_SLOW) { return 40; }
+    if (from == VANASPATI_SOM_POOL_SLOW && to == VANASPATI_SOM_POOL_PASSIVE) { return 3; }
+    if (from == VANASPATI_SOM_POOL_SLOW && to == VANASPATI_SOM_POOL_ACTIVE) { return 42; }
+    if (from == VANASPATI_SOM_POOL_PASSIVE && to == VANASPATI_SOM_POOL_ACTIVE) { return 45; }
+    return 0;
 }
 
-# One day of `s`: `litter_input_kg_c_m2` (kg C/m2) joins the active pool, and then each pool loses its turnover's share,
-# times what temperature (degrees C) and moisture (0 to 1) do to decay, to respiration, to the next pool and back to the
-# active one, by vanaspati_som_transfer_fractions. Returns the day's fluxes.
+# What a day's decay would take from the pool `pool` if it had enough, when it holds `held`, with `here` as in
+# vanaspati_daily_som_turnover. In a frozen soil that is nothing, of an endless pool too.
+#must_use
+fn _vanaspati_som_asked(held: VanaspatiNum, here: VanaspatiNum, pool): VanaspatiNum {
+    if (held.e == _VANASPATI_E_INF && _vanaspati_is_zero(here) != 0) { return here; }
+    return held * here / _vanaspati_i(_vanaspati_som_years(pool));
+}
+
+# What a day takes from a pool that holds `held`, when it would take `asked`: never more than there is.
+#must_use
+fn _vanaspati_som_gone(held: VanaspatiNum, asked: VanaspatiNum): VanaspatiNum {
+    return _vanaspati_clamp(asked, _vanaspati_zero(), _vanaspati_max(held, _vanaspati_zero()));
+}
+
+# What that leaves of the pool `pool`, before anything comes in.
+#must_use
+fn _vanaspati_som_rest(held: VanaspatiNum, gone: VanaspatiNum, here: VanaspatiNum, pool): VanaspatiNum {
+    return _vanaspati_rest(held, gone, _vanaspati_lt(here, _vanaspati_i(_vanaspati_som_years(pool))) == false);
+}
+
+# Whether `left`, what is in a pool after the day, is less than 128 bits can tell of `held`: because nearly all of it
+# went, or because it held less than nothing and nearly that much came.
+#must_use
+fn _vanaspati_som_near(left: VanaspatiNum, held: VanaspatiNum, asked: VanaspatiNum): bool {
+    if (_vanaspati_lost(left, held) == false) { return false; }
+    return held.s == 1 || _vanaspati_lost(held - asked, held);
+}
+
+# `parts` times `held`: none, when there are no parts, of an endless pool or a NaN too.
+#must_use
+fn _vanaspati_som_part(held: VanaspatiNum, parts): VanaspatiNum {
+    if (parts == 0) { return _vanaspati_zero(); }
+    return held * _vanaspati_i(parts);
+}
+
+# What is in the pool `pool` after the day, where that is so: vanaspati_daily_som_turnover's sum again, from what the
+# pools hold. A pool that gives nothing or all it holds has a whole part of that in the sum, and its terms are exact.
+# Only a pool that gives a part, by an exponential, takes wide numbers. `here` is the day's part of a year at the best
+# moisture and 25 degrees C.
+#must_use
+fn _vanaspati_som_left(s: *VanaspatiSoilCarbon, litter: VanaspatiNum, here: VanaspatiNum, temp_celsius: f64,
+  moisture: VanaspatiNum, pool): VanaspatiNum {
+    var stays: i64[3];                        # of each pool's content, the hundredths that are in `pool` at the end
+    var goes: i64[3];                         # and of what decay takes from it, for a pool that gives a part
+    var parts = 0;
+    var from = VANASPATI_SOM_POOL_ACTIVE;
+    while (from <= VANASPATI_SOM_POOL_PASSIVE) {
+        var held = _vanaspati_n(_vanaspati_at(s, from));
+        if (from == VANASPATI_SOM_POOL_ACTIVE) { held = held + litter; }
+        var years = _vanaspati_i(_vanaspati_som_years(from));
+        var share = _vanaspati_som_share(from, pool);
+        stays[from] = 0;
+        goes[from] = 0;
+        if (from == pool) {
+            stays[from] = 100;
+            share = -100;
+        }
+        if (_vanaspati_none(held) == false && _vanaspati_is_zero(here) == 0 && share != 0) {
+            if (_vanaspati_lt(years, here) && _vanaspati_lost(here - years, years) == false) {
+                stays[from] = stays[from] + share;
+            } else {
+                goes[from] = share;
+                parts = parts + 1;
+            }
+        }
+        from = from + 1;
+    }
+
+    var decay: i64[_VANASPATI_WIDE_SLOTS];
+    var term: i64[_VANASPATI_WIDE_SLOTS];
+    var left: i64[_VANASPATI_WIDE_SLOTS];
+    var n = _VANASPATI_WIDE_FIRST;
+    while (parts > 0) {
+        _vanaspati_wide_of(&term, n, moisture);
+        _vanaspati_wide_decay(&decay, n, temp_celsius, &term);
+        _vanaspati_wide_of(&left, n, _vanaspati_zero());
+        var top = _VANASPATI_E_ZERO;
+        from = VANASPATI_SOM_POOL_ACTIVE;
+        while (from <= VANASPATI_SOM_POOL_PASSIVE) {
+            var days = 365 * _vanaspati_som_years(from);
+            _vanaspati_wide_of(&term, n, _vanaspati_i(days));
+            if (goes[from] != 0 && _vanaspati_wide_cmp(n, &decay, &term) >= 0) {
+                stays[from] = stays[from] + goes[from];
+                goes[from] = 0;
+                parts = parts - 1;
+            }
+            var source = 0;                   # the pool's content, and then the litter's, which is the active pool's
+            if (stays[from] == 0 && goes[from] == 0) { source = 2; }
+            while (source < 2 && (source == 0 || from == VANASPATI_SOM_POOL_ACTIVE)) {
+                var held = _vanaspati_n(_vanaspati_at(s, from));
+                if (source == 1) { held = litter; }
+                _vanaspati_wide_of(&term, n, held);
+                _vanaspati_wide_times(&term, n, &term, stays[from], 1);
+                if (term[0] > top) { top = term[0]; }
+                _vanaspati_wide_add(&left, n, &left, &term, 0);
+                _vanaspati_wide_of(&term, n, held);
+                _vanaspati_wide_mul(&term, n, &term, &decay);
+                _vanaspati_wide_times(&term, n, &term, goes[from], days);
+                if (term[0] > top) { top = term[0]; }
+                _vanaspati_wide_add(&left, n, &left, &term, 0);
+                source = source + 1;
+            }
+            from = from + 1;
+        }
+        if (parts > 0 && _vanaspati_wide_sure(&left, top, n)) {
+            return _vanaspati_wide_num(&left, n) / _vanaspati_i(100);
+        }
+        n = _vanaspati_wide_next(n);
+    }
+    return _vanaspati_sum(_vanaspati_som_part(_vanaspati_n(s.active), stays[VANASPATI_SOM_POOL_ACTIVE]),
+      _vanaspati_som_part(litter, stays[VANASPATI_SOM_POOL_ACTIVE]),
+      _vanaspati_som_part(_vanaspati_n(s.slow), stays[VANASPATI_SOM_POOL_SLOW]),
+      _vanaspati_som_part(_vanaspati_n(s.passive), stays[VANASPATI_SOM_POOL_PASSIVE])) / _vanaspati_i(100);
+}
+
+# One day of `s`: `litter_input_kg_c_m2` (kg C/m2) joins the active pool, a negative input or a NaN being none, and then
+# each pool loses its turnover's share, times what temperature (degrees C) and moisture do to decay, to respiration, to
+# the next pool and back to the active one, by vanaspati_som_transfer_fractions. `moisture_fraction` is the share of the
+# pore space that holds water (water_content_mm / saturation_mm), held to 0 to 1, not the relative water content.
+# Returns the day's fluxes. The pools and what passes between them are CENTURY's, simplified: its litter goes through
+# pools of its own first, and the rates and the two factors here are not its.
+#must_use
 fn vanaspati_daily_som_turnover(s: *VanaspatiSoilCarbon, litter_input_kg_c_m2: f64, temp_celsius: f64,
   moisture_fraction: f64): VanaspatiSomFluxes {
-    var here = _vanaspati_soil_warmth(temp_celsius) * _vanaspati_soil_damp(_vanaspati_n(moisture_fraction));
+    var moisture = _vanaspati_unit(_vanaspati_n(moisture_fraction));
+    var here = _vanaspati_soil_warmth(temp_celsius) * _vanaspati_soil_damp(moisture) / _vanaspati_i(365);
     var litter = _vanaspati_some(litter_input_kg_c_m2);
     var active = _vanaspati_n(s.active) + litter;
     var slow = _vanaspati_n(s.slow);
     var passive = _vanaspati_n(s.passive);
 
-    var active_gone = _vanaspati_som_gone(active, VANASPATI_SOM_POOL_ACTIVE, here);
-    var slow_gone = _vanaspati_som_gone(slow, VANASPATI_SOM_POOL_SLOW, here);
-    var passive_gone = _vanaspati_som_gone(passive, VANASPATI_SOM_POOL_PASSIVE, here);
+    var active_asked = _vanaspati_som_asked(active, here, VANASPATI_SOM_POOL_ACTIVE);
+    var slow_asked = _vanaspati_som_asked(slow, here, VANASPATI_SOM_POOL_SLOW);
+    var passive_asked = _vanaspati_som_asked(passive, here, VANASPATI_SOM_POOL_PASSIVE);
+    var active_gone = _vanaspati_som_gone(active, active_asked);
+    var slow_gone = _vanaspati_som_gone(slow, slow_asked);
+    var passive_gone = _vanaspati_som_gone(passive, passive_asked);
     # In hundredths: 40 on and 60 respired, 3 on, 55 respired and 42 back, 55 respired and 45 back.
     var hundred = _vanaspati_i(100);
     var to_slow = active_gone * _vanaspati_i(40) / hundred;
@@ -337,9 +527,22 @@ fn vanaspati_daily_som_turnover(s: *VanaspatiSoilCarbon, litter_input_kg_c_m2: f
     var back = (slow_gone * _vanaspati_i(42) + passive_gone * _vanaspati_i(45)) / hundred;
     var respired = (active_gone * _vanaspati_i(60) + (slow_gone + passive_gone) * _vanaspati_i(55)) / hundred;
 
-    s.active = _vanaspati_f(active - active_gone + back);
-    s.slow = _vanaspati_f(slow - slow_gone + to_slow);
-    s.passive = _vanaspati_f(passive - passive_gone + to_passive);
+    var active_left = _vanaspati_som_rest(active, active_gone, here, VANASPATI_SOM_POOL_ACTIVE) + back;
+    var slow_left = _vanaspati_som_rest(slow, slow_gone, here, VANASPATI_SOM_POOL_SLOW) + to_slow;
+    var passive_left = _vanaspati_som_rest(passive, passive_gone, here, VANASPATI_SOM_POOL_PASSIVE) + to_passive;
+    if (_vanaspati_som_near(active_left, active, active_asked)) {
+        active_left = _vanaspati_som_left(s, litter, here, temp_celsius, moisture, VANASPATI_SOM_POOL_ACTIVE);
+    }
+    if (_vanaspati_som_near(slow_left, slow, slow_asked)) {
+        slow_left = _vanaspati_som_left(s, litter, here, temp_celsius, moisture, VANASPATI_SOM_POOL_SLOW);
+    }
+    if (_vanaspati_som_near(passive_left, passive, passive_asked)) {
+        passive_left = _vanaspati_som_left(s, litter, here, temp_celsius, moisture, VANASPATI_SOM_POOL_PASSIVE);
+    }
+
+    s.active = _vanaspati_f(active_left);
+    s.slow = _vanaspati_f(slow_left);
+    s.passive = _vanaspati_f(passive_left);
     var f: VanaspatiSomFluxes;
     f.heterotrophic_respiration = _vanaspati_f(respired);
     f.active_to_slow = _vanaspati_f(to_slow);

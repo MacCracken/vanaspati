@@ -1,6 +1,6 @@
 # water.cyr — the water in a column of soil: rain in, drainage, roots and evaporation out.
 #
-# spec: water.rs
+# Rust 1.0.1: src/water.rs
 #
 # All water is in mm, which is litres a square metre.
 
@@ -32,11 +32,13 @@ fn vanaspati_soil_type_name(k): cstring {
 }
 
 # Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+#must_use
 fn vanaspati_soil_type_to_json(k, out: *VanaspatiBuf): i64 {
     return _vanaspati_json_write_variant(k, &vanaspati_soil_type_name, 5, out);
 }
 
 # Reads the `n` bytes at `p` as a variant into the word at `out`.
+#must_use
 fn vanaspati_soil_type_from_json(out, p, n, err: *VanaspatiError): i64 {
     return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_soil_type_name, 5);
 }
@@ -48,7 +50,8 @@ struct VanaspatiSoilWater {
 }
 
 # A texture's water by volume, in hundredths: saturated, at field capacity (33 kPa) and at wilting point (1500 kPa),
-# from Saxton & Rawls 2006, Table 3, whose texture classes these are.
+# from Saxton & Rawls 2006, Table 3, whose texture classes these are, each for one soil of its class with 2.5% of
+# organic matter. Zeros for no soil.
 #must_use
 #pure
 fn _vanaspati_soil_hundredths(soil_type): (i64, i64, i64) {
@@ -63,7 +66,8 @@ fn _vanaspati_soil_hundredths(soil_type): (i64, i64, i64) {
     return (0, 0, 0);
 }
 
-# A column of `soil_type` `depth_m` (m) deep, at field capacity.
+# A column of `soil_type` `depth_m` (m) deep, at field capacity. The depth is above 0: one below 0 is not refused, and
+# its amounts are negative. For a `soil_type` that is no variant they are NaN.
 #must_use
 fn vanaspati_soil_water_new(soil_type, depth_m: f64): VanaspatiSoilWater {
     var full, field, wilting = _vanaspati_soil_hundredths(soil_type);
@@ -71,7 +75,7 @@ fn vanaspati_soil_water_new(soil_type, depth_m: f64): VanaspatiSoilWater {
     if (full == 0) { tens = _vanaspati_nan(); }
     var s: VanaspatiSoilWater;
     s.soil_type = soil_type;
-    s.depth_m = depth_m;
+    s.depth_m = _vanaspati_f(_vanaspati_n(depth_m));
     s.saturation_mm = _vanaspati_f(tens * _vanaspati_i(full));
     s.field_capacity_mm = _vanaspati_f(tens * _vanaspati_i(field));
     s.wilting_point_mm = _vanaspati_f(tens * _vanaspati_i(wilting));
@@ -97,7 +101,9 @@ fn vanaspati_soil_water_clay(): VanaspatiSoilWater {
     return vanaspati_soil_water_new(VANASPATI_SOIL_TYPE_CLAY, 1.0);
 }
 
-# Appends `m` as JSON.
+# Appends `m` as JSON, a NaN or an infinity as null, which the reader refuses. Returns VANASPATI_ERR_NONE,
+# VANASPATI_ERR_OUT_OF_MEMORY, or VANASPATI_ERR_INVALID_PARAMETER for a soil type that is no variant.
+#must_use
 fn vanaspati_soil_water_to_json(m: *VanaspatiSoilWater, out: *VanaspatiBuf): i64 {
     var before = out.len;
     var e = _vanaspati_buf_cstr(out, "{");
@@ -108,11 +114,11 @@ fn vanaspati_soil_water_to_json(m: *VanaspatiSoilWater, out: *VanaspatiBuf): i64
     e = e | _vanaspati_json_put_key(out, "field_capacity_mm") | _vanaspati_json_put_f64(out, m.field_capacity_mm);
     e = e | _vanaspati_json_put_key(out, "wilting_point_mm") | _vanaspati_json_put_f64(out, m.wilting_point_mm);
     e = e | _vanaspati_buf_cstr(out, "}");
-    if (e != VANASPATI_ERR_NONE) { out.len = before; }
-    return e;
+    return _vanaspati_json_wrote(out, before, e);
 }
 
 # Reads the `n` bytes at `p` as such a JSON document into `m`, which a failure leaves as it was.
+#must_use
 fn vanaspati_soil_water_from_json(m: *VanaspatiSoilWater, p, n, err: *VanaspatiError): i64 {
     var t: VanaspatiSoilWater;
     var r: VanaspatiJson;
@@ -129,25 +135,26 @@ fn vanaspati_soil_water_from_json(m: *VanaspatiSoilWater, p, n, err: *VanaspatiE
     return e;
 }
 
-# max(a - b, 0), exactly.
+# max(a - b, 0); 0 when either is NaN.
 #must_use
 fn _vanaspati_over(a: f64, b: f64): VanaspatiNum {
     return _vanaspati_max(_vanaspati_n(a) - _vanaspati_n(b), _vanaspati_zero());
 }
 
-# The water plants can still take (mm).
+# The water plants can still take (mm): what is above wilting point. 0 when nothing is, or for a NaN.
 #must_use
 fn vanaspati_soil_water_available_water_mm(s: *VanaspatiSoilWater): f64 {
     return _vanaspati_f(_vanaspati_over(s.water_content_mm, s.wilting_point_mm));
 }
 
-# The most they could take, from field capacity to wilting point (mm).
+# The most they could take, from field capacity to wilting point (mm). 0 when that is nothing, or for a NaN.
 #must_use
 fn vanaspati_soil_water_available_capacity_mm(s: *VanaspatiSoilWater): f64 {
     return _vanaspati_f(_vanaspati_over(s.field_capacity_mm, s.wilting_point_mm));
 }
 
-# The relative water content: the first over the second, at most 1. 0 for a soil that holds nothing for plants.
+# The relative water content, 0 to 1: the first over the second, 0 at wilting point and 1 at field capacity and above. 0
+# for a soil that holds nothing for plants, or for a NaN.
 #must_use
 fn vanaspati_soil_water_relative_water_content(s: *VanaspatiSoilWater): f64 {
     var most = _vanaspati_over(s.field_capacity_mm, s.wilting_point_mm);
@@ -157,42 +164,46 @@ fn vanaspati_soil_water_relative_water_content(s: *VanaspatiSoilWater): f64 {
     return rwc;
 }
 
-# The water by volume (m3/m3). 0 for a column with no depth.
+# The water by volume (m3/m3). 0 for a depth of 0 or below.
 #must_use
 fn vanaspati_soil_water_volumetric_water_content(s: *VanaspatiSoilWater): f64 {
-    if (s.depth_m <= 0.0) { return 0.0; }
+    if (_vanaspati_no(s.depth_m)) { return 0.0; }
     return _vanaspati_f(_vanaspati_n(s.water_content_mm) / (_vanaspati_n(s.depth_m) * _vanaspati_i(1000)));
 }
 
-# Whether the soil holds all it can.
+# Whether the soil holds all it can. Not for a NaN.
 #must_use
 fn vanaspati_soil_water_is_saturated(s: *VanaspatiSoilWater): bool {
-    return s.water_content_mm >= s.saturation_mm;
+    return _vanaspati_at_most(s.saturation_mm, s.water_content_mm);
 }
 
-# Whether plants can take nothing more from it.
+# Whether plants can take nothing more from it. Not for a NaN.
 #must_use
 fn vanaspati_soil_water_is_wilted(s: *VanaspatiSoilWater): bool {
-    return s.water_content_mm <= s.wilting_point_mm;
+    return _vanaspati_at_most(s.water_content_mm, s.wilting_point_mm);
 }
 
-# The rain that would bring it back to field capacity (mm).
+# The rain that would bring it back to field capacity (mm). 0 at field capacity and above, or for a NaN.
 #must_use
 fn vanaspati_soil_water_deficit_mm(s: *VanaspatiSoilWater): f64 {
     return _vanaspati_f(_vanaspati_over(s.field_capacity_mm, s.water_content_mm));
 }
 
-# Adds `water_mm` (mm) up to saturation. Returns what runs off (mm); 0 when it is 0 or below.
+# Adds `water_mm` (mm) up to saturation; a soil at saturation or above takes none, nor does one whose content or
+# saturation is NaN. Returns what runs off (mm); 0 when `water_mm` is 0 or below. A NaN fills the soil to saturation,
+# and NaN runs off.
+#must_use
 fn vanaspati_soil_water_add_water(s: *VanaspatiSoilWater, water_mm: f64): f64 {
-    if (water_mm <= 0.0) { return 0.0; }
+    if (_vanaspati_no(water_mm)) { return 0.0; }
     var water = _vanaspati_n(water_mm);
     var content = _vanaspati_n(s.water_content_mm);
-    var over = _vanaspati_zero();
-    if (_vanaspati_lt(water, _vanaspati_over(s.saturation_mm, s.water_content_mm))) {
+    var full = _vanaspati_n(s.saturation_mm);
+    var over = _vanaspati_sum(water, content, _vanaspati_neg(full), _vanaspati_zero());
+    if (_vanaspati_none(over)) {
+        over = _vanaspati_zero();
         s.water_content_mm = _vanaspati_f(content + water);
-    } elif (s.water_content_mm < s.saturation_mm) {
-        over = _vanaspati_sum(water, content, _vanaspati_neg(_vanaspati_n(s.saturation_mm)), over);
-        s.water_content_mm = s.saturation_mm;
+    } elif (_vanaspati_lt(content, full)) {
+        s.water_content_mm = _vanaspati_f(full);
     } else {
         over = water;
     }
@@ -201,19 +212,23 @@ fn vanaspati_soil_water_add_water(s: *VanaspatiSoilWater, water_mm: f64): f64 {
     return runoff;
 }
 
-# Takes `water_mm` (mm), or all there is. Returns what was taken (mm); 0 when it is 0 or below.
+# Takes `water_mm` (mm), or all there is, past wilting point too. Returns what was taken (mm); 0 when `water_mm` is 0 or
+# below. A NaN takes all there is, and a NaN content gives all that is asked.
+#must_use
 fn vanaspati_soil_water_remove_water(s: *VanaspatiSoilWater, water_mm: f64): f64 {
-    if (water_mm <= 0.0) { return 0.0; }
+    if (_vanaspati_no(water_mm)) { return 0.0; }
     var content = _vanaspati_n(s.water_content_mm);
-    var taken = _vanaspati_min(_vanaspati_n(water_mm), content);
-    s.water_content_mm = _vanaspati_f(content - taken);
+    var taken = _vanaspati_max(_vanaspati_min(_vanaspati_n(water_mm), content), _vanaspati_zero());
+    var left = content - taken;
+    if (content.e == _VANASPATI_E_INF && taken.e == _VANASPATI_E_INF) { left = _vanaspati_zero(); }
+    s.water_content_mm = _vanaspati_f(left);
     var actual: f64 = _vanaspati_f(taken);
     _vanaspati_trace("water: remove_water", "water_mm actual content", water_mm, actual, s.water_content_mm);
     return actual;
 }
 
-# The part of the water above field capacity that drains in a day, in hundredths: a rate that goes with the soil's
-# conductivity.
+# The part of the water above field capacity that drains in a day, in hundredths, or NaN for no soil. Round values of
+# the library's own: a finer soil drains more slowly, but not in proportion to its conductivity.
 #must_use
 fn _vanaspati_drainage(soil_type): VanaspatiNum {
     match soil_type {
@@ -227,28 +242,47 @@ fn _vanaspati_drainage(soil_type): VanaspatiNum {
     return _vanaspati_nan();
 }
 
+# Field capacity (mm); one below 0 is 0.
+#must_use
+fn _vanaspati_field(s: *VanaspatiSoilWater): VanaspatiNum {
+    var field = _vanaspati_n(s.field_capacity_mm);
+    if (field.s == 1) { return _vanaspati_zero(); }
+    return field;
+}
+
 # Drains the soil toward field capacity for `fraction_of_day` of a day, held to 0 to 1: a day takes 60% of the water
-# above it from sand, 40% from sandy loam, 25% from loam, 15% from clay loam and 8% from clay. Returns what drained
-# (mm).
+# above it from sand, 40% from sandy loam, 25% from loam, 15% from clay loam and 8% from clay, rates of the library's
+# own, and a part f of a day 1 - (1 - rate)^f of it, so that the parts of a day drain together what the day does.
+# Returns what drained (mm): 0 when no water is above field capacity, or when the content or field capacity is NaN. A
+# NaN part of a day, or a soil type that is no variant, makes both what drained and what is left NaN.
+#must_use
 fn vanaspati_soil_water_drain(s: *VanaspatiSoilWater, fraction_of_day: f64): f64 {
-    var excess = _vanaspati_over(s.water_content_mm, s.field_capacity_mm);
-    if (_vanaspati_none(excess)) { return 0.0; }
-    var part = _vanaspati_drainage(s.soil_type) * _vanaspati_unit(_vanaspati_n(fraction_of_day));
-    var out = excess * part / _vanaspati_i(100);
-    s.water_content_mm = _vanaspati_f(_vanaspati_n(s.water_content_mm) - out);
+    var field = _vanaspati_field(s);
+    var excess = _vanaspati_n(s.water_content_mm) - field;
+    if (_vanaspati_is_nan(excess) || _vanaspati_none(excess)) { return 0.0; }
+    var day = _vanaspati_unit(_vanaspati_n(fraction_of_day));
+    var goes = _vanaspati_drainage(s.soil_type) / _vanaspati_i(100);
+    var out = excess * goes;
+    if (_vanaspati_cmp(day, _vanaspati_i(1)) != 0) {
+        out = excess * _vanaspati_taken(_vanaspati_neg(day * _vanaspati_ln(_vanaspati_i(1) - goes)));
+    }
+    if (_vanaspati_is_zero(day) != 0 && _vanaspati_is_nan(goes) == 0) { out = day; }
+    s.water_content_mm = _vanaspati_f(field + _vanaspati_rest(excess, out, false));
     var drained: f64 = _vanaspati_f(out);
     _vanaspati_trace("water: drain", "fraction_of_day drained content", fraction_of_day, drained, s.water_content_mm);
     return drained;
 }
 
-# How fast water moves through the saturated soil (mm/day): the means of Rawls, Brakensiek & Saxton 1982, 21, 2.59,
-# 1.32, 0.23 and 0.06 cm/h from sand to clay, times 240.
+# How fast water moves through the saturated soil (mm/day): the class values of Rawls, Brakensiek & Saxton 1982, 21,
+# 2.59, 1.32, 0.23 and 0.06 cm/h from sand to clay, times 240. NaN for a soil type that is no variant.
 #must_use
 fn vanaspati_saturated_conductivity(soil_type): f64 {
-    return _vanaspati_entry(_vanaspati_conductivity(soil_type), 10);
+    var k: f64 = _vanaspati_entry(_vanaspati_conductivity(soil_type), 10);
+    _vanaspati_trace_of("water: saturated_conductivity", "soil_type", vanaspati_soil_type_name(soil_type), "k", k);
+    return k;
 }
 
-# vanaspati_saturated_conductivity in tenths, or -1 for no soil.
+# vanaspati_saturated_conductivity in tenths of a mm/day, or -1 for no soil.
 #must_use
 #pure
 fn _vanaspati_conductivity(soil_type): i64 {
@@ -263,14 +297,17 @@ fn _vanaspati_conductivity(soil_type): i64 {
     return -1;
 }
 
-# How fast rain soaks in (mm/h), by a simplified Green-Ampt: Ks (1 + deficit / depth), but no faster than it falls.
-# `deficit_mm` (mm) is what the soil lacks of saturation, a negative one being none, `depth_mm` (mm) the wetting front's
-# depth and `rainfall_rate_mm_hr` (mm/h) the rain. 0 when the rain or the depth is 0 or below.
+# How fast rain soaks in (mm/h): Ks (1 + deficit / depth), but no faster than it falls, with
+# vanaspati_saturated_conductivity in mm/h for Ks. A simplification of the library's own: the suction of the wetting
+# front, which Green and Ampt's law has, is not in it. `deficit_mm` (mm) is what the soil lacks of saturation, a
+# negative one or a NaN being none, `depth_mm` (mm) the wetting front's depth and `rainfall_rate_mm_hr` (mm/h) the rain.
+# 0 when the rain or the depth is 0 or below. With a NaN depth all the rain soaks in, and with a NaN rain what the soil
+# can take. NaN for a soil type that is no variant.
 #must_use
 fn vanaspati_infiltration_rate(soil_type, deficit_mm: f64, depth_mm: f64, rainfall_rate_mm_hr: f64): f64 {
-    if (rainfall_rate_mm_hr <= 0.0 || depth_mm <= 0.0) { return 0.0; }
     var ks = _vanaspati_conductivity(soil_type);
     if (ks < 0) { return F64_NAN; }
+    if (_vanaspati_no(rainfall_rate_mm_hr) || _vanaspati_no(depth_mm)) { return 0.0; }
     var front = _vanaspati_n(depth_mm);
     var rate = _vanaspati_q(ks, 240);                             # behind a front already past any depth
     if (front.e != _VANASPATI_E_INF) {
@@ -283,7 +320,8 @@ fn vanaspati_infiltration_rate(soil_type, deficit_mm: f64, depth_mm: f64, rainfa
 }
 
 # The evaporation from bare soil (mm/day): the potential (mm/day) times sqrt(content / field capacity), at most all of
-# it (Philip 1957's second stage). The two contents in mm. 0 when any of them is 0 or below.
+# it. A simplification of the library's own for a soil whose water limits it. The two contents in mm. 0 when any of the
+# three is 0 or below; else all of the potential when one of the contents is NaN, or both.
 #must_use
 fn vanaspati_soil_evaporation(potential_evaporation_mm_day: f64, water_content_mm: f64, field_capacity_mm: f64): f64 {
     var evap: f64 = _vanaspati_f(_vanaspati_drying(potential_evaporation_mm_day, _vanaspati_n(water_content_mm),
@@ -293,21 +331,26 @@ fn vanaspati_soil_evaporation(potential_evaporation_mm_day: f64, water_content_m
     return evap;
 }
 
+# vanaspati_soil_evaporation unrounded (mm/day), from unrounded contents (mm).
 #must_use
 fn _vanaspati_drying(potential: f64, content: VanaspatiNum, field_capacity: VanaspatiNum): VanaspatiNum {
-    if (potential <= 0.0 || _vanaspati_none(content) || _vanaspati_none(field_capacity)) { return _vanaspati_zero(); }
+    if (_vanaspati_no(potential) || _vanaspati_none(content) || _vanaspati_none(field_capacity)) {
+        return _vanaspati_zero();
+    }
     var ratio = _vanaspati_min(content / field_capacity, _vanaspati_i(1));
     return _vanaspati_n(potential) * _vanaspati_sqrt(ratio);
 }
 
-# A day's water, all in mm: the rain, what of it soaked in and what ran off, what drained below the roots, and what left
+# A day's water, all in mm: the rain, what of it soaked in and what ran off, what drained out below, and what left
 # through stomata and from the soil's surface.
 struct VanaspatiWaterFluxes {
     rainfall_mm: f64; infiltration_mm: f64; runoff_mm: f64;
     drainage_mm: f64; transpiration_mm: f64; evaporation_mm: f64;
 }
 
-# Appends `m` as JSON.
+# Appends `m` as JSON, a NaN or an infinity as null, which the reader refuses. Returns VANASPATI_ERR_NONE or
+# VANASPATI_ERR_OUT_OF_MEMORY.
+#must_use
 fn vanaspati_water_fluxes_to_json(m: *VanaspatiWaterFluxes, out: *VanaspatiBuf): i64 {
     var before = out.len;
     var e = _vanaspati_buf_cstr(out, "{");
@@ -318,11 +361,11 @@ fn vanaspati_water_fluxes_to_json(m: *VanaspatiWaterFluxes, out: *VanaspatiBuf):
     e = e | _vanaspati_json_put_key(out, "transpiration_mm") | _vanaspati_json_put_f64(out, m.transpiration_mm);
     e = e | _vanaspati_json_put_key(out, "evaporation_mm") | _vanaspati_json_put_f64(out, m.evaporation_mm);
     e = e | _vanaspati_buf_cstr(out, "}");
-    if (e != VANASPATI_ERR_NONE) { out.len = before; }
-    return e;
+    return _vanaspati_json_wrote(out, before, e);
 }
 
 # Reads the `n` bytes at `p` as such a JSON document into `m`, which a failure leaves as it was.
+#must_use
 fn vanaspati_water_fluxes_from_json(m: *VanaspatiWaterFluxes, p, n, err: *VanaspatiError): i64 {
     var t: VanaspatiWaterFluxes;
     var r: VanaspatiJson;
@@ -338,73 +381,112 @@ fn vanaspati_water_fluxes_from_json(m: *VanaspatiWaterFluxes, p, n, err: *Vanasp
     return e;
 }
 
-# What the soil gained (mm), or lost when it is negative.
+# What the soil gained (mm), or lost when it is negative: what soaked in, less what drained, transpired and evaporated.
 #must_use
 fn vanaspati_water_fluxes_net_change_mm(f: *VanaspatiWaterFluxes): f64 {
     return _vanaspati_f(_vanaspati_sum(_vanaspati_n(f.infiltration_mm), _vanaspati_neg(_vanaspati_n(f.drainage_mm)),
         _vanaspati_neg(_vanaspati_n(f.transpiration_mm)), _vanaspati_neg(_vanaspati_n(f.evaporation_mm))));
 }
 
-# One day of `s`: rain soaks in up to saturation, water above field capacity drains, transpiration takes its demand and
-# evaporation what vanaspati_soil_evaporation gives, neither past wilting point. All three demands in mm. Returns the
-# day's fluxes.
+# a + b + c + d + e, as _vanaspati_sum adds.
+#must_use
+fn _vanaspati_sum_five(a: VanaspatiNum, b: VanaspatiNum, c: VanaspatiNum, d: VanaspatiNum,
+  e: VanaspatiNum): VanaspatiNum {
+    var terms: i64[5];
+    terms[0] = &a;
+    terms[1] = &b;
+    terms[2] = &c;
+    terms[3] = &d;
+    terms[4] = &e;
+    return _vanaspati_sum_of(&terms, 5);
+}
+
+# One day of `s`, in this order: rain soaks in up to saturation, water above field capacity drains as in
+# vanaspati_soil_water_drain, transpiration takes its demand, and evaporation what vanaspati_soil_evaporation gives for
+# the water then left. The last two take nothing that is held past wilting point. `rainfall_mm`, `transpiration_mm` and
+# `potential_evaporation_mm` in mm, a negative or a NaN one being none. A field capacity or a wilting point below 0 is
+# 0. With a NaN in `s` for its content or saturation all the rain runs off, for its field capacity none drains, and for
+# its content or wilting point nothing transpires or evaporates. Returns the day's fluxes; for a soil type that is no
+# variant the drainage and the water left are NaN when any is above field capacity.
+#must_use
 fn vanaspati_daily_water_balance(s: *VanaspatiSoilWater, rainfall_mm: f64, transpiration_mm: f64,
   potential_evaporation_mm: f64): VanaspatiWaterFluxes {
-    # The water is kept as a level, one of the f64s, and what is above or below it, so that a trace of rain on a soil at
-    # field capacity is not lost in the sum.
     var zero = _vanaspati_zero();
-    var field = _vanaspati_n(s.field_capacity_mm);
+    var hundred = _vanaspati_i(100);
+    var full = _vanaspati_n(s.saturation_mm);
+    var field = _vanaspati_field(s);
     var dry = _vanaspati_n(s.wilting_point_mm);
-    if (_vanaspati_lt(dry, zero)) { dry = zero; }
+    if (dry.s == 1) { dry = zero; }
     var level = _vanaspati_n(s.water_content_mm);
-    var above = zero;
+    var above = zero;                                                        # of the rain, on the level
 
     var rain = _vanaspati_some(rainfall_mm);
     var absorbed = rain;
     var runoff = zero;
-    var room = _vanaspati_over(s.saturation_mm, s.water_content_mm);
-    if (_vanaspati_lt(rain, room)) {
+    var over = _vanaspati_sum(rain, level, _vanaspati_neg(full), zero);
+    if (_vanaspati_none(over)) {
         above = rain;
+    } elif (_vanaspati_lt(level, full)) {
+        absorbed = full - level;
+        runoff = over;
+        level = full;
     } else {
-        absorbed = room;
+        absorbed = zero;
         runoff = rain;
-        if (_vanaspati_is_zero(room) == 0) {
-            runoff = _vanaspati_sum(rain, level, _vanaspati_neg(_vanaspati_n(s.saturation_mm)), zero);
-            level = _vanaspati_n(s.saturation_mm);
-        }
     }
 
-    var excess = _vanaspati_sum(level, above, _vanaspati_neg(field), zero);
+    # The water is a + b + c + t, in hundredths of a mm: exact terms, so that no trace of rain is lost in it. What
+    # drains goes from the level and the rain, and as much of field capacity comes in.
+    var a = level * hundred;
+    var b = above * hundred;
+    var c = zero;
+    var t = zero;
+    var floor = _vanaspati_neg(dry * hundred);
     var drained = zero;
+    var excess = _vanaspati_sum(level, above, _vanaspati_neg(field), zero);
     if (_vanaspati_lt(zero, excess)) {
-        drained = excess * _vanaspati_drainage(s.soil_type) / _vanaspati_i(100);
-        level = field;
-        above = excess - drained;
+        var goes = _vanaspati_drainage(s.soil_type);
+        drained = excess * goes / hundred;
+        a = level * (hundred - goes);
+        b = above * (hundred - goes);
+        c = field * goes;
     }
 
     # Neither the plants nor the sun take what is held past wilting point.
     var transpired = zero;
-    var there = _vanaspati_max(_vanaspati_sum(level, above, _vanaspati_neg(dry), zero), zero);
-    if (transpiration_mm > 0.0 && _vanaspati_is_zero(there) == 0) {
-        transpired = _vanaspati_min(_vanaspati_n(transpiration_mm), there);
-        above = above - transpired;
-        if (_vanaspati_cmp(transpired, there) == 0) {
-            level = dry;
-            above = zero;
+    var there = _vanaspati_max(_vanaspati_sum(a, b, c, floor), zero);
+    if (_vanaspati_less(0.0, transpiration_mm) && _vanaspati_is_zero(there) == 0) {
+        transpired = _vanaspati_n(transpiration_mm);
+        t = _vanaspati_neg(transpired * hundred);
+        if (transpired.e == _VANASPATI_E_INF || _vanaspati_none(_vanaspati_sum_five(a, b, c, t, floor))) {
+            transpired = there / hundred;
+            a = dry * hundred;
+            b = zero;
+            c = zero;
+            t = zero;
         }
     }
+    var content = _vanaspati_sum(a, b, c, t) / hundred;
     var evaporated = zero;
-    there = _vanaspati_max(_vanaspati_sum(level, above, _vanaspati_neg(dry), zero), zero);
-    if (potential_evaporation_mm > 0.0 && _vanaspati_is_zero(there) == 0) {
-        evaporated = _vanaspati_min(_vanaspati_drying(potential_evaporation_mm, level + above, field), there);
-        above = above - evaporated;
-        if (_vanaspati_cmp(evaporated, there) == 0) {
-            level = dry;
-            above = zero;
+    there = _vanaspati_max(_vanaspati_sum_five(a, b, c, t, floor), zero) / hundred;
+    if (_vanaspati_less(0.0, potential_evaporation_mm) && _vanaspati_is_zero(there) == 0) {
+        evaporated = _vanaspati_drying(potential_evaporation_mm, content, field);
+    }
+    if (_vanaspati_is_zero(evaporated) == 0) {
+        # At field capacity content - E is left. Below it content - E sqrt(content / field) is, which is
+        # (content field - E^2) content / (field (content + E sqrt(content / field))), and its difference is exact.
+        var demand = _vanaspati_n(potential_evaporation_mm);
+        var left = _vanaspati_sum_five(a, b, c, t, _vanaspati_neg(demand * hundred)) / hundred;
+        if (_vanaspati_lt(content, field)) {
+            left = _vanaspati_sum_five(a * field, b * field, c * field, t * field,
+              _vanaspati_neg(demand * demand * hundred));
+            left = left * content / (field * (content + evaporated) * hundred);
         }
+        evaporated = _vanaspati_min(evaporated, there);
+        content = _vanaspati_max(left, dry);
     }
 
-    s.water_content_mm = _vanaspati_f(level + above);
+    s.water_content_mm = _vanaspati_f(content);
     var f: VanaspatiWaterFluxes;
     f.rainfall_mm = _vanaspati_f(rain);
     f.infiltration_mm = _vanaspati_f(absorbed);

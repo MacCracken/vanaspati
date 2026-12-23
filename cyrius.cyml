@@ -13,7 +13,7 @@ output = "build/vanaspati"
 dce = true
 
 [deps]
-stdlib = ["string", "fmt", "alloc", "vec", "str", "syscalls", "io", "math", "ganita", "bayan", "freelist", "sakshi"]
+stdlib = ["string", "alloc", "str", "fnptr", "syscalls", "io", "math", "ganita", "bayan", "freelist", "sakshi"]
 
 [test]
 stdlib = ["assert", "bench"]
@@ -21,6 +21,7 @@ stdlib = ["assert", "bench"]
 [lib]
 modules = [
     "src/num.cyr",
+    "src/wide.cyr",
     "src/owned.cyr",
     "src/logging.cyr",
     "src/error.cyr",

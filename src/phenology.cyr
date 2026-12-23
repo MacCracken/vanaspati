@@ -1,6 +1,6 @@
 # phenology.cyr — the year of a plant, by the warmth and the cold it has counted.
 #
-# spec: phenology.rs
+# Rust 1.0.1: src/phenology.rs
 
 # An event in a plant's year.
 enum VanaspatiPhenologicalEvent {
@@ -36,16 +36,19 @@ fn vanaspati_phenological_event_name(k): cstring {
 }
 
 # Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+#must_use
 fn vanaspati_phenological_event_to_json(k, out: *VanaspatiBuf): i64 {
     return _vanaspati_json_write_variant(k, &vanaspati_phenological_event_name, 7, out);
 }
 
 # Reads the `n` bytes at `p` as a variant into the word at `out`.
+#must_use
 fn vanaspati_phenological_event_from_json(out, p, n, err: *VanaspatiError): i64 {
     return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_phenological_event_name, 7);
 }
 
-# A day's growing degrees (degrees C day): the mean temperature above the base, both in degrees C, and never below 0.
+# A day's growing degrees (degrees C day): the day's mean temperature above the base, both in degrees C, and never below
+# 0. 0 when either is NaN.
 #must_use
 fn vanaspati_growing_degree_days(daily_mean_temp_c: f64, base_temp_c: f64): f64 {
     var gdd: f64 = _vanaspati_f(_vanaspati_over(daily_mean_temp_c, base_temp_c));
@@ -54,9 +57,11 @@ fn vanaspati_growing_degree_days(daily_mean_temp_c: f64, base_temp_c: f64): f64 
     return gdd;
 }
 
-# The sum of vanaspati_growing_degree_days over the `n` daily means (f64s, degrees C) at `daily_temps_c`.
+# The sum of vanaspati_growing_degree_days over the `n` daily means (f64s, degrees C) at `daily_temps_c`, so a day that
+# is NaN adds nothing. NaN for an `n` that is no count: below 0 or past 2^40.
 #must_use
 fn vanaspati_accumulated_gdd(daily_temps_c, n, base_temp_c: f64): f64 {
+    if (_vanaspati_counts(n) == false) { return F64_NAN; }
     var sum = _vanaspati_zero();
     var i = 0;
     while (i < n) {
@@ -68,46 +73,52 @@ fn vanaspati_accumulated_gdd(daily_temps_c, n, base_temp_c: f64): f64 {
     return total;
 }
 
-# The growing degrees (degrees C day, above 5 degrees C) an event waits for in a temperate deciduous tree: 150 for bud
-# break, 300 for leaves out, 500 for flowers, 800 for fruit and 1800 for the fall. 0 for the two events of dormancy,
-# which cold and the day's length bring.
+# The growing degrees (degrees C day, above 5 degrees C) an event waits for in a temperate deciduous tree that flowers
+# after its leaves are out: 150 for bud break, 300 for leaves out, 500 for flowers, 800 for fruit and 1800 for the fall.
+# They are round values of the library's own; the vegetation model LPJmL too has 300 for the full canopy of such a tree.
+# 0 for the two events of dormancy, which cold and the day's length bring. NaN for a value that is no event.
 #must_use
-#pure
 fn vanaspati_gdd_threshold(event): f64 {
+    var threshold: f64 = F64_NAN;
     match event {
-        VANASPATI_PHENOLOGICAL_EVENT_DORMANCY_BREAK => { return 0.0; }
-        VANASPATI_PHENOLOGICAL_EVENT_BUD_BREAK => { return 150.0; }
-        VANASPATI_PHENOLOGICAL_EVENT_LEAF_OUT => { return 300.0; }
-        VANASPATI_PHENOLOGICAL_EVENT_FLOWERING => { return 500.0; }
-        VANASPATI_PHENOLOGICAL_EVENT_FRUIT_SET => { return 800.0; }
-        VANASPATI_PHENOLOGICAL_EVENT_LEAF_SENESCENCE => { return 1800.0; }
-        VANASPATI_PHENOLOGICAL_EVENT_DORMANCY_ONSET => { return 0.0; }
-        _ => { return F64_NAN; }
+        VANASPATI_PHENOLOGICAL_EVENT_DORMANCY_BREAK => { threshold = 0.0; }
+        VANASPATI_PHENOLOGICAL_EVENT_BUD_BREAK => { threshold = 150.0; }
+        VANASPATI_PHENOLOGICAL_EVENT_LEAF_OUT => { threshold = 300.0; }
+        VANASPATI_PHENOLOGICAL_EVENT_FLOWERING => { threshold = 500.0; }
+        VANASPATI_PHENOLOGICAL_EVENT_FRUIT_SET => { threshold = 800.0; }
+        VANASPATI_PHENOLOGICAL_EVENT_LEAF_SENESCENCE => { threshold = 1800.0; }
+        VANASPATI_PHENOLOGICAL_EVENT_DORMANCY_ONSET => { threshold = 0.0; }
+        _ => { }
     }
-    return F64_NAN;
+    _vanaspati_trace_of("phenology: gdd_threshold", "event", vanaspati_phenological_event_name(event), "threshold",
+      threshold);
+    return threshold;
 }
 
-# Whether `accumulated_gdd` (degrees C day) has brought the event on; never for one that growing degrees do not bring.
+# Whether `accumulated_gdd` (degrees C day) has brought the event on. Never for one that growing degrees do not bring,
+# for a value that is no event, or for a NaN.
 #must_use
 fn vanaspati_event_reached(accumulated_gdd: f64, event): bool {
     var threshold: f64 = vanaspati_gdd_threshold(event);
-    if (threshold <= 0.0) { return false; }
-    return accumulated_gdd >= threshold;
+    if (_vanaspati_no(threshold)) { return false; }
+    return _vanaspati_at_most(threshold, accumulated_gdd);
 }
 
 # The chilling an hour at `temp_celsius` (degrees C) counts for, 1 or 0: the chilling hours, those from freezing to 45
 # degrees F, which is 0 to 65/9 (7.22) degrees C. Weinberger 1950 has the upper end, Bennett 1949 both. The upper end
-# here is the f64 nearest 65/9.
+# here is the f64 nearest 65/9. 0 for a NaN.
 #must_use
 fn vanaspati_chilling_contribution(temp_celsius: f64): f64 {
-    if (temp_celsius >= 0.0 && temp_celsius <= 7.222222222222222) { return 1.0; }
+    if (_vanaspati_at_most(0.0, temp_celsius) && _vanaspati_at_most(temp_celsius, 7.222222222222222)) { return 1.0; }
     return 0.0;
 }
 
 # The hours of the `n` hourly temperatures (f64s, degrees C) at `hourly_temps_c` that count as chilling, by
-# vanaspati_chilling_contribution. Deciduous trees want 400 to 1500 of them.
+# vanaspati_chilling_contribution. Most fruit trees want 400 to 1500 of them, low-chill varieties less. NaN for an `n`
+# that is no count, below 0 or past 2^40.
 #must_use
 fn vanaspati_accumulated_chill(hourly_temps_c, n): f64 {
+    if (_vanaspati_counts(n) == false) { return F64_NAN; }
     var hours = 0;
     var i = 0;
     while (i < n) {
@@ -120,41 +131,56 @@ fn vanaspati_accumulated_chill(hourly_temps_c, n): f64 {
     return total;
 }
 
-# Whether the cold counted (hours) meets what the plant requires (hours). Always when it requires none.
+# Whether the cold counted (hours) meets what the plant requires (hours). Always when it requires none, 0 or below, and
+# otherwise never when either is NaN.
 #must_use
 fn vanaspati_dormancy_broken(accumulated_chill_hours: f64, requirement_hours: f64): bool {
-    if (requirement_hours <= 0.0) { return true; }
-    return accumulated_chill_hours >= requirement_hours;
+    if (_vanaspati_no(requirement_hours)) { return true; }
+    return _vanaspati_at_most(requirement_hours, accumulated_chill_hours);
 }
 
 # Whether leaves begin to fall: both the day (hours of light) and the temperature (degrees C) are below their
-# thresholds.
+# thresholds. A NaN is not below anything, nor anything below it.
 #must_use
 fn vanaspati_senescence_triggered(daylight_hours: f64, daylight_threshold: f64, temp_celsius: f64,
   temp_threshold_c: f64): bool {
-    return daylight_hours < daylight_threshold && temp_celsius < temp_threshold_c;
+    var dark = _vanaspati_less(daylight_hours, daylight_threshold);
+    var cold = _vanaspati_less(temp_celsius, temp_threshold_c);
+    var falls: bool = dark && cold;
+    _vanaspati_trace("phenology: senescence_triggered",
+      "daylight_hours daylight_threshold temp_celsius temp_threshold_c triggered", daylight_hours, daylight_threshold,
+      temp_celsius, temp_threshold_c, f64_from(falls));
+    return falls;
 }
 
-# Whether growth stops for the winter: the day (hours of light) or the temperature (degrees C) is below its threshold.
+# Whether growth stops for the winter: the day (hours of light) or the temperature (degrees C) is below its threshold. A
+# NaN is not below anything, nor anything below it.
 #must_use
 fn vanaspati_dormancy_onset_triggered(daylight_hours: f64, daylight_threshold: f64, temp_celsius: f64,
   frost_threshold_c: f64): bool {
-    return daylight_hours < daylight_threshold || temp_celsius < frost_threshold_c;
+    var dark = _vanaspati_less(daylight_hours, daylight_threshold);
+    var cold = _vanaspati_less(temp_celsius, frost_threshold_c);
+    var stops: bool = dark || cold;
+    _vanaspati_trace("phenology: dormancy_onset_triggered",
+      "daylight_hours daylight_threshold temp_celsius frost_threshold_c triggered", daylight_hours, daylight_threshold,
+      temp_celsius, frost_threshold_c, f64_from(stops));
+    return stops;
 }
 
 # How far `accumulated_gdd` (degrees C day) has come toward the event, 0 to 1; 0 for one that growing degrees do not
-# bring.
+# bring, and NaN for a value that is no event.
 #must_use
 fn vanaspati_phenological_progress(accumulated_gdd: f64, event): f64 {
     var threshold: f64 = vanaspati_gdd_threshold(event);
-    if (threshold <= 0.0) { return 0.0; }
+    if (_vanaspati_no(threshold)) { return 0.0; }
     var progress: f64 = _vanaspati_f(_vanaspati_unit(_vanaspati_n(accumulated_gdd) / _vanaspati_n(threshold)));
     _vanaspati_trace_of("phenology: phenological_progress", "event", vanaspati_phenological_event_name(event),
       "accumulated_gdd threshold progress", accumulated_gdd, threshold, progress);
     return progress;
 }
 
-# The growth stage an event brings, a VANASPATI_GROWTH_STAGE_*, or -1 for a value that is no event.
+# The growth stage an event brings, a VANASPATI_GROWTH_STAGE_*, or -1 for a value that is no event. A simplification: a
+# tree's bud break is given as GERMINATION and its leaf-out as SEEDLING, as if it lived one year.
 #must_use
 #pure
 fn vanaspati_event_to_growth_stage(event): i64 {

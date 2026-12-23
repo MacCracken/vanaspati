@@ -1,6 +1,6 @@
 # root.cyr — root systems: how deep they reach, what they can drink, and how well they hold the soil.
 #
-# spec: root.rs
+# Rust 1.0.1: src/root.rs
 
 # A root system's form.
 enum VanaspatiRootType {
@@ -23,18 +23,22 @@ fn vanaspati_root_type_name(k): cstring {
 }
 
 # Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+#must_use
 fn vanaspati_root_type_to_json(k, out: *VanaspatiBuf): i64 {
     return _vanaspati_json_write_variant(k, &vanaspati_root_type_name, 3, out);
 }
 
 # Reads the `n` bytes at `p` as a variant into the word at `out`.
+#must_use
 fn vanaspati_root_type_from_json(out, p, n, err: *VanaspatiError): i64 {
     return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_root_type_name, 3);
 }
 
-# A root system: its VANASPATI_ROOT_TYPE_*, its depth and spread (m), and the water it can take in a day (litres).
+# A root system: its VANASPATI_ROOT_TYPE_*, its effective depth (m), in which most of the roots are, how far it spreads
+# to each side (m), and the water it can take in a day (litres).
 struct VanaspatiRootSystem { root_type; max_depth_m: f64; spread_radius_m: f64; water_uptake_rate: f64; }
 
+# A root system of these numbers.
 #must_use
 fn _vanaspati_roots(root_type, max_depth_m: f64, spread_radius_m: f64, water_uptake_rate: f64): VanaspatiRootSystem {
     var r: VanaspatiRootSystem;
@@ -45,25 +49,30 @@ fn _vanaspati_roots(root_type, max_depth_m: f64, spread_radius_m: f64, water_upt
     return r;
 }
 
-# An oak's.
+# An oak's: 5 m deep, 15 m to each side, 200 litres a day. The three presets are the library's own. For comparison, the
+# deepest roots go down 2.9 m on average in temperate deciduous forest and 7.0 m under trees of all kinds (Canadell et
+# al. 1996).
 #must_use
 fn vanaspati_root_system_oak(): VanaspatiRootSystem {
     return _vanaspati_roots(VANASPATI_ROOT_TYPE_TAPROOT, 5.0, 15.0, 200.0);
 }
 
-# A grass's.
+# A grass's: 0.3 m deep, 0.2 m to each side, 0.5 litres a day. Temperate grassland has 80 to 90% of its roots in the top
+# 0.3 m (Jackson et al. 1996), and its deepest at 2.6 m on average (Canadell et al. 1996).
 #must_use
 fn vanaspati_root_system_grass(): VanaspatiRootSystem {
     return _vanaspati_roots(VANASPATI_ROOT_TYPE_FIBROUS, 0.3, 0.2, 0.5);
 }
 
-# A mangrove's: prop roots, on the coast.
+# A mangrove's: prop roots, on the coast, 1.5 m deep, 5 m to each side, 50 litres a day.
 #must_use
 fn vanaspati_root_system_mangrove(): VanaspatiRootSystem {
     return _vanaspati_roots(VANASPATI_ROOT_TYPE_ADVENTITIOUS, 1.5, 5.0, 50.0);
 }
 
-# Appends `m` as JSON.
+# Appends `m` as JSON, a NaN or an infinity as null, which the reader refuses. Returns VANASPATI_ERR_NONE,
+# VANASPATI_ERR_OUT_OF_MEMORY, or VANASPATI_ERR_INVALID_PARAMETER for a root type that is no variant.
+#must_use
 fn vanaspati_root_system_to_json(m: *VanaspatiRootSystem, out: *VanaspatiBuf): i64 {
     var before = out.len;
     var e = _vanaspati_buf_cstr(out, "{");
@@ -72,11 +81,11 @@ fn vanaspati_root_system_to_json(m: *VanaspatiRootSystem, out: *VanaspatiBuf): i
     e = e | _vanaspati_json_put_key(out, "spread_radius_m") | _vanaspati_json_put_f64(out, m.spread_radius_m);
     e = e | _vanaspati_json_put_key(out, "water_uptake_rate") | _vanaspati_json_put_f64(out, m.water_uptake_rate);
     e = e | _vanaspati_buf_cstr(out, "}");
-    if (e != VANASPATI_ERR_NONE) { out.len = before; }
-    return e;
+    return _vanaspati_json_wrote(out, before, e);
 }
 
 # Reads the `n` bytes at `p` as such a JSON document into `m`, which a failure leaves as it was.
+#must_use
 fn vanaspati_root_system_from_json(m: *VanaspatiRootSystem, p, n, err: *VanaspatiError): i64 {
     var t: VanaspatiRootSystem;
     var r: VanaspatiJson;
@@ -91,7 +100,8 @@ fn vanaspati_root_system_from_json(m: *VanaspatiRootSystem, p, n, err: *Vanaspat
     return e;
 }
 
-# The part of a soil `soil_depth_m` (m) deep that the roots reach: min(1, their depth / the soil's). 0 for no soil.
+# The part of a soil `soil_depth_m` (m) deep that the roots reach, 0 to 1: min(1, their depth / the soil's). 0 when
+# either is 0 or below.
 #must_use
 fn vanaspati_root_system_root_zone_fraction(r: *VanaspatiRootSystem, soil_depth_m: f64): f64 {
     var fraction: f64 = _vanaspati_f(_vanaspati_root_zone(r, soil_depth_m));
@@ -100,19 +110,22 @@ fn vanaspati_root_system_root_zone_fraction(r: *VanaspatiRootSystem, soil_depth_
     return fraction;
 }
 
+# vanaspati_root_system_root_zone_fraction unrounded.
 #must_use
 fn _vanaspati_root_zone(r: *VanaspatiRootSystem, soil_depth_m: f64): VanaspatiNum {
-    if (soil_depth_m <= 0.0) { return _vanaspati_zero(); }
+    if (_vanaspati_no(soil_depth_m)) { return _vanaspati_zero(); }
     return _vanaspati_unit(_vanaspati_n(r.max_depth_m) / _vanaspati_n(soil_depth_m));
 }
 
-# The water the roots take from `soil` (mm/day): the least of `transpiration_demand_mm` (mm/day), what they can take,
-# and what plants can use of the water in the soil they reach. Their litres a day count as mm, that is, for one square
-# metre of soil: divide the rate by the area for a plant that drinks from more. 0 when the demand is 0 or below.
+# The water the roots take from `soil` (mm/day), which this leaves as it is: the least of `transpiration_demand_mm`
+# (mm/day), what they can take, and what plants can use of the water in the soil they reach. Their litres a day count as
+# mm, that is, for one square metre of soil: divide the rate by the area for a plant that drinks from more. 0 when the
+# demand is 0 or below. A NaN demand, rate or depth sets no limit, and with no limit at all it is 0; a NaN water content
+# or wilting point is a dry soil.
 #must_use
 fn vanaspati_root_system_water_uptake_mm(r: *VanaspatiRootSystem, soil: *VanaspatiSoilWater,
   transpiration_demand_mm: f64): f64 {
-    if (transpiration_demand_mm <= 0.0) { return 0.0; }
+    if (_vanaspati_no(transpiration_demand_mm)) { return 0.0; }
     var there = _vanaspati_over(soil.water_content_mm, soil.wilting_point_mm) * _vanaspati_root_zone(r, soil.depth_m);
     var least = _vanaspati_min(_vanaspati_n(transpiration_demand_mm), _vanaspati_n(r.water_uptake_rate));
     least = _vanaspati_min(least, there);
@@ -122,14 +135,18 @@ fn vanaspati_root_system_water_uptake_mm(r: *VanaspatiRootSystem, soil: *Vanaspa
     return uptake;
 }
 
-# How well the roots hold the soil, 0 to 1: fibrous 0.9, taproot 0.6, adventitious 0.7.
+# How well the roots hold the soil, 0 to 1: fibrous 0.9, taproot 0.6, adventitious 0.7, round values of the library's
+# own. NaN for a root type that is no variant.
 #must_use
 fn vanaspati_root_system_stabilization_factor(r: *VanaspatiRootSystem): f64 {
+    var factor: f64 = F64_NAN;
     match r.root_type {
-        VANASPATI_ROOT_TYPE_FIBROUS => { return 0.9; }
-        VANASPATI_ROOT_TYPE_TAPROOT => { return 0.6; }
-        VANASPATI_ROOT_TYPE_ADVENTITIOUS => { return 0.7; }
-        _ => { return F64_NAN; }
+        VANASPATI_ROOT_TYPE_FIBROUS => { factor = 0.9; }
+        VANASPATI_ROOT_TYPE_TAPROOT => { factor = 0.6; }
+        VANASPATI_ROOT_TYPE_ADVENTITIOUS => { factor = 0.7; }
+        _ => { }
     }
-    return F64_NAN;
+    _vanaspati_trace_of("root: stabilization_factor", "root_type", vanaspati_root_type_name(r.root_type), "factor",
+      factor);
+    return factor;
 }

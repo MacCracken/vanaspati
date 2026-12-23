@@ -1,0 +1,1659 @@
+# edges.tcyr — what the functions answer at the edges of their arguments: at every threshold and on the f64s next to it,
+# on the days that turn something, and, by the table in tests/guards.cyr, for NaN, the infinities and zero.
+#
+# What is wanted is exact arithmetic's answer, worked out from each function's comment and from the comparisons in
+# rust-old/ (`<` or `<=`), rounded to the nearest f64; it is not the library's own output. tests/golden_calls.cyr calls
+# the functions.
+#
+# A row is a line of words: the function's name, and its arguments with a record's fields in place, in order. A word
+# with a point, `nan` and `inf` are f64s, others whole numbers. In a line of answers the fields of a changed record
+# come last, 0 is a zero of either kind, `=` the answer before it in the row, and `@n` argument n as it was
+# given.
+
+include "src/vanaspati.cyr"
+include "tests/checks.cyr"
+include "tests/golden_calls.cyr"
+include "tests/guards.cyr"
+
+# The most words a row's arguments or answers have.
+const ROW_WORDS = 32;
+
+# What an answer has to be: a value, or argument n as it was given, which is WANT_ARGUMENT + n.
+const WANT_VALUE = 1;
+const WANT_ARGUMENT = 2;
+
+# The row that is asked: the function's number (-1 for no row), and how many arguments it has; for each its word, and
+# whether that is an f64; which of them is marked with ^, -1 for none; how many answers there are, and for each what it
+# has to be and, for WANT_VALUE, the value.
+var row_id = -1;
+var row_n = 0;
+var row_w = 0;
+var row_real = 0;
+var row_marked = -1;
+var row_answers = 0;
+var row_want = 0;
+var row_value = 0;
+
+# What tests/guards.cyr says of the row: for argument p, trial v and answer k, the want and value at
+# (p * TRIALS + v) * ROW_WORDS + k; 0 for the row's own answer.
+const TRIALS = 6;
+var guard_want = 0;
+var guard_value = 0;
+
+# Which functions have had their guards tried: one byte for each number.
+var guarded = 0;
+
+# Makes room for the row and the table, once.
+fn row_init(): i64 {
+    row_w = alloc(8 * ROW_WORDS);
+    row_real = alloc(8 * ROW_WORDS);
+    row_want = alloc(8 * ROW_WORDS);
+    row_value = alloc(8 * ROW_WORDS);
+    guard_want = alloc(8 * ROW_WORDS * ROW_WORDS * TRIALS);
+    guard_value = alloc(8 * ROW_WORDS * ROW_WORDS * TRIALS);
+    guarded = alloc(golden_count());
+    memset(guarded, 0, golden_count());
+    return 0;
+}
+
+# The end of the word that starts at `at` of `s`.
+fn word_end(s, at): i64 {
+    while (load8(s + at) != 0 && load8(s + at) != 32) { at = at + 1; }
+    return at;
+}
+
+# The number of the function whose name is the first `n` bytes of `s`; -1 for none.
+fn function_named(s, n): i64 {
+    var id = 0;
+    while (id < golden_count()) {
+        var name = golden_name(id);
+        if (strlen(name) == n && memeq(name, s, n)) { return id; }
+        id = id + 1;
+    }
+    return -1;
+}
+
+# Whether the `n` bytes at `s` are an f64: they hold a letter or a point.
+fn is_real(s, n): bool {
+    var i = 0;
+    while (i < n) {
+        var c = load8(s + i);
+        if (c == 46 || c >= 97) { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+# The word of the number in the `n` bytes at `s`: a whole number, or an f64's bits, with +0.0 for -0.0 when `answer`.
+fn number(s, n, answer): i64 {
+    if (is_real(s, n)) {
+        var bits = f64_parse_n(s, n);
+        if (answer && bits == 0x8000000000000000) { bits = 0; }
+        return bits;
+    }
+    var i = 0;
+    var sign = 1;
+    if (load8(s) == 45) {
+        sign = -1;
+        i = 1;
+    }
+    var x = 0;
+    while (i < n) {
+        x = 10 * x + load8(s + i) - 48;
+        i = i + 1;
+    }
+    return sign * x;
+}
+
+# Reads the answers in `s` over `want` and `value`, `step` words apart. An `=` keeps what is `back` words before it.
+# Returns how many there are.
+fn read_answers(s, want, value, step, back): i64 {
+    var k = 0;
+    var at = 0;
+    while (load8(s + at) != 0) {
+        var end = word_end(s, at);
+        var c = load8(s + at);
+        var to = 8 * step * k;
+        var kind = WANT_VALUE;
+        var x = 0;
+        if (c == 61) {
+            kind = load64(want + to - 8 * back);
+            x = load64(value + to - 8 * back);
+        } elif (c == 64) {
+            kind = WANT_ARGUMENT + number(s + at + 1, end - at - 1, false);
+        } else {
+            x = number(s + at, end - at, true);
+        }
+        store64(want + to, kind);
+        store64(value + to, x);
+        k = k + 1;
+        at = end;
+        if (load8(s + at) == 32) { at = at + 1; }
+    }
+    return k;
+}
+
+# Reads a function's name and arguments into the row.
+fn read_row(s): i64 {
+    var at = word_end(s, 0);
+    row_id = function_named(s, at);
+    row_n = 0;
+    row_marked = -1;
+    assert(row_id >= 0, s);
+    while (load8(s + at) != 0) {
+        at = at + 1;
+        var end = word_end(s, at);
+        if (load8(s + at) == 94) {
+            row_marked = row_n;
+            at = at + 1;
+        }
+        store64(row_w + 8 * row_n, number(s + at, end - at, false));
+        store64(row_real + 8 * row_n, is_real(s + at, end - at));
+        row_n = row_n + 1;
+        at = end;
+    }
+    return 0;
+}
+
+# Prints a text without a line's end.
+fn say(text: cstring): i64 {
+    print(text, strlen(text));
+    return 0;
+}
+
+# Calls the row's function and compares its answers with `want` and `value`; `line` says whose they are.
+fn ask(line, want, value): i64 {
+    var w: i64[64];
+    var out: i64[64];
+    memcpy(&w, row_w, 8 * row_n);
+    var answers = golden_call(row_id, &w, &out);
+    assert_eq(answers, row_answers, line);
+    var k = 0;
+    while (k < answers) {
+        var kind = load64(want + 8 * k);
+        var x = load64(value + 8 * k);
+        if (kind >= WANT_ARGUMENT) {
+            x = load64(row_w + 8 * (kind - WANT_ARGUMENT));
+            if (x == 0x8000000000000000) { x = 0; }
+        }
+        if (out[k] != x) {
+            say("    answer ");
+            print_num(k);
+            say(" is ");
+            print_num(out[k]);
+            say(" and not ");
+            print_num(x);
+            say(", for the arguments");
+            var i = 0;
+            while (i < row_n) {
+                say(" ");
+                print_num(load64(row_w + 8 * i));
+                i = i + 1;
+            }
+            println("");
+        }
+        assert_eq(out[k], x, line);
+        k = k + 1;
+    }
+    return 0;
+}
+
+# The f64 next to the one with these bits: above it for `by` 1, below it for -1.
+fn beside(bits, by): i64 {
+    if (bits == 0 || bits == 0x8000000000000000) {
+        if (by > 0) { return 1; }
+        return 0x8000000000000001;
+    }
+    if ((bits >> 63) != 0) { return bits - by; }
+    return bits + by;
+}
+
+# Puts the f64, or the day, next to the marked argument in its place.
+fn step_mark(marked, by): i64 {
+    var place = row_w + 8 * row_marked;
+    if (load64(row_real + 8 * row_marked)) {
+        store64(place, beside(marked, by));
+    } else {
+        store64(place, marked + by);
+    }
+    return 0;
+}
+
+# Three rows in one: `line`'s argument marked with ^ just below what it says, at it, and just above. The answers.
+fn turn_all(line, below, exactly, above): i64 {
+    read_row(line);
+    var marked = load64(row_w + 8 * row_marked);
+    row_answers = read_answers(below, row_want, row_value, 1, 0);
+    step_mark(marked, -1);
+    ask(line, row_want, row_value);
+    if (streq(exactly, "=") == false) { read_answers(exactly, row_want, row_value, 1, 0); }
+    store64(row_w + 8 * row_marked, marked);
+    ask(line, row_want, row_value);
+    if (streq(above, "=") == false) { read_answers(above, row_want, row_value, 1, 0); }
+    step_mark(marked, 1);
+    ask(line, row_want, row_value);
+    return 0;
+}
+
+# The same for a function of one answer: the three of them in one line.
+fn turn(line, answers): i64 {
+    var want: i64[3];
+    var value: i64[3];
+    read_row(line);
+    var marked = load64(row_w + 8 * row_marked);
+    assert_eq(read_answers(answers, &want, &value, 1, 1), 3, line);
+    row_answers = 1;
+    step_mark(marked, -1);
+    ask(line, &want, &value);
+    store64(row_w + 8 * row_marked, marked);
+    ask(line, &want + 8, &value + 8);
+    step_mark(marked, 1);
+    ask(line, &want + 16, &value + 16);
+    return 0;
+}
+
+# One row and its answers.
+fn row(line, answers): i64 {
+    read_row(line);
+    row_answers = read_answers(answers, row_want, row_value, 1, 0);
+    ask(line, row_want, row_value);
+    return 0;
+}
+
+# What an argument is tried as: a NaN, the infinities, the two zeros and -1.
+fn trial_of(v): i64 {
+    match v {
+        0 => { return 0x7FF8000000000000; }
+        1 => { return 0x7FF0000000000000; }
+        2 => { return 0xFFF0000000000000; }
+        3 => { return 0; }
+        4 => { return 0x8000000000000000; }
+        _ => { return 0xBFF0000000000000; }
+    }
+    return 0;
+}
+
+# Tries the last row given in tests/guards.cyr: every f64 argument as each of those.
+fn guards_tried(): i64 {
+    if (row_id < 0) { return 0; }
+    var name = golden_name(row_id);
+    ask(name, row_want, row_value);
+    var p = 0;
+    while (p < row_n) {
+        var given_ = load64(row_w + 8 * p);
+        var v = 0;
+        while (load64(row_real + 8 * p) && v < TRIALS) {
+            var at = 8 * (p * TRIALS + v) * ROW_WORDS;
+            var k = 0;
+            while (k < row_answers) {
+                if (load64(guard_want + at + 8 * k) == 0) {
+                    store64(guard_want + at + 8 * k, load64(row_want + 8 * k));
+                    store64(guard_value + at + 8 * k, load64(row_value + 8 * k));
+                }
+                k = k + 1;
+            }
+            store64(row_w + 8 * p, trial_of(v));
+            ask(name, guard_want + at, guard_value + at);
+            v = v + 1;
+        }
+        store64(row_w + 8 * p, given_);
+        p = p + 1;
+    }
+    store8(guarded + row_id, 1);
+    row_id = -1;
+    return 0;
+}
+
+# A row of tests/guards.cyr: a function with ordinary arguments, and its answers.
+fn given(line, answers): i64 {
+    guards_tried();
+    read_row(line);
+    row_answers = read_answers(answers, row_want, row_value, 1, 0);
+    memset(guard_want, 0, 8 * ROW_WORDS * ROW_WORDS * TRIALS);
+    return 0;
+}
+
+# What answer `k` of that row is with argument `p` NaN, infinity, -infinity, 0, -0.0 and -1. An answer that no line
+# speaks of is the row's own whatever the argument.
+fn at(p, k, answers): i64 {
+    var place = 8 * (p * TRIALS * ROW_WORDS + k);
+    assert(load64(row_real + 8 * p) && k < row_answers, answers);
+    assert_eq(read_answers(answers, guard_want + place, guard_value + place, ROW_WORDS, ROW_WORDS), TRIALS, answers);
+    return 0;
+}
+
+# The function's argument marked with ^ is its enum's last variant. The number before the first variant and the one
+# after the last make every one of its `answers` answers a NaN, whatever its f64 arguments are.
+fn no_variant(line, answers): i64 {
+    read_row(line);
+    row_answers = answers;
+    var k = 0;
+    while (k < answers) {
+        store64(row_want + 8 * k, WANT_VALUE);
+        store64(row_value + 8 * k, 0x7FF8000000000000);
+        k = k + 1;
+    }
+    var place = row_w + 8 * row_marked;
+    var after = load64(place) + 1;
+    var p = 0;
+    while (p < row_n) {
+        var given_ = load64(row_w + 8 * p);
+        var v = 0;
+        while (load64(row_real + 8 * p) && v < TRIALS) {
+            store64(row_w + 8 * p, trial_of(v));
+            store64(place, -1);
+            ask(line, row_want, row_value);
+            store64(place, after);
+            ask(line, row_want, row_value);
+            v = v + 1;
+        }
+        store64(row_w + 8 * p, given_);
+        p = p + 1;
+    }
+    return 0;
+}
+
+# The functions that take no f64: names, with a space between.
+fn no_f64(names): i64 {
+    var at = 0;
+    while (load8(names + at) != 0) {
+        var end = word_end(names, at);
+        var id = function_named(names + at, end - at);
+        assert(id >= 0, names + at);
+        if (id >= 0) {
+            assert_eq(load8(guarded + id), 0, golden_name(id));
+            store8(guarded + id, 1);
+        }
+        at = end;
+        if (load8(names + at) == 32) { at = at + 1; }
+    }
+    return 0;
+}
+
+# Reads the table, and holds every function that has truth rows to a place in it.
+fn test_guards(): i64 {
+    row_id = -1;                                                              # the last of the rows above
+    guard_table();
+    guards_tried();
+    var id = 0;
+    while (id < golden_count()) {
+        assert_eq(load8(guarded + id), 1, golden_name(id));
+        id = id + 1;
+    }
+    return 0;
+}
+
+# The thresholds in src/growth.cyr, at each and on either side of it.
+fn turns_growth(): i64 {
+    turn("growth_stage ^0.01 1.0", "0 1 1");
+    turn("growth_stage ^0.05 1.0", "1 2 2");
+    turn("growth_stage ^0.15 1.0", "2 3 3");
+    turn("growth_stage ^0.6 1.0", "3 4 4");
+    turn("growth_stage ^0.8 1.0", "4 5 5");
+    turn("growth_stage ^0.95 1.0", "5 6 6");
+    turn("growth_stage ^0.4 40.0", "0 1 1");
+    turn("growth_stage ^0.1 2.0", "1 2 2");
+    turn("growth_stage ^0.3 2.0", "2 3 3");
+    turn("growth_stage ^1.2 2.0", "3 4 4");
+    turn("growth_stage ^20.0 25.0", "4 5 5");
+    turn("growth_stage ^1.9 2.0", "5 6 6");
+    turn("growth_stage ^0.0 1.0", "0 0 0");
+    turn("growth_stage 0.5 ^0.0", "0 0 6");
+    turn("growth_model_height_at_day ^0.0 0.5 0.1 5.0", "0 0 5e-324");
+    turn("growth_model_height_at_day ^0.0 0.5 0.1 0.0", "0 0 0.1");
+    turn("growth_model_height_at_day 25.0 0.5 ^0.0 5.0", "0 0 6e-323");
+    turn("growth_model_height_at_day 25.0 0.5 ^25.0 5.0", "25.0 25.0 25.0");
+    turn("growth_model_height_at_day 25.0 0.5 0.1 ^0.0", "0.1 0.1 0.1");
+    turn("growth_model_daily_growth ^0.0 0.5 0.1 5.0", "0 0 -inf");
+    turn("growth_model_daily_growth 20.0 0.5 0.1 ^20.0", "1.77635683940025e-15 0 -1.776356839400251e-15");
+    turn("growth_model_daily_growth 20.0 1.0 0.1 ^0.0", "-5e-324 0 5e-324");
+    turn("water_stress_growth_factor ^0.0", "0 0 1e-323");
+    turn("water_stress_growth_factor ^0.56", "0.9999999999999999 1.0 1.0");
+    return 0;
+}
+
+# The thresholds in src/photosynthesis.cyr, at each and on either side of it.
+fn turns_photosynthesis(): i64 {
+    turn("photosynthesis_rate ^0.0 0.05 800.0", "0 0 5e-324");
+    turn("photosynthesis_rate 20.0 ^0.0 800.0", "0 0 3.953e-321");
+    turn("photosynthesis_rate 20.0 0.05 ^0.0", "0 0 0");
+    turn("light_compensation_point ^0.0 0.05", "0 0 1e-322");
+    turn("light_compensation_point 1.0 ^0.0", "0 0 inf");
+    turn("water_use_efficiency 3.0 ^0.0", "0 0 inf");
+    turn("co2_factor ^0.0 0", "0 0 0");
+    turn("co2_factor ^400.0 1", "1.0 1.0 1.0");
+    turn("photosynthesis_rate_co2 20.0 0.05 800.0 ^0.0 0", "0 0 0");
+    turn("photosynthesis_rate_co2 ^0.0 0.05 800.0 400.0 0", "0 0 5e-324");
+    turn("water_stress_factor ^0.0", "0 0 1e-323");
+    turn("water_stress_factor ^0.4", "0.9999999999999999 1.0 1.0");
+    turn("canopy_light_at_depth ^0.0 3.0 0.5", "0 0 0");
+    turn("canopy_light_at_depth 1000.0 ^0.0 0.5", "0 1000.0 1000.0");
+    turn("canopy_light_at_depth 1000.0 3.0 ^0.0", "0 1000.0 1000.0");
+    turn("understory_light_fraction ^0.0 0.5", "1.0 1.0 1.0");
+    turn("understory_light_fraction 3.0 ^0.0", "1.0 1.0 1.0");
+    turn("light_interception ^0.0 0.5", "0 0 0");
+    turn("light_interception 3.0 ^0.0", "0 0 1.5e-323");
+    turn("shaded_photosynthesis_rate 20.0 0.05 ^0.0 3.0 0.5", "0 0 0");
+    turn("shaded_photosynthesis_rate 20.0 0.05 800.0 ^0.0 0.5", "0 17.293294335267746 17.293294335267746");
+    turn("shaded_photosynthesis_rate 20.0 0.05 800.0 3.0 ^0.0", "0 17.293294335267746 17.293294335267746");
+    return 0;
+}
+
+# The thresholds in src/season.cyr, at each and on either side of it.
+fn turns_season(): i64 {
+    turn("season_from_day ^-65536", "-1 -1 3");
+    turn("season_from_day ^0", "3 3 3");
+    turn("season_from_day ^80", "3 0 0");
+    turn("season_from_day ^172", "0 1 1");
+    turn("season_from_day ^265", "1 2 2");
+    turn("season_from_day ^356", "2 3 3");
+    turn("season_from_day ^365", "3 3 3");
+    turn("season_from_day ^65536", "3 -1 -1");
+    turn("season_from_day_latitude 172 ^0.0", "3 1 1");
+    turn("season_from_day_latitude 172 ^-0.0", "3 1 1");
+    turn("season_from_day_latitude 356 ^0.0", "1 3 3");
+    turn("season_from_day_latitude ^65536 45.0", "3 -1 -1");
+    turn("season_from_day_latitude ^65536 -45.0", "1 -1 -1");
+    turn("season_from_day_latitude ^-65536 -45.0", "-1 -1 1");
+    turn("season_from_day_latitude ^80 -45.0", "1 2 2");
+    turn("season_from_day_latitude ^172 -45.0", "2 3 3");
+    turn("season_from_day_latitude ^265 -45.0", "3 0 0");
+    turn("season_from_day_latitude ^356 -45.0", "0 1 1");
+    turn("season_from_day_latitude ^1 -45.0", "1 1 1");
+    turn("season_from_day_latitude ^365 -45.0", "1 1 1");
+    turn("daylight_hours_at ^-65536 45.0", "nan nan 8.650692987207677");
+    turn("daylight_hours_at ^1 45.0", "8.650692987207677 8.650692987207677 8.664766361569605");
+    turn("daylight_hours_at ^365 45.0", "8.626030216323405 8.637777465587687 8.637777465587687");
+    turn("daylight_hours_at ^65536 45.0", "8.637777465587687 nan nan");
+    turn("daylight_hours_at ^81 0.0", "12.0 12.0 12.0");
+    turn("daylight_hours_at ^81 60.0", "11.906816187619928 12.0 12.093183812380072");
+    turn("daylight_hours_at ^81 90.0", "0 12.0 24.0");
+    turn("daylight_hours_at ^81 -90.0", "24.0 12.0 0");
+    turn("daylight_hours_at 82 ^89.99", "24.0 24.0 24.0");
+    turn("daylight_hours_at 82 ^-89.99", "0 0 0");
+    turn("daylight_hours_at 172 ^66.56021706058371", "23.99999980007294 24.0 24.0");
+    turn("daylight_hours_at 172 ^-66.56021706058371", "0 0 1.9992706053172384e-07");
+    turn("daylight_hours_at 356 ^66.56542631359136", "2.736496520438905e-07 0 0");
+    turn("daylight_hours_at 356 ^-66.56542631359136", "24.0 24.0 23.99999972635035");
+    turn("growth_modifier_at ^81 90.0", "0 0.5 1.0");
+    turn("growth_modifier_at ^81 -90.0", "1.0 0.5 0");
+    turn("growth_modifier_at 172 ^49.070574081694176", "0.9999999999999999 1.0 1.0");
+    turn("growth_modifier_at 172 ^-49.070574081694176", "0 0 1.0015576174120601e-16");
+    turn("growth_modifier_at ^65536 45.0", "0.07972218319846082 nan nan");
+    return 0;
+}
+
+# The thresholds in src/water.cyr, at each and on either side of it.
+fn turns_water(): i64 {
+    turn("soil_water_available_water_mm 2 1.0 ^100.0 400.0 250.0 100.0", "0 0 1.4210854715202004e-14");
+    turn("soil_water_available_capacity_mm 2 1.0 200.0 400.0 ^100.0 100.0", "0 0 1.4210854715202004e-14");
+    turn("soil_water_relative_water_content 2 1.0 200.0 400.0 ^100.0 100.0", "0 0 1.0");
+    turn("soil_water_relative_water_content 2 1.0 ^100.0 400.0 250.0 100.0", "0 0 9.473903143468003e-17");
+    turn("soil_water_relative_water_content 2 1.0 ^250.0 400.0 250.0 100.0", "0.9999999999999998 1.0 1.0");
+    turn("soil_water_volumetric_water_content 2 ^0.0 200.0 400.0 250.0 100.0", "0 0 inf");
+    turn("soil_water_is_saturated 2 1.0 ^400.0 400.0 250.0 100.0", "0 1 1");
+    turn("soil_water_is_wilted 2 1.0 ^100.0 400.0 250.0 100.0", "1 1 0");
+    turn("soil_water_deficit_mm 2 1.0 ^250.0 400.0 250.0 100.0", "2.842170943040401e-14 0 0");
+    turn_all("soil_water_add_water 2 1.0 200.0 400.0 250.0 100.0 ^0.0", "0 @0 @1 200.0 @3 @4 @5", "=", "=");
+    turn_all("soil_water_add_water 2 1.0 200.0 400.0 250.0 100.0 ^200.0",
+      "0 @0 @1 400.0 @3 @4 @5",
+      "=",
+      "2.842170943040401e-14 @0 @1 = @3 @4 @5");
+    turn_all("soil_water_add_water 2 1.0 ^400.0 400.0 250.0 100.0 10.0",
+      "9.999999999999943 @0 @1 400.0 @3 @4 @5",
+      "10.0 @0 @1 = @3 @4 @5",
+      "= @0 @1 400.00000000000006 @3 @4 @5");
+    turn_all("soil_water_remove_water 2 1.0 200.0 400.0 250.0 100.0 ^0.0",
+      "0 @0 @1 200.0 @3 @4 @5",
+      "=",
+      "5e-324 @0 @1 = @3 @4 @5");
+    turn_all("soil_water_remove_water 2 1.0 200.0 400.0 250.0 100.0 ^200.0",
+      "199.99999999999997 @0 @1 2.842170943040401e-14 @3 @4 @5",
+      "200.0 @0 @1 0 @3 @4 @5",
+      "=");
+    turn_all("soil_water_remove_water 2 1.0 ^0.0 400.0 250.0 100.0 10.0",
+      "0 @0 @1 -5e-324 @3 @4 @5",
+      "= @0 @1 0 @3 @4 @5",
+      "5e-324 @0 @1 = @3 @4 @5");
+    turn_all("soil_water_drain 2 1.0 ^250.0 400.0 250.0 100.0 1.0",
+      "0 @0 @1 249.99999999999997 @3 @4 @5",
+      "= @0 @1 250.0 @3 @4 @5",
+      "7.105427357601002e-15 @0 @1 250.00000000000003 @3 @4 @5");
+    turn_all("soil_water_drain 2 1.0 300.0 400.0 ^0.0 100.0 1.0", "75.0 @0 @1 225.0 @3 @4 @5", "=", "=");
+    turn_all("soil_water_drain 2 1.0 300.0 400.0 250.0 100.0 ^0.0",
+      "0 @0 @1 300.0 @3 @4 @5",
+      "=",
+      "7e-323 @0 @1 = @3 @4 @5");
+    turn_all("soil_water_drain 2 1.0 300.0 400.0 250.0 100.0 ^1.0",
+      "12.499999999999998 @0 @1 287.5 @3 @4 @5",
+      "12.5 @0 @1 = @3 @4 @5",
+      "=");
+    turn("infiltration_rate 2 50.0 100.0 ^0.0", "0 0 5e-324");
+    turn("infiltration_rate 2 50.0 ^0.0 60.0", "0 0 60.0");
+    turn("infiltration_rate 2 ^0.0 0.00000000000000001 60000000.0", "13.2 13.2 13.2");
+    turn("infiltration_rate 2 0.0 100.0 ^13.2", "13.199999999999998 13.2 13.2");
+    turn("soil_evaporation ^0.0 100.0 400.0", "0 0 0");
+    turn("soil_evaporation 4.0 ^0.0 400.0", "0 0 4.445517498970155e-163");
+    turn("soil_evaporation 4.0 100.0 ^0.0", "0 0 4.0");
+    turn("soil_evaporation 4.0 ^400.0 400.0", "3.9999999999999996 4.0 4.0");
+    return 0;
+}
+
+# What stops, starts or limits a part of a day in vanaspati_daily_water_balance.
+fn turns_daily_water(): i64 {
+    turn_all("daily_water_balance 2 1.0 300.0 400.0 250.0 100.0 ^0.0 0.0 0.0",
+      "0 0 0 12.5 0 0 @0 @1 287.5 @3 @4 @5",
+      "=",
+      "5e-324 5e-324 = = = = @0 @1 = @3 @4 @5");
+    turn_all("daily_water_balance 2 1.0 300.0 400.0 250.0 100.0 ^100.0 0.0 0.0",
+      "99.99999999999999 99.99999999999999 0 37.5 0 0 @0 @1 362.5 @3 @4 @5",
+      "100.0 100.0 = = = = @0 @1 = @3 @4 @5",
+      "100.00000000000001 = 1.4210854715202004e-14 = = = @0 @1 = @3 @4 @5");
+    turn_all("daily_water_balance 2 1.0 ^400.0 400.0 250.0 100.0 10.0 0.0 0.0",
+      "10.0 5.684341886080802e-14 9.999999999999943 37.5 0 0 @0 @1 362.5 @3 @4 @5",
+      "= 0 10.0 = = = @0 @1 = @3 @4 @5",
+      "= = = 37.500000000000014 = = @0 @1 362.50000000000006 @3 @4 @5");
+    turn_all("daily_water_balance 2 1.0 ^250.0 400.0 250.0 100.0 0.0 0.0 0.0",
+      "0 0 0 0 0 0 @0 @1 249.99999999999997 @3 @4 @5",
+      "= = = = = = @0 @1 250.0 @3 @4 @5",
+      "= = = 7.105427357601002e-15 = = @0 @1 250.00000000000003 @3 @4 @5");
+    turn_all("daily_water_balance 2 1.0 200.0 400.0 250.0 100.0 0.0 ^0.0 0.0",
+      "0 0 0 0 0 0 @0 @1 200.0 @3 @4 @5",
+      "=",
+      "= = = = 5e-324 = @0 @1 = @3 @4 @5");
+    turn_all("daily_water_balance 2 1.0 200.0 400.0 250.0 100.0 0.0 ^100.0 5.0",
+      "0 0 0 0 99.99999999999999 1.4210854715202004e-14 @0 @1 100.0 @3 @4 @5",
+      "= = = = 100.0 0 @0 @1 = @3 @4 @5",
+      "=");
+    turn_all("daily_water_balance 2 1.0 ^100.0 400.0 250.0 100.0 0.0 5.0 5.0",
+      "0 0 0 0 0 0 @0 @1 99.99999999999999 @3 @4 @5",
+      "= = = = = = @0 @1 100.0 @3 @4 @5",
+      "= = = = 1.4210854715202004e-14 = @0 @1 = @3 @4 @5");
+    turn_all("daily_water_balance 2 1.0 200.0 400.0 250.0 100.0 0.0 0.0 ^0.0",
+      "0 0 0 0 0 0 @0 @1 200.0 @3 @4 @5",
+      "=",
+      "= = = = = 5e-324 @0 @1 = @3 @4 @5");
+    turn_all("daily_water_balance 2 1.0 250.0 400.0 250.0 100.0 0.0 0.0 ^150.0",
+      "0 0 0 0 0 149.99999999999997 @0 @1 100.00000000000003 @3 @4 @5",
+      "= = = = = 150.0 @0 @1 100.0 @3 @4 @5",
+      "=");
+    turn_all("daily_water_balance 2 1.0 ^250.0 400.0 250.0 100.0 0.0 0.0 5.0",
+      "0 0 0 0 0 5.0 @0 @1 244.99999999999997 @3 @4 @5",
+      "= = = = = = @0 @1 245.0 @3 @4 @5",
+      "= = = 7.105427357601002e-15 = = @0 @1 245.00000000000003 @3 @4 @5");
+    turn_all("daily_water_balance 2 1.0 200.0 400.0 ^0.0 0.0 0.0 0.0 5.0",
+      "0 0 0 50.0 0 0 @0 @1 150.0 @3 @4 @5",
+      "=",
+      "= = = = = 5.0 @0 @1 145.0 @3 @4 @5");
+    turn_all("daily_water_balance 2 1.0 5.0 400.0 250.0 ^0.0 0.0 100.0 0.0",
+      "0 0 0 0 5.0 0 @0 @1 0 @3 @4 @5",
+      "=",
+      "= = = = = = @0 @1 5e-324 @3 @4 @5");
+    return 0;
+}
+
+# The thresholds in src/root.cyr, at each and on either side of it.
+fn turns_root(): i64 {
+    turn("root_system_root_zone_fraction 0 5.0 15.0 200.0 ^0.0", "0 0 1.0");
+    turn("root_system_root_zone_fraction 0 5.0 15.0 200.0 ^5.0", "1.0 1.0 0.9999999999999998");
+    turn("root_system_root_zone_fraction 0 ^0.0 15.0 200.0 5.0", "0 0 0");
+    turn("root_system_water_uptake_mm 0 0.5 15.0 200.0 2 1.0 200.0 400.0 250.0 100.0 ^0.0", "0 0 5e-324");
+    turn("root_system_water_uptake_mm 0 0.5 15.0 200.0 2 1.0 200.0 400.0 250.0 100.0 ^50.0",
+      "49.99999999999999 50.0 50.0");
+    turn("root_system_water_uptake_mm 0 0.5 15.0 ^10.0 2 1.0 200.0 400.0 250.0 100.0 10.0",
+      "9.999999999999998 10.0 10.0");
+    turn("root_system_water_uptake_mm 0 0.5 15.0 ^0.0 2 1.0 200.0 400.0 250.0 100.0 10.0", "0 0 5e-324");
+    turn("root_system_water_uptake_mm 0 0.5 15.0 200.0 2 ^0.0 200.0 400.0 250.0 100.0 10.0", "0 0 10.0");
+    turn("root_system_water_uptake_mm 0 0.5 15.0 200.0 2 1.0 ^100.0 400.0 250.0 100.0 10.0",
+      "0 0 7.105427357601002e-15");
+    return 0;
+}
+
+# The thresholds in src/pollination.cyr, at each and on either side of it.
+fn turns_pollination(): i64 {
+    turn("pollination_probability 0 ^0.0", "0 1.0 1.0");
+    turn("pollination_probability 1 ^0.0", "0 1.0 1.0");
+    turn("pollination_probability 0 ^1000.0", "1.1368683772161603e-16 0 0");
+    turn("pollination_probability 1 ^500.0", "1.1368683772161603e-16 0 0");
+    turn("pollination_probability 2 ^2000.0", "1.1368683772161603e-16 0 0");
+    turn("pollination_probability 3 ^100.0", "1.4210854715202004e-16 0 0");
+    turn("pollination_probability 4 ^0.0", "1.0 1.0 1.0");
+    return 0;
+}
+
+# The thresholds in src/dispersal.cyr, at each and on either side of it.
+fn turns_dispersal(): i64 {
+    turn("dispersal_distance 1 ^0.0 10.0 2.0", "0 0 5000.0");
+    turn("dispersal_distance 0 1.0 ^0.0 2.0", "0 0 0");
+    turn("dispersal_distance 1 1.0 ^0.0 2.0", "0 5000.0 5000.0");
+    turn("dispersal_distance 2 1.0 ^0.0 2.0", "0 0 0");
+    turn("dispersal_distance 3 1.0 ^0.0 2.0", "0 10000.0 10000.0");
+    turn("dispersal_distance 4 4.0 ^0.0 2.0", "0 6.0 6.0");
+    turn("dispersal_distance 0 1.0 10.0 ^0.0", "0 0 1e-323");
+    turn("dispersal_distance 1 1.0 10.0 ^0.0", "5000.0 5000.0 5000.0");
+    turn("dispersal_probability 0 ^0.0", "0 1.0 1.0");
+    turn("dispersal_probability 1 ^0.0", "0 1.0 1.0");
+    turn("dispersal_probability 2 ^0.0", "0 1.0 1.0");
+    turn("dispersal_probability 3 ^0.0", "0 1.0 1.0");
+    turn("dispersal_probability 4 ^0.0", "0 1.0 1.0");
+    return 0;
+}
+
+# The thresholds in src/biomass.cyr, at each and on either side of it.
+fn turns_biomass(): i64 {
+    turn_all("allocate ^0.0 0", "0 0 0 0", "=", "=");
+    turn("height_to_diameter ^0.0 0.005", "0 0 0");
+    turn("height_to_diameter 4.0 ^0.0", "0 0 4e-323");
+    turn("height_to_leaf_area ^0.0 0.04", "0 0 0");
+    turn("height_to_leaf_area 10.0 ^0.0", "0 0 4.94e-321");
+    return 0;
+}
+
+# The thresholds in src/mortality.cyr, at each and on either side of it.
+fn turns_mortality(): i64 {
+    turn("age_mortality_rate ^0.0 1000.0", "0 0 0");
+    turn("age_mortality_rate 100.0 ^0.0", "0 0 1.0");
+    turn("age_mortality_rate ^13063.945294843617 1000.0", "0.9999999999999999 1.0 1.0");
+    turn("self_thinning_mortality ^0.0 4.0", "0 0 0");
+    turn("self_thinning_mortality 2.0 ^0.0", "0 0 0");
+    turn("self_thinning_mortality ^1.0 4.0", "0 0 2.2204460492503126e-16");
+    turn("self_thinning_mortality ^4.0 0.5", "0 0 2.2204460492503126e-16");
+    turn("self_thinning_mortality 1.0 ^4.0", "0 0 1.480297366166875e-16");
+    turn("frost_mortality ^-5.0 -5.0", "0.5000000000000009 0.5 0.4999999999999991");
+    turn("drought_mortality 1.0 ^0.0", "0 0 0");
+    turn("drought_mortality ^0.0 2.0", "1.0 1.0 1.0");
+    turn("drought_mortality ^2.0 2.0", "1.232595164407831e-32 0 0");
+    turn("fire_mortality ^0.0 0.25", "0 0 5e-324");
+    turn("fire_mortality ^1.0 0.25", "0.7499999999999999 0.75 0.75");
+    turn("fire_mortality 0.5 ^0.0", "0.5 0.5 0.5");
+    turn("fire_mortality 0.5 ^1.0", "5.551115123125783e-17 0 0");
+    turn("disease_mortality ^0.0", "0.0001 0.0001 0.0001");
+    turn("disease_mortality ^1.0", "0.0004999999999999999 0.0005 0.0005");
+    turn("windthrow_mortality ^0.0 20.0 0.0", "0 0 0");
+    turn("windthrow_mortality 15.0 ^0.0 0.0", "0 0 1.0");
+    turn("windthrow_mortality ^15.0 30.0 0.0", "0 0 0.12500000000000006");
+    turn("windthrow_mortality 10.0 ^20.0 0.0", "0.12500000000000006 0 0");
+    turn("windthrow_mortality ^2048.000506722844 4623.0255532913825 0.3799997308908648",
+      "0 0.12500000000000006 0.1250000000000001");
+    turn("windthrow_mortality ^2457.5993899876257 5060.536657417348 0.09573284895853329", "0 0 0.1250000000000001");
+    turn("windthrow_mortality ^30.0 30.0 0.0", "0.9999999999999997 1.0 1.0");
+    turn("windthrow_mortality ^0.35 1.0 1.0", "0 0 0");
+    turn("windthrow_mortality 15.0 20.0 ^0.0", "0.421875 0.421875 0.421875");
+    turn("windthrow_mortality 14.0 20.0 ^1.0", "0.9999999999999999 1.0 1.0");
+    return 0;
+}
+
+# The thresholds in src/decomposition.cyr, at each and on either side of it.
+fn turns_decomposition(): i64 {
+    turn("temperature_decomposition_factor ^0.0", "0 0.1767766952966369 0.1767766952966369");
+    turn("moisture_decomposition_factor ^0.0", "0.011108996538242306 0.011108996538242306 0.011108996538242306");
+    turn("moisture_decomposition_factor ^0.6", "1.0 1.0 1.0");
+    turn("moisture_decomposition_factor ^1.0", "0.13533528323661284 0.1353352832366127 0.1353352832366127");
+    turn("daily_decomposition_rate 0 ^0.0 0.6", "0 0.0007264795697122064 0.0007264795697122064");
+    turn("daily_decomposition_rate 0 25.0 ^0.0", "4.565341043113276e-05 4.565341043113276e-05 4.565341043113276e-05");
+    turn("remaining_mass ^0.0 0.01 100.0", "0 0 0");
+    turn("remaining_mass 10.0 0.01 ^0.0", "10.0 10.0 10.0");
+    turn("remaining_mass 10.0 ^0.0 100.0", "10.0 10.0 10.0");
+    turn("mass_decomposed ^0.0 0.01 100.0", "0 0 5e-324");
+    turn("mass_decomposed 10.0 0.01 ^0.0", "0 0 0");
+    turn("mass_decomposed 10.0 ^0.0 100.0", "-4.94e-321 0 4.94e-321");
+    turn("nitrogen_release ^0.0 45.0", "0 0 0");
+    turn("nitrogen_release 10.0 ^0.0", "0 0 inf");
+    turn("half_life_days ^0.0", "inf inf inf");
+    turn_all("soil_carbon_new ^0.0 3.0 8.0", "0 3.0 8.0", "=", "5e-324 = =");
+    turn_all("soil_carbon_new 0.5 ^0.0 8.0", "0.5 0 8.0", "=", "= 5e-324 =");
+    turn_all("soil_carbon_new 0.5 3.0 ^0.0", "0.5 3.0 0", "=", "= = 5e-324");
+    turn_all("daily_som_turnover 29.2 73.0 365.0 ^0.0 25.0 0.6",
+      "0.02675 0.016 0.00012 0 29.162129999999998 73.012 364.99912",
+      "=",
+      "= = = 5e-324 = = =");
+    turn_all("daily_som_turnover 0.0 0.0 365.0 0.0 ^0.0 0.6",
+      "0 0 0 0 0 0 365.0",
+      "9.722718241315028e-05 = = = 7.95495128834866e-05 = 364.9998232233047",
+      "=");
+    turn_all("daily_som_turnover 0.0 0.0 365.0 0.0 25.0 ^1.0",
+      "7.443440578013706e-05 0 0 0 6.090087745647578e-05 0 364.99986466471677",
+      "7.443440578013698e-05 = = = 6.0900877456475714e-05 = =",
+      "=");
+    turn_all("daily_som_turnover ^0.0 73.0 0.0 0.0 25.0 0.6", "0.0022 0 0.00012 0 0.00168 72.996 0.00012", "=", "=");
+    turn_all("daily_som_turnover 0.0 ^0.0 365.0 0.0 25.0 0.6",
+      "0.00055 0 0 0 0.00045 -5e-324 364.999",
+      "= = = = = 0 =",
+      "= = = = = 5e-324 =");
+    turn_all("daily_som_turnover 0.0 73.0 ^0.0 0.0 25.0 0.6", "0.0022 0 0.00012 0 0.00168 72.996 0.00012", "=", "=");
+    turn_all("daily_som_turnover 29.2 73.0 365.0 7.3 ^120.1175265376738 0.6",
+      "23.907499999999978 14.599999999999987 0.08759999999999991 7.3 1.554900000000032 84.67999999999999 364.3576",
+      "23.9075 14.6 0.08760000000000001 = 1.5549000000000002 = =",
+      "23.907500000000002 = 0.0876000000000001 = 1.5549000000000017 = =");
+    return 0;
+}
+
+# The thresholds in src/respiration.cyr, at each and on either side of it.
+fn turns_respiration(): i64 {
+    turn("maintenance_respiration ^0.0 0.01 30.0", "0 0 0");
+    turn("maintenance_respiration 10.0 ^0.0 30.0", "0 0 2e-323");
+    turn("maintenance_respiration 10.0 0.01 ^0.0", "0.00218 0.00545 0.00545");
+    turn("partitioned_maintenance_respiration ^0.0 0.0 0.0 0.02 0.004 30.0", "0 0 0");
+    turn("partitioned_maintenance_respiration 0.0 ^0.0 0.0 0.02 0.004 30.0", "0 0 0");
+    turn("partitioned_maintenance_respiration 0.0 0.0 ^0.0 0.02 0.004 30.0", "0 0 0");
+    turn("partitioned_maintenance_respiration 10.0 0.0 0.0 ^0.0 0.004 30.0", "0 0 2e-323");
+    turn("partitioned_maintenance_respiration 0.0 100.0 0.0 0.02 ^0.0 30.0", "0 0 1e-323");
+    turn("partitioned_maintenance_respiration 10.0 100.0 50.0 0.02 0.004 ^0.0", "0.00496 0.0124 0.0124");
+    turn("growth_respiration ^0.0", "0 0 0");
+    turn("total_autotrophic_respiration ^0.0 0.0", "0 0 5e-324");
+    turn("total_autotrophic_respiration 0.0 ^0.0", "0 0 5e-324");
+    turn("net_primary_productivity_carbon 5.0 ^5.0", "8.881784197001252e-16 0 -8.881784197001252e-16");
+    return 0;
+}
+
+# The thresholds in src/lai.cyr, at each and on either side of it.
+fn turns_lai(): i64 {
+    turn("lai_from_biomass ^0.0 20.0 50.0", "0 0 0");
+    turn("lai_from_biomass 10.0 ^0.0 50.0", "0 0 0");
+    turn("lai_from_biomass 10.0 20.0 ^0.0", "0 0 inf");
+    turn("seasonal_lai_multiplier 0 ^100 45.0", "0 0 0.015707317311820675");
+    turn("seasonal_lai_multiplier 0 ^200 45.0", "0.9998766324816606 1.0 0.9998766324816606");
+    turn("seasonal_lai_multiplier 0 ^300 45.0", "0.015707317311820675 0 0");
+    turn("seasonal_lai_multiplier 0 ^280 -45.0", "0 0 0.015707317311820675");
+    turn("seasonal_lai_multiplier 0 ^365 -45.0", "0.9685831611286311 0.9723699203976766 0.9723699203976766");
+    turn("seasonal_lai_multiplier 0 ^1 -45.0", "0.9759167619387474 0.9759167619387474 0.9792228106217657");
+    turn("seasonal_lai_multiplier 0 ^115 -45.0", "0.015707317311820675 0 0");
+    turn("seasonal_lai_multiplier 0 200 ^0.0", "0 1.0 1.0");
+    turn("seasonal_lai_multiplier 0 200 ^-0.0", "0 1.0 1.0");
+    turn("seasonal_lai_multiplier 0 15 ^0.0", "1.0 0 0");
+    turn("seasonal_lai_multiplier 0 ^65536 45.0", "0 nan nan");
+    turn("seasonal_lai_multiplier 0 ^-65536 45.0", "nan nan 0");
+    turn("seasonal_lai_multiplier 1 ^1 45.0", "0.7029296259457551 0.7029296259457551 0.7034592260834227");
+    turn("seasonal_lai_multiplier 1 ^172 45.0", "0.9999777758813674 1.0 0.9999777758813674");
+    turn("seasonal_lai_multiplier 1 ^365 45.0", "0.7020013100662514 0.7024436059339585 0.7024436059339585");
+    turn("seasonal_lai_multiplier 1 172 ^0.0", "0.7 1.0 1.0");
+    turn("seasonal_lai_multiplier 1 172 ^-0.0", "0.7 1.0 1.0");
+    turn("seasonal_lai_multiplier 2 ^65536 45.0", "1.0 nan nan");
+    turn("drought_leaf_retention ^0.0 0", "0 0 5e-324");
+    turn("drought_leaf_retention ^0.0 1", "0 0 2.2227587494850775e-162");
+    turn("drought_leaf_retention ^0.0 2", "0 0 0");
+    turn("drought_leaf_retention ^1.0 0", "0.9999999999999999 1.0 1.0");
+    turn("drought_leaf_retention ^1.0 1", "0.9999999999999999 1.0 1.0");
+    turn("drought_leaf_retention ^1.0 2", "0.9999999999999998 1.0 1.0");
+    turn("frost_leaf_loss ^-2.0 -2.0", "1.9721522630525296e-33 0 0");
+    turn("frost_leaf_loss ^-12.0 -2.0", "1.0 1.0 0.9999999999999997");
+    turn("frost_leaf_loss ^0.0 0.0", "0 0 0");
+    turn("effective_lai ^0.0 5.0 0.5 0.5 0.5", "0 0 0");
+    turn("effective_lai ^40.0 5.0 0.5 0.5 0.5", "4.999999999999999 5.0 5.0");
+    turn("effective_lai 8.0 ^0.0 0.5 0.5 0.5", "0 0 5e-324");
+    turn("effective_lai 8.0 ^1.0 0.5 0.5 0.5", "0.9999999999999999 1.0 1.0");
+    turn("effective_lai 8.0 5.0 ^0.0 0.5 0.5", "0 0 1e-323");
+    turn("effective_lai 8.0 5.0 ^1.0 0.5 0.5", "1.9999999999999998 2.0 2.0");
+    turn("effective_lai 8.0 5.0 0.5 ^0.0 0.5", "0 0 1e-323");
+    turn("effective_lai 8.0 5.0 0.5 ^1.0 0.5", "1.9999999999999998 2.0 2.0");
+    turn("effective_lai 8.0 5.0 0.5 0.5 ^0.0", "2.0 2.0 2.0");
+    turn("effective_lai 8.0 5.0 0.5 0.5 ^1.0", "2.220446049250313e-16 0 0");
+    return 0;
+}
+
+# The thresholds in src/evapotranspiration.cyr, at each and on either side of it.
+fn turns_evapotranspiration(): i64 {
+    turn("penman_monteith_et 15.0 1.5 ^-273.0 1.5 2.0 70.0 101.3", "0 0 5.510204081632653");
+    turn("penman_monteith_et ^1.5 1.5 25.0 0.0 2.0 70.0 101.3", "0 0 5.673858757018574e-17");
+    turn("penman_monteith_et 15.0 1.5 25.0 ^0.0 2.0 70.0 101.3",
+      "3.4496264048213257 3.4496264048213257 3.4496264048213257");
+    turn("penman_monteith_et 15.0 1.5 25.0 1.5 ^0.5 70.0 101.3",
+      "4.453310741041369 4.453310741041369 4.453310741041369");
+    turn("penman_monteith_et 15.0 1.5 25.0 1.5 2.0 ^0.0 101.3",
+      "6.4203579069087455 6.4203579069087455 6.4203579069087455");
+    turn("surface_resistance ^0.0 5.0", "inf inf inf");
+    turn("surface_resistance 0.25 ^0.0", "inf inf inf");
+    turn("reference_et 15.0 ^-273.0 1.5 2.0", "0 0 6.12");
+    turn("reference_et ^0.0 25.0 0.0 2.0", "0 0 0");
+    turn("reference_et 0.0 25.0 ^0.0 2.0", "0 0 5e-324");
+    turn("reference_et 15.0 25.0 1.5 ^0.5", "4.887209355367814 4.887209355367814 4.887209355367814");
+    return 0;
+}
+
+# The thresholds in src/succession.cyr, at each and on either side of it.
+fn turns_succession(): i64 {
+    turn("establishment_probability ^0.85 0", "0 0 2.4333494333259047e-08");
+    turn("establishment_probability ^0.5 1", "0 0 2.220446049250313e-16");
+    turn("establishment_probability ^0.2 2", "0 1.925929944387236e-34 2.359264181874364e-33");
+    turn("establishment_probability ^1.0 0", "0.9999999999999997 1.0 1.0");
+    turn("establishment_probability ^1.0 1", "0.9999999999999998 1.0 1.0");
+    turn("establishment_probability ^1.0 2", "0.9999999999999998 1.0 1.0");
+    turn("competitive_displacement ^0.0 0", "0.15 0.15 0.15");
+    turn("competitive_displacement ^1.0 1", "5.551115123125783e-17 0 0");
+    turn("competitive_displacement ^0.0 2", "0.8 0.8 0.8");
+    turn("effective_growth_multiplier ^0.0 0", "0 0 0");
+    turn("effective_growth_multiplier ^0.85 0", "1.9999999999999993 2.0 2.0");
+    turn("effective_growth_multiplier ^1.0 1", "0.9999999999999999 1.0 1.0");
+    turn("effective_growth_multiplier ^0.0 2", "0 0 1.1113793747425387e-162");
+    turn("effective_growth_multiplier ^1.0 2", "0.49999999999999994 0.5 0.5");
+    return 0;
+}
+
+# The thresholds in src/pft.cyr, at each and on either side of it.
+fn turns_pft(): i64 {
+    turn("pft_params_is_woody 1 0 1. 1. 1. ^2.0 1. 1 0 1. 1. 1. 0.25 0.5 0.125 1. 1. 1. 1. 1. 1. 1.", "0 0 1");
+    turn("pft_params_is_conifer ^2 0 1. 1. 1. 2.0 1. 1 0 1. 1. 1. 0.25 0.5 0.125 1. 1. 1. 1. 1. 1. 1.", "0 1 1");
+    turn("pft_params_is_conifer ^3 0 1. 1. 1. 2.0 1. 1 0 1. 1. 1. 0.25 0.5 0.125 1. 1. 1. 1. 1. 1. 1.", "1 1 0");
+    turn("pft_params_alloc_reproductive 1 0 1. 1. 1. 2.0 1. 1 0 1. 1. 1. ^0.25 0.5 0.25 1. 1. 1. 1. 1. 1. 1.",
+      "2.7755575615628914e-17 0 0");
+    return 0;
+}
+
+# The thresholds in src/stomata.cyr, at each and on either side of it.
+fn turns_stomata(): i64 {
+    turn("vapor_pressure_deficit ^1.5 1.5", "0 0 2.220446049250313e-16");
+    turn("ball_berry_conductance ^0.0 8.0 0.0 0.5 400.0", "0 0 5e-324");
+    turn("ball_berry_conductance 0.02 8.0 ^0.0 0.5 400.0", "0.02 0.02 0.02");
+    turn("ball_berry_conductance 0.02 8.0 20.0 0.5 ^0.0", "0.02 0.02 inf");
+    turn("ball_berry_conductance 0.02 8.0 20.0 ^0.0 400.0", "0.02 0.02 0.02");
+    turn("ball_berry_conductance 0.02 8.0 20.0 ^1.0 400.0", "0.41999999999999993 0.42 0.42");
+    turn("ball_berry_conductance ^-0.25 8.0 25.0 0.5 400.0", "0 0 2.7755575615628914e-17");
+    turn("transpiration_rate ^0.0 2.0 100.0", "0 0 1e-322");
+    turn("transpiration_rate 0.25 ^0.0 100.0", "0 0 1e-323");
+    turn("transpiration_rate 0.25 2.0 ^0.0", "0 0 inf");
+    turn("instantaneous_wue 20.0 ^0.0", "0 0 inf");
+    turn("drought_stomatal_factor ^0.125 0.125 0.375 0", "0 0 1.1102230246251565e-16");
+    turn("drought_stomatal_factor ^0.375 0.125 0.375 0", "0.9999999999999998 1.0 1.0");
+    turn("drought_stomatal_factor ^0.375 0.125 0.375 1", "0.9999999999999996 1.0 1.0");
+    turn("drought_stomatal_factor 0.5 0.125 ^0.125 0", "0 0 1.0");
+    turn("drought_stomatal_factor 0.5 ^0.375 0.375 1", "1.0 0 0");
+    turn("vpd_stomatal_factor ^0.0 2.0", "1.0 1.0 1.0");
+    turn("vpd_stomatal_factor 2.0 ^0.0", "0 0 0");
+    turn("vpd_stomatal_factor 0.0 ^0.0", "1.0 1.0 1.0");
+    turn("boundary_layer_conductance ^0.0 0.05", "0 0 1.7221001826729136e-162");
+    turn("boundary_layer_conductance 2.0 ^0.0", "0 0 1.1022338796630831e+161");
+    turn("total_leaf_conductance ^0.0 1.5", "0 0 5e-324");
+    turn("total_leaf_conductance 0.5 ^0.0", "0 0 5e-324");
+    return 0;
+}
+
+# The thresholds in src/phenology.cyr, at each and on either side of it.
+fn turns_phenology(): i64 {
+    turn("growing_degree_days ^10.0 10.0", "0 0 1.7763568394002505e-15");
+    turn("accumulated_gdd 2 ^10.0 10.0 10.0", "0 0 1.7763568394002505e-15");
+    turn("event_reached ^0.0 0", "0 0 0");
+    turn("event_reached ^150.0 1", "0 1 1");
+    turn("event_reached ^300.0 2", "0 1 1");
+    turn("event_reached ^500.0 3", "0 1 1");
+    turn("event_reached ^800.0 4", "0 1 1");
+    turn("event_reached ^1800.0 5", "0 1 1");
+    turn("event_reached ^0.0 6", "0 0 0");
+    turn("chilling_contribution ^0.0", "0 1.0 1.0");
+    turn("chilling_contribution ^-0.0", "0 1.0 1.0");
+    turn("chilling_contribution ^7.222222222222222", "1.0 1.0 0");
+    turn("accumulated_chill 2 ^0.0 7.222222222222222", "1.0 2.0 2.0");
+    turn("accumulated_chill 2 0.0 ^7.222222222222222", "2.0 2.0 1.0");
+    turn("dormancy_broken ^400.0 400.0", "0 1 1");
+    turn("dormancy_broken -5.0 ^0.0", "1 1 0");
+    turn("senescence_triggered ^11.0 11.0 5.0 10.0", "1 0 0");
+    turn("senescence_triggered 10.0 11.0 ^10.0 10.0", "1 0 0");
+    turn("dormancy_onset_triggered ^11.0 11.0 5.0 0.0", "1 0 0");
+    turn("dormancy_onset_triggered 12.0 11.0 ^0.0 0.0", "1 0 0");
+    turn("phenological_progress ^0.0 0", "0 0 0");
+    turn("phenological_progress ^0.0 6", "0 0 0");
+    turn("phenological_progress ^0.0 1", "0 0 0");
+    turn("phenological_progress ^150.0 1", "0.9999999999999998 1.0 1.0");
+    turn("phenological_progress ^300.0 2", "0.9999999999999998 1.0 1.0");
+    turn("phenological_progress ^500.0 3", "0.9999999999999999 1.0 1.0");
+    turn("phenological_progress ^800.0 4", "0.9999999999999999 1.0 1.0");
+    turn("phenological_progress ^1800.0 5", "0.9999999999999999 1.0 1.0");
+    return 0;
+}
+
+# The thresholds in src/nitrogen.cyr, at each and on either side of it.
+fn turns_nitrogen(): i64 {
+    turn_all("soil_nitrogen_new ^0.0 0.5", "0 0.5", "=", "5e-324 =");
+    turn_all("soil_nitrogen_new 0.5 ^0.0", "0.5 0", "=", "= 5e-324");
+    turn_all("soil_nitrogen_add_available 0.5 4.0 ^0.0", "0 0.5 @1", "=", "5e-324 = @1");
+    turn_all("soil_nitrogen_add_organic 0.5 4.0 ^0.0", "0 @0 4.0", "=", "5e-324 @0 =");
+    turn_all("soil_nitrogen_remove_available 0.5 4.0 ^0.0", "0 0.5 @1", "=", "5e-324 = @1");
+    turn_all("soil_nitrogen_remove_available 0.5 4.0 ^0.5",
+      "0.49999999999999994 5.551115123125783e-17 @1",
+      "0.5 0 @1",
+      "=");
+    turn_all("soil_nitrogen_remove_available ^0.0 4.0 0.5", "0 -5e-324 @1", "= 0 @1", "5e-324 = @1");
+    turn("mineralization_rate ^0.0 25.0 0.6", "0 0 0");
+    turn("mineralization_rate 0.5 ^0.0 0.6", "0 4.843197131414709e-06 4.843197131414709e-06");
+    turn("mineralization_rate 0.5 25.0 ^0.0", "3.043560695408851e-07 3.043560695408851e-07 3.043560695408851e-07");
+    turn("mineralization_rate 0.5 25.0 ^1.0", "3.7078159790852834e-06 3.7078159790852792e-06 3.7078159790852792e-06");
+    turn("nitrogen_uptake ^0.0 0.004 0.25 0.5", "0 0 5e-324");
+    turn("nitrogen_uptake 0.0005 ^0.0 0.25 0.5", "0 0 5e-324");
+    turn("nitrogen_uptake 0.0005 0.004 ^0.0 0.5", "0 0 0");
+    turn("nitrogen_uptake 0.0005 0.004 0.25 ^0.0", "0 0 0");
+    turn("nitrogen_uptake 0.0005 0.004 0.25 ^1.0", "0.00024999999999999995 0.00025 0.00025");
+    turn("nitrogen_uptake ^0.0005 0.0005 5.0 0.5", "0.0004999999999999999 0.0005 0.0005");
+    turn("nitrogen_leaching ^0.0 50.0 150.0", "0 0 0");
+    turn("nitrogen_leaching 0.004 ^0.0 150.0", "0 0 0");
+    turn("nitrogen_leaching 0.004 50.0 ^0.0", "0.004 0.004 0.004");
+    turn("nitrogen_leaching 0.004 0.0 ^0.0", "0 0 0");
+    turn("nitrogen_stress_factor ^0.0 0.012", "0 0 4.1e-322");
+    turn("nitrogen_stress_factor 0.006 ^0.0", "0 0 1.0");
+    turn("nitrogen_stress_factor ^0.012 0.012", "0.9999999999999999 1.0 1.0");
+    turn("plant_n_demand ^0.0 0.018", "0 0 0");
+    turn("plant_n_demand 0.02 ^0.0", "0 0 0");
+    turn_all("daily_nitrogen_balance 0.004 ^0.0 25.0 0.5 0.0 0.5 0.0 150.0",
+      "0 0 0 0.004 -5e-324",
+      "= = = = 0",
+      "= = = = 5e-324");
+    turn_all("daily_nitrogen_balance 0.004 0.5 ^0.0 0.5 0.0 0.5 0.0 150.0",
+      "0 0 0 0.004 0.5",
+      "3.7443570695821692e-06 = = 0.004003744357069582 0.49999625564293043",
+      "=");
+    turn_all("daily_nitrogen_balance 0.004 0.0 25.0 0.5 ^0.0 0.5 0.0 150.0", "0 0 0 0.004 0", "=", "= 5e-324 = = =");
+    turn_all("daily_nitrogen_balance 0.004 0.0 25.0 0.5 ^0.004 50.0 50.0 150.0",
+      "0 0.003999999999999999 2.168404344971009e-19 6.505213034913027e-19 0",
+      "= 0.004 0 0 =",
+      "=");
+    turn_all("daily_nitrogen_balance 0.004 0.0 25.0 0.5 0.0005 ^0.0 0.0 150.0", "0 0 0 0.004 0", "=", "=");
+    turn_all("daily_nitrogen_balance 0.004 0.0 25.0 0.5 0.0 0.5 ^0.0 150.0", "0 0 0 0.004 0", "=", "=");
+    turn_all("daily_nitrogen_balance 0.004 0.0 25.0 0.5 0.0 0.5 50.0 ^0.0", "0 0 0.004 0 0", "=", "=");
+    turn_all("daily_nitrogen_balance ^0.0 0.0 25.0 0.5 0.0005 0.5 50.0 150.0",
+      "0 0 0 -5e-324 0",
+      "= = = 0 =",
+      "= 5e-324 = = =");
+    turn_all("daily_nitrogen_balance 0.004 0.5 25.0 ^0.0 0.0 0.5 0.0 150.0",
+      "9.187238661704412e-06 0 0 0.004009187238661704 0.4999908127613383",
+      "=",
+      "=");
+    turn_all("daily_nitrogen_balance 0.004 0.5 25.0 ^1.0 0.0 0.5 0.0 150.0",
+      "2.737137717691517e-05 0 0 0.004027371377176916 0.4999726286228231",
+      "=",
+      "=");
+    return 0;
+}
+
+# The thresholds in src/herbivory.cyr, at each and on either side of it.
+fn turns_herbivory(): i64 {
+    turn_all("biomass_removal 10.0 20.0 5.0 2.0 0 ^0.0", "0 0 0 0", "=", "4e-323 1e-323 = =");
+    turn_all("biomass_removal 10.0 20.0 5.0 2.0 1 ^1.0",
+      "4.999999999999999 5.999999999999999 0 0.39999999999999997",
+      "5.0 6.0 = 0.4",
+      "=");
+    turn("total_biomass_removed 10.0 20.0 5.0 2.0 0 ^0.0", "0 0 5e-323");
+    turn("total_biomass_removed 10.0 20.0 5.0 2.0 3 ^1.0", "4.999999999999999 5.0 5.0");
+    turn("compensatory_growth_factor ^0.0 0.5", "1.0 1.0 1.0");
+    turn("compensatory_growth_factor ^0.5 0.4", "1.0 1.0 0.9999999999999999");
+    turn("compensatory_growth_factor ^1.0 0.4", "0.6000000000000001 0.6 0.6");
+    turn("compensatory_growth_factor 0.25 ^0.0", "1.0 1.0 1.0");
+    turn("compensatory_growth_factor 1.0 ^0.5", "0.5 0.5 0.5");
+    turn("herbivory_mortality ^0.7 1.0", "0 0 4.930380657631324e-32");
+    turn("herbivory_mortality ^1.0 1.0", "0.9999999999999992 1.0 1.0");
+    turn("herbivory_mortality 1.0 ^0.0", "0 0 5e-324");
+    turn("herbivory_mortality 1.0 ^1.0", "0.9999999999999999 1.0 1.0");
+    return 0;
+}
+
+# The thresholds in src/fire.cyr, at each and on either side of it.
+fn turns_fire(): i64 {
+    turn("resprout_vigor 1 ^0.0", "0.9 0.9 0.9");
+    turn("resprout_vigor 1 ^1.0", "0.63 0.63 0.63");
+    turn("serotinous_release 3 ^0.0 0.5", "0 0 5e-324");
+    turn("serotinous_release 3 1000.0 ^0.0", "500.0 500.0 500.0");
+    turn("serotinous_release 3 1000.0 ^1.0", "1000.0 1000.0 1000.0");
+    turn("serotinous_release 2 ^0.0 0.5", "0 0 0");
+    turn("post_fire_establishment 3 ^0.0", "2.0 2.0 2.0");
+    turn("post_fire_establishment 3 ^1.0", "3.0 3.0 3.0");
+    return 0;
+}
+
+# The thresholds in src/mycorrhiza.cyr, at each and on either side of it.
+fn turns_mycorrhiza(): i64 {
+    turn("colonization_rate 0 ^0.0", "0.7 0.7 0.7");
+    turn("colonization_rate 0 ^1.0", "7.771561172376095e-17 0 0");
+    turn("enhanced_n_uptake ^0.0 0 0.5", "0 0 5e-324");
+    turn("enhanced_n_uptake 2.0 0 ^0.0", "2.0 2.0 2.0");
+    turn("enhanced_n_uptake 2.0 0 ^1.0", "3.1999999999999997 3.2 3.2");
+    turn("net_benefit_ratio 0 ^0.0 0.5", "0 0 1e-323");
+    turn("net_benefit_ratio 0 ^1.0 0.5", "1.4999999999999998 1.5 1.5");
+    turn("net_benefit_ratio 0 0.5 ^0.0", "0 0 1e-323");
+    turn("net_benefit_ratio 0 0.5 ^1.0", "1.4999999999999998 1.5 1.5");
+    return 0;
+}
+
+# The thresholds in src/allelopathy.cyr, at each and on either side of it.
+fn turns_allelopathy(): i64 {
+    turn("soil_concentration ^0.0 0.0 25.0 0.6", "0 0 5e-324");
+    turn("soil_concentration 0.0 ^0.0 25.0 0.6", "0 0 5e-324");
+    turn("soil_concentration 1.0 0.5 ^0.0 0.6", "1.5 1.4959239209223378 1.4959239209223378");
+    turn("soil_concentration 1.0 0.5 25.0 ^1.0", "1.4968779746881473 1.4968779746881473 1.4968779746881473");
+    turn("growth_inhibition ^0.0 2.0", "0 0 1e-323");
+    turn("growth_inhibition 0.5 ^0.0", "0 0 0");
+    turn("germination_inhibition ^0.0 2.0", "0 0 2e-323");
+    turn("germination_inhibition 0.5 ^0.0", "0 0 5e-324");
+    turn("daily_input ^0.0 3", "0 0 0");
+    return 0;
+}
+
+# The thresholds in src/reproduction.cyr, at each and on either side of it.
+fn turns_reproduction(): i64 {
+    turn("resource_limited_ramets 0 ^0.0 0.75", "0 0 4e-323");
+    turn("resource_limited_ramets 0 ^1.0 1.0", "7.999999999999999 8.0 8.0");
+    turn("resource_limited_ramets 0 0.75 ^0.0", "0 0 4e-323");
+    turn("resource_limited_ramets 0 1.0 ^1.0", "7.999999999999999 8.0 8.0");
+    turn("resource_limited_ramets 0 ^0.5 0.5", "3.9999999999999996 4.0 4.0");
+    turn("clonal_area_m2 3 ^0.0", "0 0 0");
+    turn("parent_cost_kg ^0.0 0 5.0", "0 0 0");
+    turn("parent_cost_kg 10.0 0 ^0.0", "0 0 0");
+    turn("parent_cost_kg 10.0 0 ^50.0", "9.999999999999998 10.0 10.0");
+    return 0;
+}
+
+# The thresholds in src/ecosystem.cyr, at each and on either side of it.
+fn turns_ecosystem(): i64 {
+    turn("competition_growth 100.0 0.5 ^0.0 50.0 0.5", "0 0 -inf");
+    turn("competition_growth ^100.0 0.5 100.0 0.0 0.5", "7.105427357601001e-15 0 -7.105427357601003e-15");
+    turn("shannon_diversity 2 ^0.0 0.5", "0.34657359027997264 0.34657359027997264 0.34657359027997264");
+    turn("shannon_diversity 1 ^1.0", "1.1102230246251564e-16 0 0");
+    turn("net_primary_productivity ^400.0 400.0", "0 0 5.684341886080802e-14");
+    return 0;
+}
+
+# The thresholds in src/bridge.cyr, at each and on either side of it.
+fn turns_bridge(): i64 {
+    turn("solar_to_par ^0.0", "0 0 1e-323");
+    turn_all("atmosphere_to_photosynthesis_inputs ^273.15 0.0",
+      "-7.958078640513122e-14 0",
+      "-2.2737367544323207e-14 =",
+      "3.410605131648481e-14 =");
+    turn_all("atmosphere_to_photosynthesis_inputs 300.0 ^0.0", "26.85 0", "=", "= 1e-323");
+    turn("rainfall_to_water_supply ^0.0 2.0", "0 0 1e-323");
+    turn("rainfall_to_water_supply 5.0 ^0.0", "0 0 2.5e-323");
+    turn("frost_risk_to_mortality -10.0 ^0.0 -10.0", "0 0 0");
+    turn("frost_risk_to_mortality -10.0 ^1.0 -10.0", "0.49999999999999994 0.5 0.5");
+    turn("frost_to_dormancy -5.0 ^0.5 0.0", "0 0 1");
+    turn("frost_to_dormancy ^0.0 0.75 0.0", "1 0 0");
+    turn("wind_to_dispersal_speed ^0.0 16.0 4.0 1.0", "0 0 0");
+    turn("wind_to_dispersal_speed 4.0 ^1.0 4.0 1.0", "0 0 2.497325907266144e+16");
+    turn("wind_to_dispersal_speed 4.0 16.0 ^1.0 1.0", "0 0 3.203426503814917e-16");
+    turn("wind_to_dispersal_speed 4.0 16.0 4.0 ^0.0", "0 0 3.9925788497217067");
+    turn("wind_to_dispersal_speed 4.0 16.0 4.0 ^4.0", "3.2034265038149176e-16 0 0");
+    turn("wind_to_dispersal_speed 4.0 4.0 16.0 ^4.0", "4.994651814532287e+16 0 0");
+    turn("wind_to_dispersal_speed 2.0 2.0 10.0 ^2.0", "2.8993055930856656e+16 0 0");
+    turn("growing_conditions_to_growth_multiplier 25.0 25.0 ^0.0 172 45.0", "0 0 0");
+    turn("growing_conditions_to_growth_multiplier 25.0 25.0 ^389.0104546559689 172 70.0", "0.9999999999999999 1.0 1.0");
+    turn("growing_conditions_to_growth_multiplier 25.0 25.0 400.0 ^65536 45.0", "0.07972218319846082 nan nan");
+    turn("growing_conditions_to_growth_multiplier 25.0 25.0 400.0 ^-65536 45.0", "nan nan 0.08133662340095965");
+    turn("soil_water_to_photosynthesis_stress ^0.4", "0.9999999999999999 1.0 1.0");
+    turn("soil_water_to_growth_stress ^0.56", "0.9999999999999999 1.0 1.0");
+    turn("nitrogen_to_growth_stress ^0.012 0.012", "0.9999999999999999 1.0 1.0");
+    turn("soil_temperature_to_growth_factor ^273.15", "0 0.13533528323661206 0.13533528323661362");
+    turn("evapotranspiration_cooling ^0.0", "0 0 1e-323");
+    turn("evapotranspiration_cooling ^6.0", "14.999999999999998 15.0 15.0");
+    turn("wet_bulb_to_heat_stress ^301.15", "0 0 4.8722930452121156e-15");
+    turn("wet_bulb_to_heat_stress ^308.15", "0.9999999999999887 0.9999999999999968 1.0");
+    turn("wind_to_boundary_conductance ^0.0 0.05", "0 0 1.7221001826729136e-162");
+    turn("humidity_to_vpd 25.0 ^0.0", "3.1674294361872843 3.1674294361872843 3.1674294361872843");
+    turn("humidity_to_vpd 25.0 ^1.0", "3.516553088930601e-16 0 0");
+    turn("light_to_successional_advantage ^0.0", "1.0 1.0 inf");
+    turn("light_to_successional_advantage ^0.85", "0.23048861143232224 0.2304886114323222 0.2304886114323222");
+    turn("light_to_successional_advantage ^1.0", "0.24999999999999997 0.25 0.25");
+    turn("fire_weather_risk ^20.0 0.0 15.0", "0 0 1.7763568394002506e-16");
+    turn("fire_weather_risk ^40.0 0.0 15.0", "0.9999999999999997 1.0 1.0");
+    turn("fire_weather_risk 40.0 ^0.0 15.0", "1.0 1.0 1.0");
+    turn("fire_weather_risk 40.0 ^1.0 15.0", "1.1102230246251565e-16 0 0");
+    turn("fire_weather_risk 40.0 0.0 ^0.0", "0.2 0.2 0.2");
+    turn("fire_weather_risk 40.0 0.0 ^15.0", "0.9999999999999999 1.0 1.0");
+    turn("mycorrhiza_enhanced_uptake ^0.0 0.5 0", "0 0 5e-324");
+    turn("mycorrhiza_enhanced_uptake 2.0 0.5 ^0", "2.6 2.3 2.6");
+    turn("allelopathy_growth_factor ^0.0 2.0", "1.0 1.0 1.0");
+    turn("allelopathy_growth_factor 0.5 ^0.0", "1.0 1.0 1.0");
+    turn("herbivore_to_biomass_loss 10.0 20.0 5.0 2.0 0.5 ^0", "5.7 5.1 5.7");
+    turn("canopy_to_habitat_score ^0.0", "0 0 0");
+    turn("seed_production_to_food ^0.0 4.0", "0 0 0");
+    turn("seed_production_to_food 2.0 ^0.0", "0 0 1.0");
+    return 0;
+}
+
+# Two arguments or more that are 0 or no ordinary numbers: which of them decides. A guard is asked before the formula,
+# so that 0 of something is 0 whatever the rest is; 1.0.1's `max` and `min` choose the one that is a number.
+fn test_two_at_once(): i64 {
+    row("growth_stage -inf inf", "0");
+    row("growth_model_height_at_day 25.0 nan 0.0 365.0", "0");
+    row("growth_model_height_at_day 2.0 nan 2.0 365.0", "nan");
+    row("light_compensation_point 0.0 nan", "0");
+    row("photosynthesis_rate_co2 0.0 0.05 nan 800.0 0", "0");
+    row("photosynthesis_rate_co2 nan 0.05 0.0 800.0 0", "0");
+    row("photosynthesis_rate_co2 nan 0.0 800.0 800.0 0", "0");
+    row("canopy_light_at_depth 0.0 nan 0.5", "0");
+    row("canopy_light_at_depth 0.0 0.0 nan", "0");
+    row("understory_light_fraction nan 0.0", "nan");
+    row("understory_light_fraction 0.0 nan", "1.0");
+    row("understory_light_fraction inf 0.0", "nan");
+    row("light_interception 0.0 nan", "0");
+    row("light_interception nan 0.0", "nan");
+    row("soil_water_remove_water 2 1.0 5.0 400.0 250.0 -10.0 100.0", "5.0 2 1.0 0 400.0 250.0 -10.0");
+    row("soil_water_drain 2 1.0 0.0 400.0 0.0 100.0 nan", "0 2 1.0 0 400.0 0 100.0");
+    row("soil_water_drain 5 1.0 300.0 400.0 250.0 100.0 0.0", "nan @0 @1 nan @3 @4 @5");
+    row("soil_water_drain 2 1.0 inf 400.0 250.0 100.0 nan", "nan @0 @1 nan @3 @4 @5");
+    row("infiltration_rate 2 50.0 inf 60.0", "13.2");
+    row("soil_evaporation nan 0.0 400.0", "0");
+    row("daily_water_balance 2 1.0 5.0 400.0 250.0 -10.0 0.0 100.0 0.0", "0 0 0 0 5.0 0 2 1.0 0 400.0 250.0 -10.0");
+    row("dispersal_distance 0 1.0 nan 0.0", "0");
+    row("dispersal_distance 0 nan 0.0 0.0", "0");
+    row("height_to_diameter 0.0 nan", "0");
+    row("height_to_diameter nan 0.0", "0");
+    row("height_to_leaf_area 0.0 nan", "0");
+    row("height_to_leaf_area nan 0.0", "0");
+    row("age_mortality_rate 0.0 nan", "0");
+    row("self_thinning_mortality 0.0 nan", "0");
+    row("self_thinning_mortality nan 0.0", "0");
+    row("self_thinning_mortality inf 0.0", "0");
+    row("drought_mortality 0.0 nan", "1.0");
+    row("drought_mortality 0.0 0.0", "0");
+    row("windthrow_mortality 0.0 nan 0.0", "0");
+    row("windthrow_mortality 15.0 32.213 32.21299999999972", "0.2943649784639862");
+    row("windthrow_mortality 0.0 0.5 nan", "0");
+    row("remaining_mass nan 0.01 0.0", "0");
+    row("remaining_mass 0.0 nan 100.0", "0");
+    row("mass_decomposed nan 0.01 0.0", "0");
+    row("mass_decomposed 0.0 nan 100.0", "0");
+    row("mass_decomposed nan 0.0 0.0", "0");
+    row("nitrogen_release 0.0 nan", "0");
+    row("daily_som_turnover -inf 73.0 365.0 7.3 inf 0.6", "240.9 0 2.19 7.3 -inf 0 2.19");
+    row("maintenance_respiration 0.0 nan 30.0", "0");
+    row("maintenance_respiration nan 0.0 30.0", "0");
+    row("lai_from_biomass nan 0.0 50.0", "0");
+    row("lai_from_biomass 0.0 nan 50.0", "0");
+    row("lai_from_biomass inf 0.0 7.0", "0");
+    row("frost_leaf_loss inf inf", "0");
+    row("effective_lai inf 5.0 0.5 0.5 inf", "nan");
+    row("effective_lai inf 5.0 -inf 0.5 0.5", "nan");
+    row("effective_lai inf 5.0 0.5 -inf 0.5", "nan");
+    row("surface_resistance 0.0 nan", "inf");
+    row("surface_resistance nan 0.0", "inf");
+    row("surface_resistance 0.0 inf", "inf");
+    row("surface_resistance inf 0.0", "inf");
+    row("ball_berry_conductance inf 8.0 0.0 0.5 400.0", "inf");
+    row("ball_berry_conductance 0.02 nan 0.0 0.5 400.0", "0.02");
+    row("ball_berry_conductance 1.0 0.0 0.0 0.0 nan", "1.0");
+    row("transpiration_rate 0.0 nan 100.0", "0");
+    row("transpiration_rate nan 0.0 100.0", "0");
+    row("transpiration_rate 0.0 1.0 nan", "0");
+    row("transpiration_rate inf 0.0 0.5", "0");
+    row("drought_stomatal_factor inf 0.1 inf 0", "1.0");
+    row("drought_stomatal_factor -inf -inf 0.3 0", "0");
+    row("drought_stomatal_factor 1.0 1.0 nan 0", "0");
+    row("drought_stomatal_factor 0.5 nan 0.5 0", "1.0");
+    row("vpd_stomatal_factor nan 0.0", "0");
+    row("vpd_stomatal_factor inf inf", "nan");
+    row("vpd_stomatal_factor 1.0 inf", "1.0");
+    row("boundary_layer_conductance 0.0 nan", "0");
+    row("total_leaf_conductance 0.0 nan", "0");
+    row("total_leaf_conductance nan 0.0", "0");
+    row("total_leaf_conductance inf 2.0", "2.0");
+    row("total_leaf_conductance 2.0 inf", "2.0");
+    row("total_leaf_conductance inf inf", "inf");
+    row("soil_nitrogen_remove_available -0.002 0.8 0.001", "0 -0.002 0.8");
+    row("mineralization_rate 0.0 nan 0.6", "0");
+    row("mineralization_rate nan -inf 0.6", "0");
+    row("mineralization_rate 0.0 0.4 nan", "0");
+    row("mineralization_rate inf -5.0 0.6", "0");
+    row("nitrogen_uptake 0.0005 0.004 -inf 0.0", "0");
+    row("nitrogen_uptake 0.0005 0.004 0.0 nan", "0");
+    row("nitrogen_uptake 0.0005 0.004 inf -inf", "0.0005");
+    row("nitrogen_uptake nan nan nan 0.5", "0");
+    row("nitrogen_uptake 2.0 0.004 0.0 nan", "0");
+    row("nitrogen_leaching 0.0 nan 150.0", "0");
+    row("nitrogen_leaching 0.004 0.0 0.0", "0");
+    row("daily_nitrogen_balance 0.004 0.5 25.0 0.5 0.0005 0.5 0.0 0.0",
+      "2.118128220068273e-05 0.00025 0 0.0037711812822006827 0.4999788187177993");
+    row("nitrogen_leaching 0.004 inf inf", "nan");
+    row("nitrogen_stress_factor 0.0 nan", "0");
+    row("plant_n_demand 0.0 nan", "0");
+    row("plant_n_demand nan 0.0", "0");
+    row("plant_n_demand inf 0.0", "0");
+    row("daily_nitrogen_balance 0.004 nan 25.0 0.5 0.0 0.5 50.0 150.0", "nan 0 nan nan nan");
+    row("daily_nitrogen_balance 0.004 0.5 25.0 nan nan 0.5 50.0 150.0", "0.5 0.504 0 0 0");
+    row("daily_nitrogen_balance 0.0 0.5 25.0 0.5 0.0005 0.5 nan 150.0",
+      "2.118128220068273e-05 2.118128220068273e-05 0 0 0.4999788187177993");
+    row("daily_nitrogen_balance 0.004 0.5 25.0 inf nan 0.5 50.0 150.0",
+      "2.737137717691517e-05 0.0005 0.0008818428442942288 0.0026455285328826866 0.4999726286228231");
+    row("daily_nitrogen_balance 0.004 0.5 25.0 nan 0.0005 0.0 50.0 150.0", "0.5 0 0.126 0.378 0");
+    row("daily_nitrogen_balance 0.004 nan 25.0 0.5 inf inf 50.0 150.0", "nan inf nan nan nan");
+    row("daily_nitrogen_balance 0.004 0.5 25.0 0.5 0.0005 0.5 inf inf",
+      "2.118128220068273e-05 0.00025 nan 0 0.4999788187177993");
+    row("daily_nitrogen_balance 0.01 0.8 20.0 0.5 0.0 0.0 nan 200.0",
+      "2.3963885245325883e-05 0 nan 0 0.7999760361147548");
+    row("biomass_removal nan 20.0 5.0 2.0 0 0.0", "0 0 0 0");
+    row("total_biomass_removed nan 20.0 5.0 2.0 0 0.0", "0");
+    row("serotinous_release 3 0.0 nan", "0");
+    row("enhanced_n_uptake 0.0 0 nan", "0");
+    row("growth_inhibition 0.0 nan", "0");
+    row("growth_inhibition nan 0.0", "0");
+    row("growth_inhibition 0.0 inf", "0");
+    row("germination_inhibition 0.0 nan", "0");
+    row("germination_inhibition nan 0.0", "0");
+    row("resource_limited_ramets 0 inf nan", "8.0");
+    row("resource_limited_ramets 0 nan inf", "8.0");
+    row("parent_cost_kg nan 0 0.0", "0");
+    row("competition_growth 100.0 0.5 inf 10.0 1.0", "50.0");
+    row("frost_risk_to_mortality nan 0.0 -10.0", "0");
+    row("frost_risk_to_mortality nan 0.0 0.0", "0");
+    row("allelopathy_growth_factor 0.0 inf", "1.0");
+    row("allelopathy_growth_factor nan 0.0", "1.0");
+    row("seed_production_to_food 0.0 nan", "0");
+    # Endless roots with an endless demand take all of an endless pool, and leave nothing of it.
+    row("daily_nitrogen_balance inf 0.5 25.0 0.5 inf inf 50.0 150.0",
+      "2.118128220068273e-05 inf 0 0 0.4999788187177993");
+    return 0;
+}
+
+# Sums whose terms cancel to less than 2^-70 of themselves, or to nothing: of what is left 128 bits hold too little to
+# be sure of the nearest f64. The arguments are f64s next to a root, on either side of it, or the root itself.
+fn test_what_all_but_cancels(): i64 {
+    row("growth_model_height_at_day 8.347897831508643 0.05 21.216132940400986 -10.0", "4.576439327194385e+32");
+    row("growth_model_height_at_day 6.396887521662109 0.05 16.257651782957733 -10.0", "-1.519797400700616e+32");
+    row("growth_model_height_at_day 1.1830521861667747e-271 -3.4395525670743494e-136 1.0 3.4395525670743494e-136",
+      "1.6905424996341288e+271");
+    row("growth_model_height_at_day 2.6533969894517213 0.05 6.743592747312505 -10.0", "2.696666964123509e+23");
+    row("self_thinning_mortality 1.5000000065905188 2.1773242014575733", "5.57329764336937e-25");
+    row("self_thinning_mortality 1.5000000024185307 2.177324210541344", "0");
+    row("self_thinning_mortality 0.25 32.0", "0");
+    row("daily_som_turnover -2.7896815476948726e-05 3.0 8.0 1.886907761351973e-21 10.0 0.6",
+      "3.622711454298202e-05 0 1.7435509673092952e-06 @3 -1.3698663118207303e-37 2.999941881634423 7.999993994435557");
+    row("daily_som_turnover -2.7896815476948726e-05 3.0 8.0 1.8869077613519734e-21 10.0 0.6",
+      "3.622711454298202e-05 0 1.7435509673092952e-06 @3 2.3917156108105898e-37 2.999941881634423 7.999993994435557");
+    row("daily_som_turnover -3.7754234239723763e-06 3.0 8.0 1.126424092839437e-22 10.0 1.5",
+      "4.902806807519683e-06 0 2.3596396399827352e-07 @3 1.0503953086493163e-38 2.9999921345345335 7.999999187235235");
+    row("daily_som_turnover -3.7754234239723763e-06 3.0 8.0 1.1264240928394373e-22 10.0 1.5",
+      "4.902806807519683e-06 0 2.3596396399827352e-07 @3 3.4013840102938914e-38 2.9999921345345335 7.999999187235235");
+    row("daily_som_turnover -3.099056265614078e-07 3.0 8.0 1.2391400735393235e-23 10.0 -0.5",
+      "4.024468900484948e-07 0 1.9369101660087987e-08 @3 -2.428885940842233e-40 2.999999354363278 7.999999933284205");
+    row("daily_som_turnover -3.099056265614078e-07 3.0 8.0 1.2391400735393236e-23 10.0 -0.5",
+      "4.024468900484948e-07 0 1.9369101660087987e-08 @3 1.226479344443636e-39 2.999999354363278 7.999999933284205");
+    row("daily_som_turnover -4.86 3.0 8.0 3.1974423109204507e-16 300.0 0.6",
+      "6.05 0 0.09 @3 -1.1832913578315177e-32 0 0.09");
+    row("daily_som_turnover -4.86 3.0 8.0 3.197442310920451e-16 300.0 0.6",
+      "6.05 0 0.09 @3 3.747089299799806e-32 0 0.09");
+    row("daily_som_turnover 5161.879502661796 -1.0 0.0 6.050442197055538e-13 10.0 0.6",
+      "1.5 1.0 0 @3 5159.379502661797 2.0189591010292327e-33 0");
+    row("daily_som_turnover 5161.879502661796 -1.0 0.0 6.050442197055539e-13 10.0 0.6",
+      "1.5 1.0 0 @3 5159.379502661797 2.1580476532077503e-32 0");
+    row("daily_som_turnover 2.4999999999999996 -1.0 0.0 4.440892098500626e-16 300.0 0.6", "1.5 1.0 0 @3 0 0 0");
+    row("daily_som_turnover 2.4999999999999996 -1.0 0.0 4.440892098500627e-16 300.0 0.6",
+      "1.5 1.0 0 @3 0 3.944304526105059e-32 0");
+    row("daily_som_turnover 38141.41722108826 -1.0 0.0 1.4522420947703728e-12 10.0 1.5",
+      "1.5 1.0 0 @3 38138.91722108826 1.7684845861801585e-33 0");
+    row("daily_som_turnover 38141.41722108826 -1.0 0.0 1.452242094770373e-12 10.0 1.5",
+      "1.5 1.0 0 @3 38138.91722108826 7.063211590317866e-33 0");
+    row("daily_som_turnover 464657.5849485792 -1.0 0.0 1.3560803633264306e-11 10.0 -0.5",
+      "1.5 1.0 0 @3 464655.0849485792 1.2319132837303978e-33 0");
+    row("daily_som_turnover 464657.5849485792 -1.0 0.0 1.3560803633264307e-11 10.0 -0.5",
+      "1.5 1.0 0 @3 464655.0849485792 4.7088545545189056e-33 0");
+    row("daily_som_turnover 0.0 2130.1260713015045 -0.0012379944573694956 0.0 10.0 0.6",
+      "0.022696565051774087 0 0.0012379944573694956 0 0.01733192240317294 2130.084804819592 -3.5549362806699074e-29");
+    row("daily_som_turnover 0.0 522.4567872988264 -4.109365818294464e-05 0.0 10.0 1.5",
+      "0.000753383733353985 0 4.109365818294464e-05 0 0.0005753112145612249 522.4554175102203 -1.249881103973623e-28");
+    row("daily_som_turnover 0.0 2110.418764299301 -1.362563853035681e-05 0.0 10.0 -0.5",
+      "0.0002498033730565415 0 1.362563853035681e-05 0 0.00019075893942499533 2110.41831011135 -8.476987659311017e-29");
+    row("daily_som_turnover 0.5 0.0 0.0 0.0 120.1175265376738 0.5999999975746594", "0.3 0.2 0 0 0 0.2 0");
+    row("daily_som_turnover 0.5 0.0 0.0 0.0 120.1175265376738 0.5999999975746593",
+      "0.3 0.2 0 0 3.0683077794529154e-24 0.2 0");
+    row("daily_som_turnover 0.0 3.0 0.0 0.0 166.55608843542106 0.5999999902119103", "1.65 0 0.09 0 1.26 0 0.09");
+    row("daily_som_turnover 0.0 3.0 0.0 0.0 166.55608843542106 0.5999999902119102",
+      "1.65 0 0.09 0 1.26 6.07832367051897e-24 0.09");
+    row("daily_som_turnover 0.0 0.0 8.0 0.0 209.7753693842947 0.5999999881353925", "4.4 0 0 0 3.6 0 0");
+    row("daily_som_turnover 0.0 0.0 8.0 0.0 209.7753693842947 0.5999999881353923",
+      "4.4 0 0 0 3.6 0 4.99168727955474e-23");
+    row("daily_som_turnover 0.5 2.541098841762901e-21 0.0 0.0 120.1175265376738 0.5999999975746594",
+      "0.3 0.2 3.049318610115481e-24 0 4.269046054161674e-23 0.2 3.049318610115481e-24");
+    row("daily_som_turnover 0.5 2.541098841762901e-21 0.0 0.0 120.1175265376738 0.5999999975746593",
+      "0.3 0.2 3.049318610115481e-24 0 4.575876832106965e-23 0.2 3.049318610115481e-24");
+    row("daily_som_turnover -3.0 5.0 2.0 0.0 300.0 0.6", "3.85 0 0.15 0 0 0 0.15");
+    row("daily_som_turnover 0.0 -2.0 0.0 5.0 300.0 0.6", "3.0 2.0 0 5.0 0 0 0");
+    row("daily_som_turnover -3.0 -2.0 0.0 8.0 300.0 0.6", "3.0 2.0 0 8.0 0 0 0");
+    row("daily_som_turnover 0.0 0.0 0.0 5.0 120.1175265376738 0.5999999975746594", "3.0 2.0 0 5.0 0 2.0 0");
+    row("daily_som_turnover 0.0 0.0 0.0 5.0 120.1175265376738 0.5999999975746593",
+      "3.0 2.0 0 5.0 3.068307779452915e-23 2.0 0");
+    # In a frozen soil nothing goes, and a pool below 0 stays as it is.
+    row("daily_som_turnover -inf 3.0 8.0 0.0 -5.0 0.6", "0 0 0 0 -inf 3.0 8.0");
+    # The passive pool gives the slow one nothing, whatever it holds.
+    row("daily_som_turnover 5.0 -2.0 nan 0.0 300.0 0.6", "nan 2.0 0 0 nan 0 nan");
+    row("daily_som_turnover 1766.0068240332184 -0.3421247673686594 0.0 0.0 10.0 0.6",
+      "0.5131871510529891 0.3421247673686594 0 0 1765.1515121147968 -3.091569196637279e-24 0");
+    # What is left is the middle of two f64s, which goes to the even one, and then a trace more.
+    row("daily_som_turnover -21.0 50.0 2.0328790734163396e-20 0.0 300.0 0.6",
+      "27.5 0 1.5 0 9.147955830373528e-21 0 1.5");
+    row("daily_som_turnover -21.0 50.0 2.0328790734163396e-20 1e-60 300.0 0.6",
+      "27.5 0 1.5 1e-60 9.147955830373529e-21 0 1.5");
+    row("ball_berry_conductance -0.011718749999999998 7.999999999999901 10.3951367781155 1.0 7096.413373860095",
+      "2.223266497204942e-34");
+    row("ball_berry_conductance -1.0 8.0 50.0 1.0 400.0", "0");
+    row("ball_berry_conductance -0.5 8.0 25.0 1.0 400.0", "0");
+    row("daily_nitrogen_balance 0.004 0.5 166.55608843542106 0.971428539267705 0.0005 0.5 10.0 200.0",
+      "0.5 0.0004857142696338525 0.023976870749065054 0.4795374149813011 0");
+    row("daily_nitrogen_balance 0.0 0.5 166.55608843542106 0.971428539267705 0.0 0.0 10.0 200.0",
+      "0.5 0 0.023809523809523808 0.47619047619047616 0");
+    row("daily_nitrogen_balance -0.5 0.5 166.55608843542106 0.971428539267705 0.0 0.0 10.0 200.0", "0.5 0 0 0 0");
+    row("daily_nitrogen_balance 0.0 0.5 166.55608843542106 0.971428539267705 1.0 1000.0 10.0 200.0", "0.5 0.5 0 0 0");
+    row("daily_nitrogen_balance 0.004 0.5 166.55608843542106 0.9714285392677049 0.0005 0.5 10.0 200.0",
+      "0.5 0.00048571426963385246 0.023976870749065054 0.4795374149813011 2.19424554012419e-24");
+    row("daily_nitrogen_balance 0.0 0.5 166.55608843542106 0.9714285392677049 0.0 0.0 10.0 200.0",
+      "0.5 0 0.023809523809523808 0.47619047619047616 2.19424554012419e-24");
+    row("daily_nitrogen_balance -0.5 0.5 166.55608843542106 0.9714285392677049 0.0 0.0 10.0 200.0",
+      "0.5 0 0 -2.19424554012419e-24 2.19424554012419e-24");
+    row("daily_nitrogen_balance 0.0 0.5 166.55608843542106 0.9714285392677049 1.0 1000.0 10.0 200.0",
+      "0.5 0.5 0 0 2.19424554012419e-24");
+    row("daily_nitrogen_balance -1.1826620676447241e-05 0.27917622182631696 25.0 0.5 0.0 0.0 10.0 200.0",
+      "1.1826620676447241e-05 0 0 -3.4902105150691734e-33 0.2791643952056405");
+    row("daily_nitrogen_balance -8.482769592310646e-06 0.21914220330224243 20.0 1.0 0.0 0.0 10.0 200.0",
+      "8.482769592310646e-06 0 0 -2.2805760350941666e-32 0.21913372053265012");
+    row("daily_nitrogen_balance -1.4318892256226512e-05 0.523133789128556 15.0 1.5 0.0 0.0 10.0 200.0",
+      "1.4318892256226512e-05 0 0 -1.1235281579838678e-32 0.5231194702362998");
+    row("daily_nitrogen_balance -8.292632215134432e-06 0.9026250999335624 15.0 -0.5 0.0 0.0 10.0 200.0",
+      "8.292632215134432e-06 0 0 -2.7348403336014364e-33 0.9026168073013473");
+    row("daily_nitrogen_balance -0.5 9125.0 25.0 0.9714285714285714 0.0 0.0 10.0 200.0",
+      "0.5 0 0 -5.242607031980377e-35 9124.5");
+    row("daily_nitrogen_balance 0.0 0.1683534975089528 25.0 0.5 7.131885880418132e-06 1000.0 10.0 200.0",
+      "7.131885880418132e-06 7.131885880418132e-06 2.002210786610794e-33 4.004421573221588e-32 0.16834636562307237");
+    row("daily_nitrogen_balance 0.0 0.6383667105814462 15.0 1.5 1.747297601251141e-05 1000.0 10.0 200.0",
+      "1.747297601251141e-05 1.747297601251141e-05 4.691253626657408e-34 9.382507253314817e-33 0.6383492376054337");
+    row("daily_nitrogen_balance -1.7009585135951966e-06 0.05678406472679853 20.0 0.5 0.0 0.0 10.0 200.0",
+      "1.7009585135951966e-06 0 0 -3.5796820716233295e-28 0.05678236376828494");
+    row("daily_nitrogen_balance 0.0 0.05678406472679853 20.0 0.5 1.7009585135951966e-06 1000.0 10.0 200.0",
+      "1.7009585135951966e-06 1.7009585135951966e-06 0 0 0.05678236376828494");
+    row("daily_nitrogen_balance -4.182340049396771e-06 0.13962143472415534 20.0 0.5 0.0 0.0 10.0 200.0",
+      "4.182340049396771e-06 0 4.252226369239416e-31 8.504452738478833e-30 0.13961725238410594");
+    row("daily_nitrogen_balance 0.0 0.13962143472415534 20.0 0.5 4.182340049396771e-06 1000.0 10.0 200.0",
+      "4.182340049396771e-06 4.182340049396771e-06 4.252226369239416e-31 8.504452738478833e-30 0.13961725238410594");
+    return 0;
+}
+
+# `season` in the other half of the year.
+fn opposite(season): i64 { return (season + 2) % 4; }
+
+# The south has the opposite season on every day of the year, and the equator is in the north, whatever its zero's sign.
+fn test_every_day_of_the_year(): i64 {
+    var day = 1;
+    while (day <= 365) {
+        var north = vanaspati_season_from_day(day);
+        assert_eq(vanaspati_season_from_day_latitude(day, 45.0), north, "season: the north");
+        assert_eq(vanaspati_season_from_day_latitude(day, 0.0), north, "season: the equator");
+        assert_eq(vanaspati_season_from_day_latitude(day, -0.0), north, "season: the equator, -0.0");
+        assert_eq(vanaspati_season_from_day_latitude(day, -45.0), opposite(north), "season: the south");
+        day = day + 1;
+    }
+    return 0;
+}
+
+# On day 81 the declination's formula has the sun over the equator: 12 hours of daylight at every latitude, to the
+# poles.
+fn test_the_equinox(): i64 {
+    var latitude: f64 = -90.0;
+    while (latitude <= 90.0) {
+        same(vanaspati_daylight_hours_at(81, latitude), 12.0, "daylight_hours_at: the equinox");
+        same(vanaspati_growth_modifier_at(81, latitude), 0.5, "growth_modifier_at: the equinox");
+        latitude = latitude + 2.5;
+    }
+    return 0;
+}
+
+# An f64 passed for a day is no day of any year, but for 0.0, whose bits are those of day 0, which counts as day 1.
+fn test_an_f64_for_a_day(): i64 {
+    assert_eq(vanaspati_season_from_day(0.0), VANASPATI_SEASON_WINTER, "season_from_day: 0.0");
+    same(vanaspati_daylight_hours_at(0.0, 45.0), vanaspati_daylight_hours_at(1, 45.0), "daylight_hours_at: 0.0");
+    assert_eq(vanaspati_season_from_day(172.0), -1, "season_from_day: 172.0");
+    assert_eq(vanaspati_season_from_day(-172.0), -1, "season_from_day: -172.0");
+    assert_eq(vanaspati_season_from_day_latitude(172.0, 45.0), -1, "season_from_day_latitude: 172.0");
+    assert_eq(vanaspati_season_from_day_latitude(-172.0, -45.0), -1, "season_from_day_latitude: -172.0");
+    nan(vanaspati_daylight_hours_at(172.0, 45.0), "daylight_hours_at: 172.0");
+    nan(vanaspati_daylight_hours_at(-172.0, 45.0), "daylight_hours_at: -172.0");
+    nan(vanaspati_growth_modifier_at(172.0, 45.0), "growth_modifier_at: 172.0");
+    var habit = VANASPATI_LEAF_HABIT_DECIDUOUS;
+    while (habit <= VANASPATI_LEAF_HABIT_DROUGHT_DECIDUOUS) {
+        nan(vanaspati_seasonal_lai_multiplier(habit, 200.0, 45.0), "seasonal_lai_multiplier: 200.0");
+        nan(vanaspati_seasonal_lai_multiplier(habit, -200.0, 45.0), "seasonal_lai_multiplier: -200.0");
+        habit = habit + 1;
+    }
+    nan(vanaspati_growing_conditions_to_growth_multiplier(25.0, 25.0, 400.0, 172.0, 45.0),
+      "growing_conditions_to_growth_multiplier: 172.0");
+    return 0;
+}
+
+# The colours of a day are its season's, in both halves of the world.
+fn test_seasonal_colour(): i64 {
+    var c: VanaspatiSeasonalColor = vanaspati_seasonal_color_at_day(172, -45.0);
+    assert_eq(c.season, VANASPATI_SEASON_WINTER, "seasonal_color_at_day: June in the south");
+    c = vanaspati_seasonal_color_at_day(172, -0.0);
+    assert_eq(c.season, VANASPATI_SEASON_SUMMER, "seasonal_color_at_day: June on the equator");
+    same(c.daylight_hours, 12.0, "seasonal_color_at_day: June on the equator");
+    c = vanaspati_seasonal_color_at_day(172, F64_NAN);
+    assert_eq(c.season, VANASPATI_SEASON_WINTER, "seasonal_color_at_day: a NaN latitude is not north");
+    nan(c.daylight_hours, "seasonal_color_at_day: a NaN latitude");
+    nan(c.growth_modifier, "seasonal_color_at_day: a NaN latitude");
+    c = vanaspati_seasonal_color_at_day(172, F64_INFINITY);
+    same(c.daylight_hours, 24.0, "seasonal_color_at_day: held to the pole");
+    same(c.growth_modifier, 1.0, "seasonal_color_at_day: held to the pole");
+    return 0;
+}
+
+# When all that is held past wilting point evaporates, wilting point is what is left, to the last bit, however small
+# the rain that came.
+fn test_all_that_evaporates(): i64 {
+    var k = 1;
+    var third: f64 = 1.0 / 3.0;
+    var tenth: f64 = 0.1;
+    while (k <= 120) {
+        third = third / 2.0;
+        tenth = tenth / 2.0;
+        var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+        s.wilting_point_mm = 0.0;
+        s.water_content_mm = 100.0;
+        var f: VanaspatiWaterFluxes = vanaspati_daily_water_balance(&s, third, 0.0, 1000000.0);
+        same(s.water_content_mm, 0.0, "daily_water_balance: a third of a power of two, evaporated");
+        s.wilting_point_mm = 140.0;
+        s.water_content_mm = 200.0;
+        f = vanaspati_daily_water_balance(&s, tenth, 0.0, 1000000.0);
+        same(s.water_content_mm, 140.0, "daily_water_balance: a tenth of one, evaporated");
+        same(f.rainfall_mm, tenth, "daily_water_balance: a tenth of one, evaporated");
+        s.water_content_mm = 200.0;
+        f = vanaspati_daily_water_balance(&s, tenth, 1000000.0, 0.0);
+        same(s.water_content_mm, 140.0, "daily_water_balance: a tenth of one, transpired");
+        same(f.infiltration_mm, tenth, "daily_water_balance: a tenth of one, transpired");
+        k = k + 1;
+    }
+    return 0;
+}
+
+# 2^40 is the most elements an array is taken to have.
+fn test_too_many_elements(): i64 {
+    var a: f64[1];
+    a[0] = 0.5;
+    nan(vanaspati_accumulated_gdd(&a, 0x10000000001, 10.0), "accumulated_gdd: 2^40 + 1 days");
+    nan(vanaspati_accumulated_chill(&a, 0x10000000001), "accumulated_chill: 2^40 + 1 hours");
+    nan(vanaspati_shannon_diversity(&a, 0x10000000001), "shannon_diversity: 2^40 + 1 species");
+    return 0;
+}
+
+# An array is read to its count and no further: here the element after the last would change every answer.
+fn test_the_element_after_the_last(): i64 {
+    var a: f64[2];
+    a[0] = 0.5;
+    a[1] = 0.25;
+    same(vanaspati_accumulated_gdd(&a, 0, 0.0), 0.0, "accumulated_gdd: no days");
+    same(vanaspati_accumulated_gdd(&a, 1, 0.0), 0.5, "accumulated_gdd: one day");
+    same(vanaspati_accumulated_chill(&a, 0), 0.0, "accumulated_chill: no hours");
+    same(vanaspati_accumulated_chill(&a, 1), 1.0, "accumulated_chill: one hour");
+    same(vanaspati_shannon_diversity(&a, 0), 0.0, "shannon_diversity: no species");
+    same(vanaspati_shannon_diversity(&a, 1), 0.34657359027997264, "shannon_diversity: one species");
+    return 0;
+}
+
+# The variants from number `k` on are called `all`, names with a space between, by `name_of`. The number after the last.
+fn named(name_of, k, all: cstring): i64 {
+    var at = 0;
+    while (load8(all + at) != 0) {
+        var end = word_end(all, at);
+        var name = fncall1(name_of, k);
+        assert_eq(strlen(name), end - at, all + at);
+        assert(memeq(name, all + at, end - at), all + at);
+        k = k + 1;
+        at = end;
+        if (load8(all + at) == 32) { at = at + 1; }
+    }
+    return k;
+}
+
+# What is no variant, from number `k` on and below 0, is called `none`.
+fn unnamed(name_of, k, none: cstring): i64 {
+    assert_streq(fncall1(name_of, k), none, "no variant: the number after the last");
+    assert_streq(fncall1(name_of, -1), none, "no variant: -1");
+    assert_streq(fncall1(name_of, 256), none, "no variant: 256");
+    assert_streq(fncall1(name_of, 0x7FFFFFFFFFFFFFFF), none, "no variant: the greatest number");
+    assert_streq(fncall1(name_of, 0x8000000000000000), none, "no variant: the least number");
+    return 0;
+}
+
+# An enum's variants, numbered from 0, are `all` and no others.
+fn names(name_of, all: cstring): i64 { return unnamed(name_of, named(name_of, 0, all), ""); }
+
+# Every function of an enum and of f64s: NaN where the answer is a number, whatever the f64s are. An event that is no
+# variant is never reached, and a soil's type is asked for only when water is above field capacity.
+fn test_no_variants(): i64 {
+    no_variant("co2_factor 800.0 ^2", 1);
+    no_variant("photosynthesis_rate_co2 20.0 0.05 800.0 400.0 ^2", 1);
+    no_variant("infiltration_rate ^4 50.0 100.0 20.0", 1);
+    no_variant("pollination_probability ^4 50.0", 1);
+    no_variant("dispersal_distance ^4 0.5 10.0 3.0", 1);
+    no_variant("dispersal_probability ^4 1.0", 1);
+    no_variant("allocate 1000.0 ^2", 4);
+    no_variant("daily_decomposition_rate ^3 20.0 0.5", 1);
+    no_variant("seasonal_lai_multiplier ^2 180 45.0", 1);
+    no_variant("drought_leaf_retention 0.3 ^2", 1);
+    no_variant("establishment_probability 0.8 ^2", 1);
+    no_variant("competitive_displacement 0.8 ^2", 1);
+    no_variant("effective_growth_multiplier 0.8 ^2", 1);
+    no_variant("drought_stomatal_factor 0.2 0.1 0.3 ^1", 1);
+    no_variant("phenological_progress 100.0 ^6", 1);
+    no_variant("biomass_removal 10.0 20.0 5.0 2.0 ^3 0.5", 4);
+    no_variant("total_biomass_removed 10.0 20.0 5.0 2.0 ^3 0.5", 1);
+    no_variant("resprout_vigor ^3 0.5", 1);
+    no_variant("serotinous_release ^3 100.0 0.5", 1);
+    no_variant("post_fire_establishment ^3 0.5", 1);
+    no_variant("colonization_rate ^2 0.5", 1);
+    no_variant("enhanced_n_uptake 0.005 ^2 0.5", 1);
+    no_variant("net_benefit_ratio ^2 0.5 0.5", 1);
+    no_variant("daily_input 10.0 ^3", 1);
+    no_variant("resource_limited_ramets ^3 0.5 0.5", 1);
+    no_variant("clonal_area_m2 ^3 5.0", 1);
+    no_variant("parent_cost_kg 10.0 ^3 4.0", 1);
+    row("event_reached 10000.0 -1", "0");
+    row("event_reached 10000.0 7", "0");
+    row("event_reached inf 7", "0");
+    row("event_reached nan 7", "0");
+    row("soil_water_new -1 1.0", "@0 @1 nan nan nan nan");
+    row("soil_water_new 5 1.0", "@0 @1 nan nan nan nan");
+    row("soil_water_new 5 0.0", "@0 @1 nan nan nan nan");
+    row("soil_water_drain -1 1.0 300.0 400.0 250.0 100.0 0.5", "nan @0 @1 nan @3 @4 @5");
+    row("soil_water_drain 5 1.0 300.0 400.0 250.0 100.0 0.5", "nan @0 @1 nan @3 @4 @5");
+    row("soil_water_drain 5 1.0 250.0 400.0 250.0 100.0 0.5", "0 @0 @1 @2 @3 @4 @5");
+    row("daily_water_balance -1 1.0 300.0 400.0 250.0 100.0 10.0 3.0 2.0",
+      "10.0 10.0 0 nan 0 0 @0 @1 nan @3 @4 @5");
+    row("daily_water_balance 5 1.0 300.0 400.0 250.0 100.0 10.0 3.0 2.0",
+      "10.0 10.0 0 nan 0 0 @0 @1 nan @3 @4 @5");
+    row("daily_water_balance 5 1.0 200.0 400.0 250.0 100.0 10.0 3.0 2.0",
+      "10.0 10.0 0 0 3.0 1.819890106572372 @0 @1 205.18010989342764 @3 @4 @5");
+    return 0;
+}
+
+# What is no plant type has kinds of -1 and NaN for every number.
+fn test_no_plant_type(): i64 {
+    var type = -1;
+    while (type <= VANASPATI_PFT_TYPE_SHRUB + 1) {
+        var p: VanaspatiPftParams = vanaspati_pft_params_from_type(type);
+        var k = 0;
+        while (k < 22) {
+            var want = 0x7FF8000000000000;
+            if (k == 0 || k == 1 || k == 7 || k == 8) { want = -1; }
+            assert_eq(load64(&p + 8 * k), want, "pft_params_from_type: no type");
+            k = k + 1;
+        }
+        type = type + VANASPATI_PFT_TYPE_SHRUB + 2;
+    }
+    return 0;
+}
+
+# The names of every enum's variants, in their order.
+fn test_names(): i64 {
+    names(&vanaspati_growth_stage_name,
+      "Seed Germination Seedling Vegetative Flowering Fruiting Senescence Dormant");
+    names(&vanaspati_photosynthesis_pathway_name, "C3 C4 CAM");
+    names(&vanaspati_season_name, "Spring Summer Autumn Winter");
+    names(&vanaspati_soil_type_name, "Sand SandyLoam Loam ClayLoam Clay");
+    names(&vanaspati_root_type_name, "Taproot Fibrous Adventitious");
+    names(&vanaspati_pollination_method_name, "Wind Insect Bird Water SelfPollinating");
+    names(&vanaspati_dispersal_method_name, "Wind Animal Gravity Water Explosive");
+    names(&vanaspati_allocation_strategy_name, "Balanced StressedRoot Reproductive");
+    names(&vanaspati_mortality_cause_name, "Age Drought Competition Disease Frost Fire Windthrow");
+    names(&vanaspati_litter_type_name, "Leaf FineRoot Wood Reproductive");
+    names(&vanaspati_som_pool_name, "Active Slow Passive");
+    names(&vanaspati_respiration_component_name, "Maintenance Growth");
+    names(&vanaspati_leaf_habit_name, "Deciduous Evergreen DroughtDeciduous");
+    names(&vanaspati_successional_stage_name, "Pioneer MidSuccessional Climax");
+    var k = named(&vanaspati_pft_type_name, 0, "TropicalBroadleafEvergreen TemperateBroadleafDeciduous");
+    k = named(&vanaspati_pft_type_name, k, "TemperateNeedleleafEvergreen BorealNeedleleafEvergreen");
+    k = named(&vanaspati_pft_type_name, k, "C3Grass C4Grass Shrub");
+    unnamed(&vanaspati_pft_type_name, k, "");
+    names(&vanaspati_stomatal_behavior_name, "Anisohydric Isohydric");
+    names(&vanaspati_phenological_event_name,
+      "DormancyBreak BudBreak LeafOut Flowering FruitSet LeafSenescence DormancyOnset");
+    names(&vanaspati_herbivory_type_name, "Grazing Browsing Frugivory RootFeeding");
+    names(&vanaspati_fire_strategy_name, "Sensitive Resprouter ThickBarked Serotinous");
+    names(&vanaspati_mycorrhizal_type_name, "Ectomycorrhizal Arbuscular Ericoid");
+    names(&vanaspati_allelopathic_potency_name, "None Mild Moderate Strong");
+    names(&vanaspati_vegetative_method_name, "Runner Rhizome RootSprout Layering");
+    k = named(&vanaspati_error_name, 0, "None InvalidParameter GrowthError ComputationError OutOfMemory Deserialize");
+    unnamed(&vanaspati_error_name, k, "Unknown");
+    return 0;
+}
+
+# Every row and table, and how many of them failed.
+fn main() {
+    alloc_init();
+    test_group("edges");
+    row_init();
+    turns_growth();
+    turns_photosynthesis();
+    turns_season();
+    turns_water();
+    turns_daily_water();
+    turns_root();
+    turns_pollination();
+    turns_dispersal();
+    turns_biomass();
+    turns_mortality();
+    turns_decomposition();
+    turns_respiration();
+    turns_lai();
+    turns_evapotranspiration();
+    turns_succession();
+    turns_pft();
+    turns_stomata();
+    turns_phenology();
+    turns_nitrogen();
+    turns_herbivory();
+    turns_fire();
+    turns_mycorrhiza();
+    turns_allelopathy();
+    turns_reproduction();
+    turns_ecosystem();
+    turns_bridge();
+    test_two_at_once();
+    test_what_all_but_cancels();
+    test_every_day_of_the_year();
+    test_the_equinox();
+    test_an_f64_for_a_day();
+    test_seasonal_colour();
+    test_all_that_evaporates();
+    test_too_many_elements();
+    test_the_element_after_the_last();
+    test_names();
+    test_no_variants();
+    test_no_plant_type();
+    test_guards();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

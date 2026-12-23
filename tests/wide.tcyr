@@ -1,0 +1,158 @@
+# wide.tcyr — the wide numbers of src/wide.cyr: every operation at words that carry, borrow and cancel, against whole
+# numbers, and the two series against MPFR. scripts/truth/wide.py writes the rows.
+#
+# An answer passes when it has the row's sign and its size is the row's least, its greatest or between the two, which
+# _vanaspati_wide_cmp decides; that function has rows of its own, whose answer is one whole number. The words next to
+# the answer's array must stay as they were, and an operation written over one of its operands must give the same.
+
+include "src/vanaspati.cyr"
+
+const WIDE_ROWS = "tests/golden/wide.bin";
+const WIDE_OPS = 8;
+const UNTOUCHED = 0x5A5A5A5A5A5A5A5A;
+
+# An operation's name in wide.py's OPS.
+#must_use
+fn op_name(op): cstring {
+    match op {
+        0 => { return "add"; }
+        1 => { return "sub"; }
+        2 => { return "mul"; }
+        3 => { return "times"; }
+        4 => { return "cmp"; }
+        5 => { return "num"; }
+        6 => { return "expm1"; }
+        7 => { return "ln2"; }
+        _ => { return "no operation"; }
+    }
+    return "";
+}
+
+# Works operation `op` in r, on the numbers of n words at a and b and the whole numbers p and q.
+fn work(op, r, n, a, b, p, q): i64 {
+    match op {
+        0 => { return _vanaspati_wide_add(r, n, a, b, 0); }
+        1 => { return _vanaspati_wide_add(r, n, a, b, 1); }
+        2 => { return _vanaspati_wide_mul(r, n, a, b); }
+        3 => { return _vanaspati_wide_times(r, n, a, p, q); }
+        4 => {
+            memset(r, 0, 8 * (n + 2));
+            store64(r, _vanaspati_wide_cmp(n, a, b));
+            return 0;
+        }
+        5 => {
+            var x: VanaspatiNum = _vanaspati_wide_num(a, n);
+            memset(r, 0, 8 * (n + 2));
+            store64(r, x.e);
+            store64(r + 8, x.s);
+            store64(r + 16, x.h);
+            store64(r + 24, x.l);
+            return 0;
+        }
+        6 => { return _vanaspati_wide_expm1(r, n, a); }
+        7 => { return _vanaspati_wide_ln2(r, n); }
+        _ => { return 1; }
+    }
+    return 1;
+}
+
+# Whether the `n` words at a and b are the same.
+#must_use
+fn same(n, a, b): bool {
+    var k = 0;
+    while (k < n) {
+        if (load64(a + 8 * k) != load64(b + 8 * k)) { return false; }
+        k = k + 1;
+    }
+    return true;
+}
+
+# Whether the answer r is one the row allows.
+#must_use
+fn right(op, n, r, least, most): bool {
+    if (op == 4 || op == 5 || load64(most) == _VANASPATI_E_ZERO) { return same(n + 2, r, most); }
+    if (load64(r + 8) != load64(most + 8) || load64(r + 16) >= 0) { return false; }
+    return _vanaspati_wide_cmp(n, r, least) >= 0 && _vanaspati_wide_cmp(n, r, most) <= 0;
+}
+
+# Whether the operation gives r again when it is written over a, and over b.
+#must_use
+fn same_in_place(op, n, r, a, b, p, q): bool {
+    var c: i64[_VANASPATI_WIDE_SLOTS];
+    if (op == 4 || op == 5 || op == 7) { return true; }
+    memcpy(&c, a, 8 * (n + 2));
+    work(op, &c, n, &c, b, p, q);
+    if (same(n + 2, &c, r) == false) { return false; }
+    if (op > 2) { return true; }
+    memcpy(&c, b, 8 * (n + 2));
+    work(op, &c, n, a, &c, p, q);
+    return same(n + 2, &c, r);
+}
+
+# The widths, and when a sum is good enough.
+fn check_widths(): i64 {
+    test_group("widths");
+    assert_eq(_VANASPATI_WIDE_FIRST, 4, "the first");
+    assert_eq(_vanaspati_wide_next(4), 8, "after 4 words");
+    assert_eq(_vanaspati_wide_next(8), 16, "after 8 words");
+    assert_eq(_vanaspati_wide_next(16), _VANASPATI_WIDE_LAST, "after 16 words");
+    # f64s have their bits from 2^1024 to 2^-1074, and a hundred of them can be added.
+    assert(64 * _VANASPATI_WIDE_LAST > 1024 + 1074 + 7, "the last holds a sum of f64s");
+    var sum: i64[_VANASPATI_WIDE_SLOTS];
+    _vanaspati_wide_of(&sum, 4, _vanaspati_i(1));
+    assert(_vanaspati_wide_sure(&sum, 1 + 105, 4), "105 of 256 bits are lost");
+    assert(_vanaspati_wide_sure(&sum, 1 + 106, 4) == false, "106 of 256 bits are lost");
+    assert(_vanaspati_wide_sure(&sum, 1 + 106, 8), "106 of 512 bits are lost");
+    assert(_vanaspati_wide_sure(&sum, 100000, _VANASPATI_WIDE_LAST), "no greater width is left");
+    assert(_vanaspati_lost(_vanaspati_i(1), _vanaspati_scale(_vanaspati_i(1), 60)) == false, "60 bits are lost");
+    assert(_vanaspati_lost(_vanaspati_i(1), _vanaspati_scale(_vanaspati_i(1), 61)), "61 bits are lost");
+    return 0;
+}
+
+fn main(): i64 {
+    alloc_init();
+    test_group("wide");
+    var size = 0;
+    var data = file_read_whole(WIDE_ROWS, &size);
+    assert(data > 0 && size > 0, "tests/golden/wide.bin is there: python3 scripts/truth/wide.py writes it");
+    if (data <= 0 || size <= 0) { return assert_summary(); }
+    var rows: i64[WIDE_OPS];
+    var wrong: i64[WIDE_OPS];
+    memset(&rows, 0, 8 * WIDE_OPS);
+    memset(&wrong, 0, 8 * WIDE_OPS);
+    var g: i64[_VANASPATI_WIDE_SLOTS + 2];
+    var p = data;
+    while (p < data + size) {
+        var op = load64(p);
+        var n = load64(p + 8);
+        var known = op >= 0 && op < WIDE_OPS && n >= _VANASPATI_WIDE_FIRST && n <= _VANASPATI_WIDE_LAST;
+        assert(known, "tests/golden/wide.bin is this suite's: python3 scripts/truth/wide.py writes it anew");
+        if (known == false) { return assert_summary(); }
+        var by = load64(p + 16);
+        var over = load64(p + 24);
+        var step = 8 * (n + 2);
+        var a = p + 32;
+        var b = a + step;
+        g[0] = UNTOUCHED;
+        g[n + 3] = UNTOUCHED;
+        var r = &g + 8;
+        work(op, r, n, a, b, by, over);
+        var ok = right(op, n, r, b + step, b + 2 * step) && g[0] == UNTOUCHED && g[n + 3] == UNTOUCHED;
+        if (ok) { ok = same_in_place(op, n, r, a, b, by, over); }
+        rows[op] = rows[op] + 1;
+        if (ok == false) { wrong[op] = wrong[op] + 1; }
+        p = p + 32 + 4 * step;
+    }
+    var k = 0;
+    while (k < WIDE_OPS) {
+        assert(rows[k] > 0, op_name(k));
+        assert_eq(wrong[k], 0, op_name(k));
+        k = k + 1;
+    }
+    check_widths();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

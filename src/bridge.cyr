@@ -1,9 +1,10 @@
-# bridge.cyr — what weather, soil and creatures mean to a plant, from the plain numbers the sibling crates give.
+# bridge.cyr — what weather, soil and creatures mean to a plant, from the plain numbers other libraries give.
 #
-# spec: bridge.rs
+# Rust 1.0.1: src/bridge.rs
 
-# The photosynthetically active light (umol photons/m2/s) in sunshine of `irradiance_w_m2` (W/m2): 45% of it by energy,
-# (Meek et al. 1984) at 4.57 umol/J (McCree 1972; Thimijan & Heins 1983). 0 for a negative one.
+# The photosynthetically active light (umol photons/m2/s) in sunshine of `irradiance_w_m2` (W/m2): 45% of it by energy
+# (Meek et al. 1984) at 4.57 umol/J (McCree 1972b, Agric. Meteorol. 10:443; Thimijan & Heins 1983). 0 for a negative one
+# or a NaN.
 #must_use
 fn vanaspati_solar_to_par(irradiance_w_m2: f64): f64 {
     var par: f64 = _vanaspati_f(_vanaspati_par(irradiance_w_m2));
@@ -11,19 +12,20 @@ fn vanaspati_solar_to_par(irradiance_w_m2: f64): f64 {
     return par;
 }
 
+# The same (umol photons/m2/s), before it is rounded to an f64: 0.45 x 4.57 is 2.0565 umol/J.
 #must_use
 fn _vanaspati_par(irradiance: f64): VanaspatiNum {
     return _vanaspati_times(_vanaspati_some(irradiance), 20565, 10000);
 }
 
-# Degrees C from kelvins.
+# Degrees C from kelvins, before they are rounded to an f64.
 #must_use
 fn _vanaspati_celsius(kelvin: f64): VanaspatiNum {
     return _vanaspati_n(kelvin) - _vanaspati_q(27315, 100);
 }
 
 # The air's temperature (degrees C) and light (umol photons/m2/s), as vanaspati_temperature_factor and
-# vanaspati_photosynthesis_rate take them, from kelvins and W/m2 of sunshine.
+# vanaspati_photosynthesis_rate take them, from kelvins and W/m2 of sunshine, of which a negative one or a NaN is none.
 # `var temp, par = vanaspati_atmosphere_to_photosynthesis_inputs(k, w);`.
 #must_use
 fn vanaspati_atmosphere_to_photosynthesis_inputs(temperature_k: f64, solar_irradiance_w_m2: f64): (f64, f64) {
@@ -34,7 +36,8 @@ fn vanaspati_atmosphere_to_photosynthesis_inputs(temperature_k: f64, solar_irrad
     return (temp_c, par);
 }
 
-# The water (litres/m2, which are mm) of rain at `rate_mm_hr` (mm/h) for `duration_hours` (h); a negative one is none.
+# The water (litres/m2, which are mm) of rain at `rate_mm_hr` (mm/h) for `duration_hours` (h). A negative one or a NaN
+# is none.
 #must_use
 fn vanaspati_rainfall_to_water_supply(rate_mm_hr: f64, duration_hours: f64): f64 {
     var supply: f64 = _vanaspati_f(_vanaspati_some(rate_mm_hr) * _vanaspati_some(duration_hours));
@@ -44,10 +47,10 @@ fn vanaspati_rainfall_to_water_supply(rate_mm_hr: f64, duration_hours: f64): f64
 }
 
 # The probability that frost comes and kills: `frost_risk`, held to 0 to 1, times vanaspati_frost_mortality at the
-# temperature and hardiness (degrees C).
+# temperature and hardiness (degrees C). 0 when the risk is 0 or below.
 #must_use
 fn vanaspati_frost_risk_to_mortality(temperature_celsius: f64, frost_risk: f64, hardiness_celsius: f64): f64 {
-    if (frost_risk <= 0.0) { return 0.0; }
+    if (_vanaspati_no(frost_risk)) { return 0.0; }
     var kills = _vanaspati_frost(_vanaspati_n(temperature_celsius), _vanaspati_n(hardiness_celsius));
     var result: f64 = _vanaspati_f(_vanaspati_unit(_vanaspati_n(frost_risk)) * kills);
     _vanaspati_trace("bridge: frost_risk_to_mortality", "temperature_celsius frost_risk hardiness_celsius result",
@@ -55,18 +58,28 @@ fn vanaspati_frost_risk_to_mortality(temperature_celsius: f64, frost_risk: f64, 
     return result;
 }
 
-# Whether frost sends a plant dormant: the risk of it is above 0.5 and the temperature below the threshold (degrees C).
+# Whether frost sends a plant dormant: the risk of it, 0 to 1, is above 0.5, a rule of the library's own, and the
+# temperature below the threshold (degrees C). Never by a NaN.
 #must_use
 fn vanaspati_frost_to_dormancy(temperature_celsius: f64, frost_risk: f64, dormancy_threshold_celsius: f64): bool {
-    return frost_risk > 0.5 && temperature_celsius < dormancy_threshold_celsius;
+    var dormant: bool = _vanaspati_less(0.5, frost_risk) && _vanaspati_less(temperature_celsius,
+      dormancy_threshold_celsius);
+    _vanaspati_trace("bridge: frost_to_dormancy", "temperature_celsius frost_risk dormancy_threshold_celsius dormant",
+      temperature_celsius, frost_risk, dormancy_threshold_celsius, f64_from(dormant));
+    return dormant;
 }
 
 # The wind (m/s) at the height seeds leave from, by the logarithmic profile: V ln(z / z0) / ln(zref / z0), with
 # `speed_ref_ms` V (m/s) measured at `z_ref_m` zref (m), `z_release_m` z (m) and the ground's roughness `z0_m` z0 (m),
-# about 1 for a forest and 0.03 for grass. 0 when a height is not above the roughness, or V or z0 is 0 or below.
+# about 1 for a forest and 0.03 for open grass (the WMO's Davenport classes). A simplification: the heights count from
+# the ground, where over a tall canopy the profile starts some two thirds of the way up it. 0 when a height is not above
+# the roughness, when V or z0 is 0 or below, and for a NaN.
 #must_use
 fn vanaspati_wind_to_dispersal_speed(speed_ref_ms: f64, z_ref_m: f64, z_release_m: f64, z0_m: f64): f64 {
-    if (z0_m <= 0.0 || z_ref_m <= z0_m || z_release_m <= z0_m || speed_ref_ms <= 0.0) { return 0.0; }
+    if (_vanaspati_no(z0_m) || _vanaspati_at_most(z_ref_m, z0_m) || _vanaspati_at_most(z_release_m, z0_m)) {
+        return 0.0;
+    }
+    if (_vanaspati_no(speed_ref_ms)) { return 0.0; }
     var z0 = _vanaspati_n(z0_m);
     var release = _vanaspati_ln(_vanaspati_n(z_release_m) / z0);
     var across = release / _vanaspati_ln(_vanaspati_n(z_ref_m) / z0);
@@ -77,8 +90,8 @@ fn vanaspati_wind_to_dispersal_speed(speed_ref_ms: f64, z_ref_m: f64, z_release_
 }
 
 # What the weather and the season leave of growth, 0 to 1: vanaspati_temperature_factor (degrees C) times the light,
-# min(1, PAR / 800), times vanaspati_growth_modifier_at. The sunshine in W/m2; 800 umol photons/m2/s is where a C3
-# plant's light curve is about full.
+# min(1, PAR / 800), times vanaspati_growth_modifier_at. The sunshine in W/m2, of which a NaN is none. A simplification:
+# at 800 umol photons/m2/s the light is counted as full, where the curve of a C3 leaf (0.05, 20) has 86% of its rate.
 #must_use
 fn vanaspati_growing_conditions_to_growth_multiplier(temperature_celsius: f64, optimum_celsius: f64,
   solar_irradiance_w_m2: f64, day_of_year, latitude_deg: f64): f64 {
@@ -92,25 +105,27 @@ fn vanaspati_growing_conditions_to_growth_multiplier(temperature_celsius: f64, o
     return multiplier;
 }
 
-# vanaspati_water_stress_factor of a soil's relative water content, 0 to 1.
+# vanaspati_water_stress_factor of a soil's relative water content, 0 at the wilting point and 1 at field capacity.
 #must_use
 fn vanaspati_soil_water_to_photosynthesis_stress(relative_water_content: f64): f64 {
     return vanaspati_water_stress_factor(relative_water_content);
 }
 
-# vanaspati_water_stress_growth_factor of a soil's relative water content, 0 to 1.
+# vanaspati_water_stress_growth_factor of a soil's relative water content, 0 at the wilting point and 1 at field
+# capacity.
 #must_use
 fn vanaspati_soil_water_to_growth_stress(relative_water_content: f64): f64 {
     return vanaspati_water_stress_growth_factor(relative_water_content);
 }
 
-# vanaspati_nitrogen_stress_factor of a tissue's nitrogen and the critical one (kg N/kg).
+# vanaspati_nitrogen_stress_factor of a tissue's nitrogen and the critical one (kg N/kg dry).
 #must_use
 fn vanaspati_nitrogen_to_growth_stress(plant_n_concentration: f64, critical_n_concentration: f64): f64 {
     return vanaspati_nitrogen_stress_factor(plant_n_concentration, critical_n_concentration);
 }
 
-# How active roots are in soil at `soil_temperature_k` (K), 0 to 1: a bell about 20 degrees C, e^(-(T - 20)^2 / 200).
+# How active roots are in soil at `soil_temperature_k` (K), 0 to 1: a bell about 20 degrees C, e^(-(T - 20)^2 / 200), a
+# simple curve of the library's own.
 #must_use
 fn vanaspati_soil_temperature_to_root_activity(soil_temperature_k: f64): f64 {
     var temp = _vanaspati_n(soil_temperature_k);
@@ -123,12 +138,17 @@ fn vanaspati_soil_temperature_to_root_activity(soil_temperature_k: f64): f64 {
 # The same for growth, which frozen soil stops: 0 below 273.15 K.
 #must_use
 fn vanaspati_soil_temperature_to_growth_factor(soil_temperature_k: f64): f64 {
-    if (soil_temperature_k < 273.15) { return 0.0; }
+    if (_vanaspati_less(soil_temperature_k, 273.15)) {
+        _vanaspati_trace("bridge: soil_temperature_to_growth_factor (frozen)", "soil_temperature_k",
+          soil_temperature_k);
+        return 0.0;
+    }
     return vanaspati_soil_temperature_to_root_activity(soil_temperature_k);
 }
 
-# How far below the air's a leaf's temperature falls (degrees C) as it gives off `et_rate_mm_hr` (mm/h): 2.5 for each,
-# and at most 15. A simplification.
+# How far below the air's a leaf's temperature falls (degrees C) as it gives off `et_rate_mm_hr` (mm/h): 2.5 degrees C
+# for each mm/h, and at most 15. A simplification of the library's own; the 2.5 is no heat of vaporization. A negative
+# rate or a NaN is none.
 #must_use
 fn vanaspati_evapotranspiration_cooling(et_rate_mm_hr: f64): f64 {
     var drop = _vanaspati_times(_vanaspati_some(et_rate_mm_hr), 5, 2);
@@ -137,8 +157,10 @@ fn vanaspati_evapotranspiration_cooling(et_rate_mm_hr: f64): f64 {
     return cooling;
 }
 
-# The stress of heat that sweating leaves cannot shed, 0 to 1: from none at a wet-bulb temperature of 28 degrees C to
-# all of it at 35, in a straight line. `wet_bulb_k` in K. What it leaves of growth is one less it.
+# The stress of humid heat, which leaves cannot shed by transpiring, 0 to 1: from none at a wet-bulb temperature of 28
+# degrees C to all of it at 35, in a straight line. `wet_bulb_k` in K. What it leaves of growth is one less it. A
+# simplification: 35 degrees C is the limit for people and other mammals (Sherwood & Huber 2010), and none is known for
+# plants.
 #must_use
 fn vanaspati_wet_bulb_to_heat_stress(wet_bulb_k: f64): f64 {
     var over = _vanaspati_n(wet_bulb_k) - _vanaspati_q(30115, 100);
@@ -147,15 +169,14 @@ fn vanaspati_wet_bulb_to_heat_stress(wet_bulb_k: f64): f64 {
     return stress;
 }
 
-# vanaspati_boundary_layer_conductance (mol H2O/m2/s) of a wind (m/s) and a leaf's characteristic dimension (m), which
-# is about 0.72 of its width.
+# vanaspati_boundary_layer_conductance (mol H2O/m2/s) of the wind at a leaf (m/s) and the leaf's width along it (m).
 #must_use
-fn vanaspati_wind_to_boundary_conductance(wind_speed_ms: f64, leaf_dimension_m: f64): f64 {
-    return vanaspati_boundary_layer_conductance(wind_speed_ms, leaf_dimension_m);
+fn vanaspati_wind_to_boundary_conductance(wind_speed_ms: f64, leaf_width_m: f64): f64 {
+    return vanaspati_boundary_layer_conductance(wind_speed_ms, leaf_width_m);
 }
 
 # The vapour pressure deficit (kPa) of air at `temperature_celsius` (degrees C) and a relative humidity, held to 0 to 1:
-# vanaspati_saturation_vapor_pressure times one less the humidity.
+# vanaspati_saturation_vapor_pressure times one less the humidity. 0 for a NaN.
 #must_use
 fn vanaspati_humidity_to_vpd(temperature_celsius: f64, relative_humidity_fraction: f64): f64 {
     var dry = _vanaspati_i(1) - _vanaspati_unit(_vanaspati_n(relative_humidity_fraction));
@@ -166,9 +187,9 @@ fn vanaspati_humidity_to_vpd(temperature_celsius: f64, relative_humidity_fractio
     return result;
 }
 
-# How much better a climax species grows than a pioneer in the light under a canopy, a fraction of full sunlight: the
-# ratio of their vanaspati_effective_growth_multiplier. Above 1 the climax species has the advantage. 1 in the dark,
-# where neither grows.
+# How much better a climax species grows than a pioneer in the light under a canopy, a fraction of full sunlight, held
+# to 0 to 1: the ratio of their vanaspati_effective_growth_multiplier. Above 1 the climax species has the advantage. 1
+# in the dark, where neither grows.
 #must_use
 fn vanaspati_light_to_successional_advantage(understory_light_fraction: f64): f64 {
     var light = _vanaspati_unit(_vanaspati_n(understory_light_fraction));
@@ -180,8 +201,9 @@ fn vanaspati_light_to_successional_advantage(understory_light_fraction: f64): f6
     return ratio;
 }
 
-# The danger of fire in a weather, 0 to 1: how hot it is, from 0 at 20 degrees C to 1 at 40, times how dry, one less the
-# relative humidity held to 0 to 1, times how windy, from 0.2 in a calm to 1 at 15 m/s.
+# The danger of fire in a weather, 0 to 1, by a rule of the library's own: how hot it is, from 0 at 20 degrees C to 1 at
+# 40, times how dry, one less the relative humidity held to 0 to 1, times how windy, from 0.2 in a calm to 1 at 15 m/s.
+# A wind that is negative or NaN is a calm.
 #must_use
 fn vanaspati_fire_weather_risk(temperature_celsius: f64, relative_humidity: f64, wind_speed_ms: f64): f64 {
     var one = _vanaspati_i(1);
@@ -196,7 +218,8 @@ fn vanaspati_fire_weather_risk(temperature_celsius: f64, relative_humidity: f64,
     return risk;
 }
 
-# vanaspati_enhanced_n_uptake with the fungi of forest trees when `is_ectomycorrhizal`, and else those of grasses.
+# vanaspati_enhanced_n_uptake, in the unit of `base_n_uptake` (kg N/m2/day), with ectomycorrhiza, as many forest trees
+# have, when `is_ectomycorrhizal`, and else with arbuscular mycorrhiza, as grasses have.
 #must_use
 fn vanaspati_mycorrhiza_enhanced_uptake(base_n_uptake: f64, colonization_fraction: f64, is_ectomycorrhizal: bool): f64 {
     if (is_ectomycorrhizal) {
@@ -210,7 +233,7 @@ fn vanaspati_mycorrhiza_enhanced_uptake(base_n_uptake: f64, colonization_fractio
 # the concentration (arbitrary units/m2) or the sensitivity is 0 or below.
 #must_use
 fn vanaspati_allelopathy_growth_factor(soil_allelochemical_concentration: f64, species_sensitivity: f64): f64 {
-    if (soil_allelochemical_concentration <= 0.0 || species_sensitivity <= 0.0) { return 1.0; }
+    if (_vanaspati_no(soil_allelochemical_concentration) || _vanaspati_no(species_sensitivity)) { return 1.0; }
     var dose = _vanaspati_n(species_sensitivity) * _vanaspati_n(soil_allelochemical_concentration);
     var factor: f64 = _vanaspati_f(_vanaspati_exp(_vanaspati_neg(dose)));
     _vanaspati_trace("bridge: allelopathy_growth_factor", "concentration sensitivity factor",
@@ -218,7 +241,8 @@ fn vanaspati_allelopathy_growth_factor(soil_allelochemical_concentration: f64, s
     return factor;
 }
 
-# vanaspati_total_biomass_removed (kg) by a browser when `is_browser`, and else by a grazer.
+# vanaspati_total_biomass_removed (kg) by a browser when `is_browser`, and else by a grazer, that takes
+# `feeding_intensity`, 0 to 1, of what it reaches.
 #must_use
 fn vanaspati_herbivore_to_biomass_loss(leaf_kg: f64, stem_kg: f64, root_kg: f64, reproductive_kg: f64,
   feeding_intensity: f64, is_browser: bool): f64 {
@@ -227,7 +251,8 @@ fn vanaspati_herbivore_to_biomass_loss(leaf_kg: f64, stem_kg: f64, root_kg: f64,
     return vanaspati_total_biomass_removed(leaf_kg, stem_kg, root_kg, reproductive_kg, kind, feeding_intensity);
 }
 
-# The cover a canopy gives a creature, 0 to 1: 1 - e^(-0.5 LAI), with the leaf area index in m2/m2.
+# The cover a canopy gives a creature, 0 to 1: 1 - e^(-0.5 LAI), with the leaf area index in m2/m2: the light it takes
+# at an extinction coefficient of 0.5. A negative index or a NaN is no canopy.
 #must_use
 fn vanaspati_canopy_to_habitat_score(leaf_area_index: f64): f64 {
     var score: f64 = _vanaspati_f(_vanaspati_taken(_vanaspati_scale(_vanaspati_some(leaf_area_index), -1)));
@@ -235,11 +260,11 @@ fn vanaspati_canopy_to_habitat_score(leaf_area_index: f64): f64 {
     return score;
 }
 
-# The food in a plant's fruit and seeds, 0 to 1: 1 - e^(-count / 1000), where the count is their mass, in kg, over that
-# of one, in g. 0 when either is 0 or below.
+# The food in a plant's fruit and seeds, 0 to 1, by a rule of the library's own: 1 - e^(-count / 1000), where the count
+# is their mass, in kg, over that of one, in g. 0 when either is 0 or below; else 1 when either is NaN.
 #must_use
 fn vanaspati_seed_production_to_food(reproductive_biomass_kg: f64, seed_mass_g: f64): f64 {
-    if (reproductive_biomass_kg <= 0.0 || seed_mass_g <= 0.0) { return 0.0; }
+    if (_vanaspati_no(reproductive_biomass_kg) || _vanaspati_no(seed_mass_g)) { return 0.0; }
     var thousands = _vanaspati_n(reproductive_biomass_kg) / _vanaspati_n(seed_mass_g);
     var score: f64 = _vanaspati_f(_vanaspati_min(_vanaspati_taken(thousands), _vanaspati_i(1)));
     _vanaspati_trace("bridge: seed_production_to_food", "reproductive_biomass_kg seed_mass_g score",

@@ -115,6 +115,30 @@ fn test_leaf_area_follows_pipe_model(): i64 {
     return 0;
 }
 
+# 1 + 2^-53 is the middle of two f64s: a trace far below decides which one the sum is.
+fn test_total_past_the_middle(): i64 {
+    var above: i64[3];
+    above[0] = 0x37F0000000000000;    # 2^-128
+    above[1] = 0x3690000000000000;    # 2^-150
+    above[2] = 0x32B0000000000000;    # 2^-212
+    var k = 0;
+    while (k < 3) {
+        var trace: f64 = load64(&above + 8 * k);
+        var p: VanaspatiBiomassPool;
+        p.leaf_kg = 1.0;
+        p.stem_kg = 0.00000000000000011102230246251565;
+        p.root_kg = trace;
+        p.reproductive_kg = 0.0;
+        var total: f64 = vanaspati_biomass_pool_total_kg(&p);
+        assert_eq(load64(&total), 0x3FF0000000000001, "total: just above the middle");
+        p.root_kg = 0.0 - trace;
+        total = vanaspati_biomass_pool_total_kg(&p);
+        assert_eq(load64(&total), 0x3FF0000000000000, "total: just below the middle");
+        k = k + 1;
+    }
+    return 0;
+}
+
 fn main() {
     alloc_init();
     test_group("biomass");
@@ -133,6 +157,7 @@ fn main() {
     test_grass_lighter_than_oak();
     test_height_to_diameter_elastic_similarity();
     test_leaf_area_follows_pipe_model();
+    test_total_past_the_middle();
     return assert_summary();
 }
 

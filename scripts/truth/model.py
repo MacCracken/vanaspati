@@ -11,14 +11,15 @@ function that changes a struct, that struct's fields.
 import math
 import random
 
-from mp import R, acos, cos, exp, expm1, log, pi, sin, sqrt
+from mp import R, acos, cos, exp, expm1, log, log1p, pi, sin, sqrt
 
 FNS = {}
 
 
-def fn(*domains, name=None):
+def fn(*domains, name=None, near=None):
+    """`near(g)`, where there is one, draws a whole row next to a root of the function, where its terms cancel."""
     def add(f):
-        FNS[name or f.__name__] = (f, domains)
+        FNS[name or f.__name__] = (f, domains, near)
         return f
     return add
 
@@ -118,12 +119,25 @@ def rows(name, count, seed=""):
     """`count` rows of arguments for a function, the same every time."""
     g = random.Random("%s %s" % (name, seed))
     out = []
-    for _ in range(count):
+    _, domains, near = FNS[name]
+    for i in range(count):
         plain, row = g.random() < 0.6, []
-        for d in FNS[name][1]:
+        for d in domains:
             row += d.draw(g, row, plain)
+        if near and i % 4 == 3:
+            row = near(g)
         out.append(row)
     return out
+
+
+def nudge(g, x):
+    """x's f64 or one next to it."""
+    return step(x.near() if isinstance(x, R) else float(x), g.choice((0, 0, 0, 1, -1, 2)))
+
+
+def trace(g):
+    """An amount far below any other, or none."""
+    return 2.0 ** g.randint(-1000, -20) * g.choice((1, 1, g.uniform(0.5, 1))) if g.random() < 0.7 else 0.0
 
 
 # ── words the documentation uses ────────────────────────────────────────────────────────────────────────────────────
@@ -196,7 +210,20 @@ def logistic(k, r, h0, t):
     return k / (gone(r * t) + k / h0 * exp(-r * t))
 
 
-@fn(F(0.1, 40, 25.0, 0.5), F(0, 0.2, 0.005, 0.05), F(0, 1, 0.1, 0.01), F(0, 5000, 365.0))
+def before_the_first_day(g):
+    """A plant above its greatest height, going back to where the curve comes from infinity: e^-rt = h0 / (h0 - K)."""
+    if g.random() < 0.2:                                             # K - (h0 - K)(e^K - 1) is about K^2 / 2 for h0 = 1
+        k = g.uniform(1, 2) * 2.0 ** -g.randint(60, 1040)
+        return [k, -1.0, 1.0, k]
+    k = g.choice((10.0, 25.0, g.uniform(0.1, 40)))
+    h0 = g.choice((k * 2, k * (1 + 2.0 ** -g.randint(1, 50)), k + g.uniform(0, 40), k * 2.0 ** g.randint(1, 900), k))
+    r = g.choice((-0.05, -g.uniform(0, 2), 0.01))
+    if h0 <= k:
+        return [k, r, h0, g.choice((1.0, 1e9, -1e9, math.inf))]
+    return [k, r, h0, nudge(g, log(R(h0) / (R(h0) - R(k))) / -R(r))]
+
+
+@fn(F(0.1, 40, 25.0, 0.5), F(0, 0.2, 0.005, 0.05), F(0, 1, 0.1, 0.01), F(0, 5000, 365.0), near=before_the_first_day)
 def growth_model_height_at_day(k, r, h0, t):
     return logistic(k, r, h0, t)
 
@@ -206,9 +233,10 @@ def growth_model_daily_growth(k, r, h0, h):
     return R(0) if k <= R(0) else r * h * (k - h) / k
 
 
-@fn(F(0, 1, 0.6))
+@fn(F(0, 1, 0.56))
 def water_stress_growth_factor(rwc):
-    return held(rwc / R("0.6"))
+    """Sadras & Milroy 1996: tissue expansion gives way below 0.56 of the available water."""
+    return held(rwc / R("0.56"))
 
 
 # ── photosynthesis ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -319,10 +347,6 @@ def northern(d):
     return 3 if d < 80 or d >= 356 else 0 if d < 172 else 1 if d < 265 else 2
 
 
-def sin_degrees(x):
-    return sin(x * pi() / 180)
-
-
 def sin_of_turn(k, n):
     """sin(2 pi k / n), 0 where it is."""
     return R(0) if 2 * k % n == 0 else sin(2 * pi() * (k % n) / n)
@@ -348,10 +372,7 @@ def season_from_day(d):
 
 @fn(Days(), LATITUDE)
 def season_from_day_latitude(d, latitude):
-    d = day_of(d)
-    if latitude < R(0):
-        d = d + 182 if d + 182 <= 365 else d + 182 - 365
-    return northern(d)
+    return (2, 3, 0, 1)[northern(day_of(d))] if latitude < R(0) else northern(day_of(d))
 
 
 @fn(I(0, 3))
@@ -451,7 +472,14 @@ def soil_water_deficit_mm(kind, depth, water, full, field, wilting):
     return some(field - water)
 
 
-@fn(Soil(), MM)
+def nearly_full(g):
+    """A soil that a trace more or less than its room fills; one that holds less than nothing, which 1.0.1 accepts."""
+    kind, full = g.randint(0, 4), g.choice((230.0, 1.0, trace(g)))
+    water = g.choice((-1.0, -trace(g), g.uniform(0, 1) * full, full, 0.0))
+    return [kind, 1.0, water, full, full / 2, full / 4, nudge(g, R(full) - R(water))]
+
+
+@fn(Soil(), MM, near=nearly_full)
 def soil_water_add_water(kind, depth, water, full, field, wilting, more):
     soaks = least(some(more), some(full - water))
     return [some(more) - soaks, kind, depth, water + soaks, full, field, wilting]
@@ -459,13 +487,14 @@ def soil_water_add_water(kind, depth, water, full, field, wilting, more):
 
 @fn(Soil(), MM)
 def soil_water_remove_water(kind, depth, water, full, field, wilting, less):
-    taken = R(0) if less <= R(0) else least(less, water)
+    taken = R(0) if less <= R(0) else some(least(less, water))
     return [taken, kind, depth, water - taken, full, field, wilting]
 
 
 @fn(Soil(), FRAC)
 def soil_water_drain(kind, depth, water, full, field, wilting, part):
-    out = some(water - field) * R(DRAINS[kind]) * held(part)
+    """A day takes its share of what is above field capacity, and a part of one (1 - share)^part of it leaves."""
+    out = some(water - some(field)) * (1 - (1 - R(DRAINS[kind])) ** held(part))
     return [out, kind, depth, water - out, full, field, wilting]
 
 
@@ -491,9 +520,43 @@ def water_fluxes_net_change_mm(rain, soaked, ran, drained, transpired, evaporate
     return soaked - drained - transpired - evaporated
 
 
-@fn(Soil(), MM, F(0, 10), F(0, 10))
+def nearly_dry(g):
+    """A day that takes all but a trace of what there is above wilting point, or a trace of rain on a full soil."""
+    kind, depth = g.randint(0, 4), g.choice((1.0, 0.5, 2.0, 0.3, g.uniform(0.05, 3)))
+    full, field, wilting = [10 * depth * h for h in TEXTURE[kind]]
+    keeps = 1 - R(DRAINS[kind])
+    if g.random() < 0.35:
+        wilting = 0.0
+    rain, plants, sun = trace(g), 0.0, g.choice((0.0, 5.0, 3.0, g.uniform(0, 8)))
+    part = g.choice((0.25, 0.5, 0.75, 0.125, 1.0))
+    how = g.randint(0, 6)
+    if how == 0:                                                     # by the plants, from field capacity or below
+        water = g.choice((field, nudge(g, field), g.uniform(wilting, field), float(round(g.uniform(wilting, field)))))
+        plants = nudge(g, water - wilting)
+    elif how == 1:                                                   # by the plants, after draining
+        water = field + 20 * g.randint(1, 8) * 2.0 ** g.randint(-3, 1)
+        plants = nudge(g, R(field) + (R(water) - R(field)) * keeps - R(wilting))
+    elif how == 2:                                                   # by the sun, whose E^2 is content x field capacity
+        water, sun, wilting = field * part * part, nudge(g, field * part), g.choice((0.0, 0.0, wilting))
+    elif how == 3:                                                   # by both
+        water, plants, sun, wilting = field, field - field * part * part, nudge(g, field * part), 0.0
+    elif how == 4:                                                   # by the plants, after filling and draining
+        water = nudge(g, full - g.choice((0, 1.0, 5.0)))
+        rain = g.choice((trace(g), nudge(g, full - water), 5.0))
+        plants = nudge(g, R(field) + some(least(R(water) + R(rain), R(full)) - R(field)) * keeps - R(wilting))
+    elif how == 5:                                                   # by the sun, down to wilting point
+        water = g.uniform(wilting, field)
+        sun = nudge(g, some(R(water) - R(wilting)) / sqrt(R(water) / R(field)))
+    else:                                                            # none held, or less than none
+        water, full, field = g.choice((-1.0, 0.0, trace(g))), g.choice((full, trace(g))), g.choice((field, 0.0))
+        rain, plants = 1.0, g.choice((0.75, 1.0))
+    return [kind, depth, water, full, field, wilting, rain, plants, sun]
+
+
+@fn(Soil(), MM, F(0, 10), F(0, 10), near=nearly_dry)
 def daily_water_balance(kind, depth, water, full, field, wilting, rain, transpiration, potential):
-    rain = some(rain)
+    given, rain = field, some(rain)
+    field = some(field)
     soaks = least(rain, some(full - water))
     water = water + soaks
     drains = some(water - field) * R(DRAINS[kind])
@@ -503,7 +566,7 @@ def daily_water_balance(kind, depth, water, full, field, wilting, rain, transpir
     water = water - transpired
     dried = some(least(least(drying(potential, water, field), some(water - wilting)), water))
     water = water - dried
-    return [rain, soaks, rain - soaks, drains, transpired, dried, kind, depth, water, full, field, wilting]
+    return [rain, soaks, rain - soaks, drains, transpired, dried, kind, depth, water, full, given, wilting]
 
 
 ROOTS = (I(0, 2), F(0, 6, 5.0, 0.3), F(0, 20), F(0, 250, 200.0))
@@ -587,11 +650,21 @@ def age_mortality_rate(age, longest):
     return held(3 / scale * (age / scale) * (age / scale))
 
 
-@fn(F(0, 100), F(0, 1000, 4.0, 1.0))
+def on_the_line(g):
+    """As many plants as Yoda's law allows, or next to that; exactly as many for a mass that is 4 over a power of 8."""
+    if g.random() < 0.3:
+        k = g.randint(-12, 12)
+        return [4.0 ** k, 4 / 8.0 ** k]
+    mass = g.choice((10 ** g.uniform(-4, 4), 0.5, 10 ** g.uniform(-300, 300)))
+    return [nudge(g, (4 / R(mass)) ** (R(2) / 3)), mass]
+
+
+@fn(F(0, 100), F(0, 1000, 4.0, 1.0), near=on_the_line)
 def self_thinning_mortality(density, mass):
     if density <= R(0) or mass <= R(0):
         return R(0)
-    return some(1 - (4 / mass) ** (R(2) / 3) / density)
+    whole = mass * mass * density * density * density                # 16 on the line, where the power is inexact
+    return R(0) if whole <= R(16) else gone(log1p((whole - 16) / 16) / 3)
 
 
 def frost(t, hardiness):
@@ -621,7 +694,18 @@ def disease_mortality(stress):
     return R("0.0001") * (1 + 4 * held(stress))
 
 
-@fn(F(0, 60, 15.0), F(0, 60, 30.0), FRAC)
+def half_the_speed(g):
+    """A wind at the middle between a half of the critical speed and the next f64, where the jump is."""
+    if g.random() < 0.2:
+        half = 2.0 ** -g.randint(0, 3)
+        return [half * x if i < 2 else x for i, x in enumerate(g.choice((
+            (2048.000506722844, 4623.0255532913825, 0.3799997308908648),
+            (2457.5993899876257, 5060.536657417348, 0.09573284895853329), (10.0, 20.0, 0.0))))]
+    critical, wet = g.choice((20.0, 30.0, g.uniform(1, 60))), g.choice((0.0, 1.0, 0.5, g.random()))
+    return [nudge(g, R(critical) * (1 - R("0.3") * R(wet)) / 2), critical, wet]
+
+
+@fn(F(0, 60, 15.0), F(0, 60, 30.0), FRAC, near=half_the_speed)
 def windthrow_mortality(wind, critical, wet):
     if wind <= R(0) or critical <= R(0):
         return R(0)
@@ -720,7 +804,49 @@ def som_transfer_fractions(pool):
     return [R(ON[pool]), R(CO2_LOST[pool])]
 
 
-@fn(POOL, POOL, POOL, F(0, 0.05, 0.002), TEMP, WETNESS)
+def tuned(g, much):
+    """A temperature and a moisture whose decay factors' product is `much` to within about 2^-75 of it."""
+    warm = R(step((25 + 10 * log(much) / log(R(2))).near(), g.randint(1, 4)))
+    off = sqrt(((warm - 25) * log(R(2)) / 10 - log(much)) * 2) / 5
+    return warm.near(), R("0.6") + off * g.choice((1, -1))
+
+
+def nearly_all_decays(g):
+    """A day so warm that one pool's whole content goes, or a pool of less than nothing that another fills."""
+    how, size = g.random(), 2.0 ** g.choice((0, 0, -900, 990))
+    if how < 0.2:                                                    # to 75 bits
+        which = g.randint(0, 2)
+        pools = [g.choice((0.0, 0.0, 1e-300, trace(g))) for _ in SOM]
+        pools[which] = g.uniform(0.1, 9) * size
+        t, m = tuned(g, 365 / R(SOM[which]))
+        if which == 0 and g.random() < 0.4:                          # of the litter alone
+            return [0.0, *pools[1:], pools[0], t, m.near()]
+        return [*pools, g.choice((0.0, 0.0, 5e-324, 0.002 * size)), t, m.near()]
+    if how < 0.3:                                                    # and what an exponential brings
+        t, m = tuned(g, R(365 * 50) * R(21) / R(100) / R("0.42"))
+        return [-21.0 * size, 100.0 * size, 0.0, 0.0, t, m.near()]
+    if how < 0.35:                                                   # that leave a trace of litter beside a part
+        x = g.randint(1, 60) * 2.0 ** 984
+        return [-21 * x, 50 * x, g.choice((1e-300, 1e-310)), g.choice((5e-324, 1e-300)), g.uniform(168, 205), 0.6]
+    if how < 0.5:                                                    # and exactly, on any hotter day
+        x, some_ = g.randint(1, 60) * size, g.choice((0.0, 0.0, 5e-324, 1e-300, trace(g)))
+        if g.random() < 0.2:                                         # with the litter for what fills it
+            return [*g.choice(([0.0, -2 * x, 0.0, 5 * x], [-3 * x, -2 * x, 0.0, 8 * x])), g.uniform(210, 1000), 0.6]
+        pools = g.choice(([-21 * x, 50 * x, 0.0], [-9 * x, 0.0, 20 * x], [5 * x, -2 * x, 0.0], [0.0, 100 * x, -3 * x]))
+        return [*pools, some_, g.choice((300.0, 1e8, 1e20, 1.7976931348623157e308)), g.choice((0.6, 0.0, g.random()))]
+    pools, m = [0.5, 3.0, 8.0], g.choice((0.6, 0.6000000024253407, g.random()))
+    which, t = g.randint(0, 2), g.uniform(0, 35)
+    if g.random() < 0.6:
+        t = nudge(g, 25 + 10 * log(365 / R(SOM[which]) / damp(R(m))) / log(R(2)))
+        pools = [x if i == which or g.random() < 0.5 else 0.0 for i, x in enumerate(pools)]
+        return [*pools, g.choice((0.0, 0.002, trace(g))), t, m]
+    pools[which] = 0.0
+    comes = daily_som_turnover(*map(R, (*pools, 0.0, t, m)))[4 + which]
+    pools[which] = nudge(g, -comes)
+    return [*pools, 0.0, t, m]
+
+
+@fn(POOL, POOL, POOL, F(0, 0.05, 0.002), TEMP, WETNESS, near=nearly_all_decays)
 def daily_som_turnover(a, s, p, litter, t, m):
     here = warmth(t) * damp(m) / 365
     litter = some(litter)
@@ -755,7 +881,9 @@ def maintenance_respiration(mass, n, t):
 @fn(F(0, 60), F(0, 2500), F(0, 600), NCONC, NCONC, TEMP)
 def partitioned_maintenance_respiration(leaf, stem, root, leaf_n, wood_n, t):
     wood = (some(stem) + some(root)) * some(wood_n) * R("0.010")
-    return (some(leaf) * some(leaf_n) * R("0.218") + wood) * upkeep(t)
+    all_of_it = some(leaf) * some(leaf_n) * R("0.218") + wood
+    # Of nothing it is nothing at any finite temperature, also where 2^((t - 20) / 10) is past MPFR's own range.
+    return all_of_it * upkeep(t) if all_of_it > R(0) else R(0)
 
 
 @fn(F(0, 10))
@@ -765,7 +893,8 @@ def growth_respiration(carbon):
 
 @fn(I(0, 1))
 def growth_respiration_fraction(fruit):
-    return R("0.35" if fruit else "0.25")
+    """A growth yield of 0.75; seeds and fruits have the same mean by Penning de Vries et al. 1989, Table 11."""
+    return R("0.25")
 
 
 @fn(F(0, 10), F(0, 10))
@@ -822,7 +951,7 @@ def effective_lai(lai, top, season, kept, lost):
 # ── evapotranspiration ──────────────────────────────────────────────────────────────────────────────────────────────
 
 RAD, VPD, WIND = F(0, 30, 13.28), F(0, 5, 0.589), F(0, 12, 0.5, 2.078)
-AIR = F(-30, 45, 0.0, 16.9, 20.0)
+AIR = F(-30, 45, 0.0, 16.9, 20.0, -273.0, -237.3)
 
 
 def fao_slope(t):
@@ -847,6 +976,8 @@ def psychrometric_constant(p):
 @fn(RAD, F(-5, 5, 0.0), AIR, VPD, WIND, F(0, 500, 70.0), F(50, 110, 101.3))
 def penman_monteith_et(rn, g, t, vpd, wind, rs, p):
     """FAO-56 Eq. 3 over 2.45 MJ/kg, with Eq. 4's r_a of short grass and the density of Box 6."""
+    if t <= R(-273) or p < R(0):
+        return R(0)
     ra = 208 / most(wind, R("0.5"))
     rho = p / (R("1.01") * (t + 273) * R("0.287"))
     slope, gamma = fao_slope(t), fao_gamma(p)
@@ -865,6 +996,8 @@ def surface_resistance(g, lai):
 @fn(RAD, AIR, VPD, WIND)
 def reference_et(rn, t, vpd, wind):
     """FAO-56 Eq. 6 with G = 0 at 101.3 kPa."""
+    if t <= R(-273):
+        return R(0)
     slope, gamma, wind = fao_slope(t), fao_gamma(R("101.3")), most(wind, R("0.5"))
     top = R("0.408") * slope * some(rn) + gamma * 900 / (t + 273) * wind * some(vpd)
     under = slope + gamma * (1 + R("0.34") * wind)
@@ -904,8 +1037,8 @@ def bolton(t):
 
 
 def boundary(wind, width):
-    """Campbell & Norman 1998, ch. 7: g_v = 0.147 sqrt(u / d), one side of a leaf in forced convection."""
-    return R(0) if wind <= R(0) or width <= R(0) else R("0.147") * sqrt(wind / width)
+    """Campbell & Norman 1998, ch. 7: g_v = 0.147 sqrt(u / d), one side of a leaf in forced convection, d = 0.72 width."""
+    return R(0) if wind <= R(0) or width <= R(0) else R("0.147") * sqrt(wind / (R("0.72") * width))
 
 
 @fn(KPA, KPA)
@@ -918,7 +1051,20 @@ def saturation_vapor_pressure(t):
     return bolton(t)
 
 
-@fn(F(0, 0.05, 0.01), F(0, 15, 9.0), F(-2, 50), FRAC, CO2)
+def nearly_shut(g):
+    """An intercept below 0, or a slope, that all but closes the stomata."""
+    if g.random() < 0.3:                                             # -(x + 1)^2 + x (x + 2) is -1, and 1 the other way
+        x, up = g.randint(1 << 30, (1 << 52) - 1) * 2, g.choice((1, -1))
+        size, turn = 2.0 ** g.randint(-60, 0), g.randint(0, 60)
+        return [-up * float(x + 1) * size, up * float(x) * size, float(x + 2) * 2.0 ** -turn, 1.0, float(x + 1) * 2.0 ** -turn]
+    a, rh = g.choice((16.0, g.uniform(0, 50))), g.choice((1.0, 0.5, g.random()))
+    slope, c = g.choice((8.0, g.uniform(1, 15))), g.choice((400.0, 512.0, g.uniform(100, 1200)))
+    size = 2.0 ** g.choice((0, 0, 0, -900, 900))
+    g0 = nudge(g, R(slope) * R(size) * R(a) * R(rh) / R(c))
+    return [-g0, slope * size, a, rh, c] if g.random() < 0.5 else [g0, -slope * size, a, rh, c]
+
+
+@fn(F(0, 0.05, 0.01), F(0, 15, 9.0), F(-2, 50), FRAC, CO2, near=nearly_shut)
 def ball_berry_conductance(g0, g1, a, rh, c):
     return some(g0 if a <= R(0) or c <= R(0) else g0 + g1 * a * held(rh) / c)
 
@@ -1086,7 +1232,7 @@ def soil_nitrogen_add_organic(a, o, more):
 
 @fn(AVAIL, ORG, AVAIL)
 def soil_nitrogen_remove_available(a, o, less):
-    taken = R(0) if less <= R(0) else least(less, a)
+    taken = R(0) if less <= R(0) else some(least(less, a))
     return [taken, a - taken, o]
 
 
@@ -1125,11 +1271,43 @@ def nitrogen_fluxes_net_available_change(freed, taken, lost):
     return freed - taken - lost
 
 
-@fn(AVAIL, ORG, TEMP, FRAC, DEMAND, ROOT_KG, SEEPS, HOLDS)
+def nearly_all_taken(g):
+    """Plants that take all but a trace of what there is and decay frees, or a day so warm that all of it is freed."""
+    if g.random() < 0.3:                                             # to 75 bits, and exactly
+        organic, comes = 0.5, R(g.choice((1, 1, "0.25")))
+        there = float(g.choice((0.0, 1.0, -0.5 * comes.near(), 1e-305)))
+        t, pores = tuned(g, 18250 * comes)
+        wanted = g.choice((0.0, max(0.0, there + 0.5 * comes.near())))
+        return [there, organic, t, ((pores * 46 - 14) / 14).near(), wanted, 1e6, 0.0, 200.0]
+    t, m = g.choice((25.0, 20.0, g.uniform(0, 35), -5.0)), g.choice((1.0, 0.5, g.uniform(0.01, 1)))
+    organic = trace(g) if g.random() < 0.8 else 0.5
+    there, roots, wanted = g.choice((0.005, 0.004, g.uniform(0, 0.02))), g.uniform(5, 60), 1.0
+    how = g.randint(0, 5)
+    if how == 0:                                                     # as much as was there
+        roots, wanted = 1000.0, nudge(g, there)
+    elif how == 1:                                                   # as much as the roots can
+        there = g.randint(1, 63) / 4096
+        roots, m = nudge(g, 1000 * there), 1.0
+    elif how == 2:
+        wanted, roots = nudge(g, there), nudge(g, 1000 * R(there) / R(m))
+    elif how in (3, 4):                                              # fitted to what decay frees
+        organic, t = g.uniform(0.1, 1), g.choice((25.0, 20.0, 15.0))
+        freed = daily_nitrogen_balance(*map(R, (0.0, organic, t, m, 0.0, 1.0, 0.0, 0.0)))[0]
+        wanted, roots = step(freed.near(), 1), 1000.0
+        there = nudge(g, R(wanted) - freed) if how == 3 else nudge(g, -freed)
+    else:                                                            # hot enough to free it all
+        organic = 0.5
+        pores = (14 + R(m) * 14) / 46
+        t = nudge(g, 25 + 10 * log(18250 / damp(pores)) / log(R(2)))
+    return [there, organic, t, m, wanted, roots, g.choice((0.0, 10.0, g.uniform(0, 60))),
+            g.choice((200.0, 0.0, g.uniform(0, 400)))]
+
+
+@fn(AVAIL, ORG, TEMP, FRAC, DEMAND, ROOT_KG, SEEPS, HOLDS, near=nearly_all_taken)
 def daily_nitrogen_balance(a, o, t, rwc, demand, roots, drains, water):
     full, field, wilting = TEXTURE[2]
     pores = (wilting + held(rwc) * (field - wilting)) / full
-    freed = least(mineral(o, t, pores), o)
+    freed = some(least(mineral(o, t, pores), o))
     a = a + freed
     taken = uptake(demand, a, roots, rwc)
     a = a - taken
@@ -1157,7 +1335,15 @@ def biomass_removal(leaf, stem, root, fruit, kind, intensity):
     return eaten((leaf, stem, root, fruit), kind, intensity)
 
 
-@fn(*ORGANS, I(0, 3), FRAC)
+def less_than_nothing(g):
+    """Organs of which one, below 0, takes back all the rest but a trace."""
+    kind, stem = g.randint(0, 1), g.choice((trace(g), g.uniform(0, 1)))
+    leaf = float(g.randint(1, 1 << 40)) * 2.0 ** g.randint(-60, 10)
+    fruit = -(8 if kind == 0 else 2.5) * leaf
+    return [leaf, stem, g.uniform(0, 1), fruit, kind, g.choice((1.0, 0.5, g.random()))]
+
+
+@fn(*ORGANS, I(0, 3), FRAC, near=less_than_nothing)
 def total_biomass_removed(leaf, stem, root, fruit, kind, intensity):
     a, b, c, d = eaten((leaf, stem, root, fruit), kind, intensity)
     return a + b + c + d
@@ -1366,7 +1552,7 @@ def shannon_diversity(shares):
     total = R(0)
     for p in shares:
         if p > R(0):
-            total = total - p * log(p)
+            total = total - least(p, R(1)) * log(least(p, R(1)))
     return total
 
 
@@ -1422,7 +1608,7 @@ def growing_conditions_to_growth_multiplier(t, best, watts, day, latitude):
 
 
 fn(F(0, 1, 0.4), name="soil_water_to_photosynthesis_stress")(water_stress_factor)
-fn(F(0, 1, 0.6), name="soil_water_to_growth_stress")(water_stress_growth_factor)
+fn(F(0, 1, 0.56), name="soil_water_to_growth_stress")(water_stress_growth_factor)
 fn(F(0, 0.04, 0.012), F(0, 0.03, 0.012), name="nitrogen_to_growth_stress")(nitrogen_stress_factor)
 
 
@@ -1476,7 +1662,12 @@ def allelopathy_growth_factor(c, s):
     return R(1) if c <= R(0) or s <= R(0) else exp(-s * c)
 
 
-@fn(*ORGANS, FRAC, I(0, 1))
+def less_for_a_beast(g):
+    leaf, stem, root, fruit, kind, intensity = less_than_nothing(g)
+    return [leaf, stem, root, fruit, intensity, kind]
+
+
+@fn(*ORGANS, FRAC, I(0, 1), near=less_for_a_beast)
 def herbivore_to_biomass_loss(leaf, stem, root, fruit, intensity, browser):
     a, b, c, d = eaten((leaf, stem, root, fruit), 1 if browser else 0, intensity)
     return a + b + c + d

@@ -31,18 +31,27 @@ _set_d = _sig("mpfr_set_d", ctypes.c_int, _P, ctypes.c_double, ctypes.c_int)
 _set_str = _sig("mpfr_set_str", ctypes.c_int, _P, ctypes.c_char_p, ctypes.c_int, ctypes.c_int)
 _get_d = _sig("mpfr_get_d", ctypes.c_double, _P, ctypes.c_int)
 _cmp = _sig("mpfr_cmp3", ctypes.c_int, _P, _P, ctypes.c_int)
+_mul_2si = _sig("mpfr_mul_2si", ctypes.c_int, _P, _P, ctypes.c_long, ctypes.c_int)
 _nan_p = _sig("mpfr_nan_p", ctypes.c_int, _P)
 _get_str = _sig("mpfr_get_str", ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_long), ctypes.c_int,
                 ctypes.c_size_t, _P, ctypes.c_int)
 _free_str = _sig("mpfr_free_str", None, ctypes.c_void_p)
 _pi = _sig("mpfr_const_pi", ctypes.c_int, _P, ctypes.c_int)
-_two = {n: _sig("mpfr_" + n, ctypes.c_int, _P, _P, _P, ctypes.c_int) for n in ("add", "sub", "mul", "div", "pow", "atan2")}
+_two = {
+    n: _sig("mpfr_" + n, ctypes.c_int, _P, _P, _P, ctypes.c_int)
+    for n in ("add", "sub", "mul", "div", "pow", "atan2")
+}
 _one = {
     n: _sig("mpfr_" + n, ctypes.c_int, _P, _P, ctypes.c_int)
     for n in ("sqrt", "exp", "expm1", "log", "log1p", "sin", "cos", "tan", "acos", "neg")
 }
 
-PREC = [500]  # the working precision in bits; bracket() asks for two
+# MPFR's exponents reach as far as they can: a step of a formula overflows only past 2^(2^62), not past 2^(2^30).
+for _end in ("min", "max"):
+    if _sig("mpfr_set_e" + _end, ctypes.c_int, ctypes.c_long)(_sig("mpfr_get_e%s_%s" % (_end, _end), ctypes.c_long)()):
+        raise RuntimeError("MPFR refuses its own exponent range")
+
+PREC = [500]  # the working precision in bits; gen.py's answer() works at two
 
 
 class R:
@@ -126,6 +135,13 @@ def _fn(name):
 
 sqrt, exp, expm1, log, log1p, sin, cos, tan, acos = map(
     _fn, ("sqrt", "exp", "expm1", "log", "log1p", "sin", "cos", "tan", "acos"))
+
+
+def scaled(m, e):
+    """m * 2^e, for whole m and e."""
+    r = R(m)
+    _mul_2si(r.m, r.m, e, RNDN)
+    return r
 
 
 def pi():

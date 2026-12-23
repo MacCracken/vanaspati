@@ -3,15 +3,11 @@
 
 include "src/vanaspati.cyr"
 include "tests/checks.cyr"
+include "tests/records.cyr"
 
-# Whether `b` holds the text `want`.
-#must_use
-fn holds(b: *VanaspatiBuf, want: cstring): bool {
-    return b.len == strlen(want) && memeq(b.ptr, want, b.len) == 1;
-}
-
-# A unit enum: its variants, by number, are the names in `names`, which a blank separates, both written and read.
-fn variants(to, from, what: cstring, names: cstring): i64 {
+# A unit enum: its variants, by number, are the names in `names`, which a blank separates, for the function `name` that
+# gives one, written and read. `name` gives "" for any other number.
+fn variants(name, to, from, what: cstring, names: cstring): i64 {
     var k = 0;
     var at = names;
     while (load8(at) != 0) {
@@ -19,9 +15,13 @@ fn variants(to, from, what: cstring, names: cstring): i64 {
         while (load8(end) != 0 && load8(end) != 32) { end = end + 1; }
         var want: VanaspatiBuf;
         var got: VanaspatiBuf;
-        var done = vanaspati_buf_init(&want, 0) | vanaspati_buf_init(&got, 0);
-        done = _vanaspati_buf_cstr(&want, "\"") | _vanaspati_buf_append(&want, at, end - at, 1);
+        vanaspati_buf_init(&want, 0);
+        vanaspati_buf_init(&got, 0);
+        var done = _vanaspati_buf_cstr(&want, "\"") | _vanaspati_buf_append(&want, at, end - at, 1);
         done = done | _vanaspati_buf_cstr(&want, "\"");
+        assert_eq(done, VANASPATI_ERR_NONE, what);
+        var said = fncall1(name, k);
+        assert(strlen(said) == end - at && memeq(said, at, end - at) == 1, what);
         assert_eq(fncall2(to, k, &got), VANASPATI_ERR_NONE, what);
         assert(got.len == want.len && memeq(got.ptr, want.ptr, want.len) == 1, what);
         var read = -7;
@@ -34,15 +34,44 @@ fn variants(to, from, what: cstring, names: cstring): i64 {
         if (load8(at) == 32) { at = at + 1; }
     }
     # No more variants, and none below the first.
-    var none: VanaspatiBuf;
-    vanaspati_buf_init(&none, 0);
-    assert_eq(fncall2(to, k, &none), VANASPATI_ERR_INVALID_PARAMETER, what);
-    assert_eq(fncall2(to, -1, &none), VANASPATI_ERR_INVALID_PARAMETER, what);
-    assert_eq(none.len, 0, what);
+    assert(streq(fncall1(name, k), "") == 1, what);
+    assert(streq(fncall1(name, -1), "") == 1, what);
+    cannot_write(to, k, what);
+    cannot_write(to, -1, what);
+    writes(to, 0, what);
+    fits(to, 0, what);
     var kept = -7;
     assert_eq(fncall4(from, &kept, "\"Nobody\"", 8, 0), VANASPATI_ERR_DESERIALIZE, what);
     assert_eq(kept, -7, what);
+    var first: VanaspatiBuf;
+    vanaspati_buf_init(&first, 0);
+    assert_eq(fncall2(to, 0, &first) | _vanaspati_buf_append(&first, "", 1, 1), VANASPATI_ERR_NONE, what);
+    reads_or_refuses(from, &kept, 8, what, first.ptr);
+    assert_eq(kept, 0, what);
+    vanaspati_buf_drop(&first);
     return 0;
+}
+
+# Appends the first `n` values of the flat object `text` to `out` as an array, with 1.0 for each that it has not.
+#must_use
+fn put_values(out: *VanaspatiBuf, text: cstring, n): i64 {
+    var e = _vanaspati_buf_cstr(out, "[");
+    var at = 0;
+    var k = 0;
+    while (k < n) {
+        if (k > 0) { e = e | _vanaspati_buf_cstr(out, ","); }
+        while (load8(text + at) != 0 && load8(text + at) != 58) { at = at + 1; }
+        if (load8(text + at) == 0) {
+            e = e | _vanaspati_buf_cstr(out, "1.0");
+        } else {
+            var from = at + 1;
+            at = from;
+            while (load8(text + at) != 44 && load8(text + at) != 125) { at = at + 1; }
+            e = e | _vanaspati_buf_append(out, text + from, at - from, 1);
+        }
+        k = k + 1;
+    }
+    return e | _vanaspati_buf_cstr(out, "]");
 }
 
 # A struct of `n` fields: `text`, in which each field has a value of its own, reads and is written the same again.
@@ -56,9 +85,21 @@ fn record(to, from, what: cstring, n, text: cstring): i64 {
     assert_eq(fncall4(from, &w, text, strlen(text), 0), VANASPATI_ERR_NONE, what);
     assert_eq(fncall2(to, &w, &out), VANASPATI_ERR_NONE, what);
     assert(holds(&out, text), what);
-    # It appends, and an array of the fields reads as the object does.
-    fncall2(to, &w, &out);
-    assert_eq(out.len, 2 * strlen(text), what);
+    # An array of the fields in their order reads as the object does; one of fewer or more is refused.
+    var k = n - 1;
+    while (k <= n + 1) {
+        out.len = 0;
+        assert_eq(put_values(&out, text, k), VANASPATI_ERR_NONE, what);
+        var code = VANASPATI_ERR_DESERIALIZE;
+        if (k == n) { code = VANASPATI_ERR_NONE; }
+        assert_eq(fncall4(from, &again, out.ptr, out.len, 0), code, what);
+        if (k == n) { assert(memeq(&again, &w, 256) == 1, what); }
+        k = k + 1;
+    }
+    # The writer appends. Both say when memory runs out.
+    writes(to, &w, what);
+    fits(to, &w, what);
+    reads_or_refuses(from, &again, 256, what, text);
     # A document cut short is refused, and leaves the struct as it was.
     memcpy(&again, &w, 256);
     assert_eq(fncall4(from, &again, "{}", 2, 0), VANASPATI_ERR_DESERIALIZE, what);
@@ -68,57 +109,73 @@ fn record(to, from, what: cstring, n, text: cstring): i64 {
     return 0;
 }
 
+# The 22 unit enums, with the variants of 1.0.1's in their order.
 fn test_enums(): i64 {
-    variants(&vanaspati_allelopathic_potency_to_json, &vanaspati_allelopathic_potency_from_json, "allelopathic_potency",
+    variants(&vanaspati_allelopathic_potency_name, &vanaspati_allelopathic_potency_to_json,
+      &vanaspati_allelopathic_potency_from_json, "allelopathic_potency",
       "None Mild Moderate Strong");
-    variants(&vanaspati_allocation_strategy_to_json, &vanaspati_allocation_strategy_from_json, "allocation_strategy",
+    variants(&vanaspati_allocation_strategy_name, &vanaspati_allocation_strategy_to_json,
+      &vanaspati_allocation_strategy_from_json, "allocation_strategy",
       "Balanced StressedRoot Reproductive");
-    variants(&vanaspati_dispersal_method_to_json, &vanaspati_dispersal_method_from_json, "dispersal_method",
+    variants(&vanaspati_dispersal_method_name, &vanaspati_dispersal_method_to_json,
+      &vanaspati_dispersal_method_from_json, "dispersal_method",
       "Wind Animal Gravity Water Explosive");
-    variants(&vanaspati_fire_strategy_to_json, &vanaspati_fire_strategy_from_json, "fire_strategy",
+    variants(&vanaspati_fire_strategy_name, &vanaspati_fire_strategy_to_json, &vanaspati_fire_strategy_from_json,
+      "fire_strategy",
       "Sensitive Resprouter ThickBarked Serotinous");
-    variants(&vanaspati_growth_stage_to_json, &vanaspati_growth_stage_from_json, "growth_stage",
+    variants(&vanaspati_growth_stage_name, &vanaspati_growth_stage_to_json, &vanaspati_growth_stage_from_json,
+      "growth_stage",
       "Seed Germination Seedling Vegetative Flowering Fruiting Senescence Dormant");
-    variants(&vanaspati_herbivory_type_to_json, &vanaspati_herbivory_type_from_json, "herbivory_type",
+    variants(&vanaspati_herbivory_type_name, &vanaspati_herbivory_type_to_json, &vanaspati_herbivory_type_from_json,
+      "herbivory_type",
       "Grazing Browsing Frugivory RootFeeding");
-    variants(&vanaspati_leaf_habit_to_json, &vanaspati_leaf_habit_from_json, "leaf_habit",
+    variants(&vanaspati_leaf_habit_name, &vanaspati_leaf_habit_to_json, &vanaspati_leaf_habit_from_json, "leaf_habit",
       "Deciduous Evergreen DroughtDeciduous");
-    variants(&vanaspati_litter_type_to_json, &vanaspati_litter_type_from_json, "litter_type",
+    variants(&vanaspati_litter_type_name, &vanaspati_litter_type_to_json, &vanaspati_litter_type_from_json,
+      "litter_type",
       "Leaf FineRoot Wood Reproductive");
-    variants(&vanaspati_mortality_cause_to_json, &vanaspati_mortality_cause_from_json, "mortality_cause",
+    variants(&vanaspati_mortality_cause_name, &vanaspati_mortality_cause_to_json, &vanaspati_mortality_cause_from_json,
+      "mortality_cause",
       "Age Drought Competition Disease Frost Fire Windthrow");
-    variants(&vanaspati_mycorrhizal_type_to_json, &vanaspati_mycorrhizal_type_from_json, "mycorrhizal_type",
+    variants(&vanaspati_mycorrhizal_type_name, &vanaspati_mycorrhizal_type_to_json,
+      &vanaspati_mycorrhizal_type_from_json, "mycorrhizal_type",
       "Ectomycorrhizal Arbuscular Ericoid");
-    variants(&vanaspati_pft_type_to_json, &vanaspati_pft_type_from_json, "pft_type",
+    variants(&vanaspati_pft_type_name, &vanaspati_pft_type_to_json, &vanaspati_pft_type_from_json, "pft_type",
       "TropicalBroadleafEvergreen TemperateBroadleafDeciduous TemperateNeedleleafEvergreen "
       + "BorealNeedleleafEvergreen C3Grass C4Grass Shrub");
-    variants(&vanaspati_phenological_event_to_json, &vanaspati_phenological_event_from_json, "phenological_event",
+    variants(&vanaspati_phenological_event_name, &vanaspati_phenological_event_to_json,
+      &vanaspati_phenological_event_from_json, "phenological_event",
       "DormancyBreak BudBreak LeafOut Flowering FruitSet LeafSenescence DormancyOnset");
-    variants(&vanaspati_photosynthesis_pathway_to_json, &vanaspati_photosynthesis_pathway_from_json,
-      "photosynthesis_pathway",
+    variants(&vanaspati_photosynthesis_pathway_name, &vanaspati_photosynthesis_pathway_to_json,
+      &vanaspati_photosynthesis_pathway_from_json, "photosynthesis_pathway",
       "C3 C4 CAM");
-    variants(&vanaspati_pollination_method_to_json, &vanaspati_pollination_method_from_json, "pollination_method",
+    variants(&vanaspati_pollination_method_name, &vanaspati_pollination_method_to_json,
+      &vanaspati_pollination_method_from_json, "pollination_method",
       "Wind Insect Bird Water SelfPollinating");
-    variants(&vanaspati_respiration_component_to_json, &vanaspati_respiration_component_from_json,
-      "respiration_component",
+    variants(&vanaspati_respiration_component_name, &vanaspati_respiration_component_to_json,
+      &vanaspati_respiration_component_from_json, "respiration_component",
       "Maintenance Growth");
-    variants(&vanaspati_root_type_to_json, &vanaspati_root_type_from_json, "root_type",
+    variants(&vanaspati_root_type_name, &vanaspati_root_type_to_json, &vanaspati_root_type_from_json, "root_type",
       "Taproot Fibrous Adventitious");
-    variants(&vanaspati_season_to_json, &vanaspati_season_from_json, "season",
+    variants(&vanaspati_season_name, &vanaspati_season_to_json, &vanaspati_season_from_json, "season",
       "Spring Summer Autumn Winter");
-    variants(&vanaspati_soil_type_to_json, &vanaspati_soil_type_from_json, "soil_type",
+    variants(&vanaspati_soil_type_name, &vanaspati_soil_type_to_json, &vanaspati_soil_type_from_json, "soil_type",
       "Sand SandyLoam Loam ClayLoam Clay");
-    variants(&vanaspati_som_pool_to_json, &vanaspati_som_pool_from_json, "som_pool",
+    variants(&vanaspati_som_pool_name, &vanaspati_som_pool_to_json, &vanaspati_som_pool_from_json, "som_pool",
       "Active Slow Passive");
-    variants(&vanaspati_stomatal_behavior_to_json, &vanaspati_stomatal_behavior_from_json, "stomatal_behavior",
+    variants(&vanaspati_stomatal_behavior_name, &vanaspati_stomatal_behavior_to_json,
+      &vanaspati_stomatal_behavior_from_json, "stomatal_behavior",
       "Anisohydric Isohydric");
-    variants(&vanaspati_successional_stage_to_json, &vanaspati_successional_stage_from_json, "successional_stage",
+    variants(&vanaspati_successional_stage_name, &vanaspati_successional_stage_to_json,
+      &vanaspati_successional_stage_from_json, "successional_stage",
       "Pioneer MidSuccessional Climax");
-    variants(&vanaspati_vegetative_method_to_json, &vanaspati_vegetative_method_from_json, "vegetative_method",
+    variants(&vanaspati_vegetative_method_name, &vanaspati_vegetative_method_to_json,
+      &vanaspati_vegetative_method_from_json, "vegetative_method",
       "Runner Rhizome RootSprout Layering");
     return 0;
 }
 
+# The 11 structs of numbers and enums.
 fn test_records(): i64 {
     record(&vanaspati_biomass_pool_to_json, &vanaspati_biomass_pool_from_json, "biomass_pool", 4,
       "{\"leaf_kg\":0.1,\"stem_kg\":25.0,\"root_kg\":1e+300,\"reproductive_kg\":-3.25}");
@@ -155,18 +212,129 @@ fn test_records(): i64 {
     return 0;
 }
 
-# What `text` does to a growth model, with the message for a refusal.
-fn reads(text: cstring, code, message: cstring): i64 {
+# Word `at` of a struct, written after the text `field`, is one of `count` variants: each is read back as it was
+# written, and a name of no letters is none of them.
+fn kind(to, from, field: cstring, at, count): i64 {
+    var w: i64[32];
+    var again: i64[32];
+    memset(&w, 0, 256);
+    memset(&again, 0, 256);
+    var out: VanaspatiBuf;
+    vanaspati_buf_init(&out, 0);
+    var k = 0;
+    while (k < count) {
+        w[at] = k;
+        out.len = 0;
+        assert_eq(fncall2(to, &w, &out), VANASPATI_ERR_NONE, field);
+        assert_eq(fncall4(from, &again, out.ptr, out.len, 0), VANASPATI_ERR_NONE, field);
+        assert(memeq(&again, &w, 256) == 1, field);
+        k = k + 1;
+    }
+    var start = find(out.ptr, out.len, field) + strlen(field) + 1;
+    var end = start;
+    while (load8(out.ptr + end) != 34) { end = end + 1; }
+    var none: VanaspatiBuf;
+    vanaspati_buf_init(&none, 0);
+    var e = _vanaspati_buf_append(&none, out.ptr, start, 1)
+    | _vanaspati_buf_append(&none, out.ptr + end, out.len - end, 1);
+    assert_eq(e, VANASPATI_ERR_NONE, field);
+    assert_eq(fncall4(from, &again, none.ptr, none.len, 0), VANASPATI_ERR_DESERIALIZE, field);
+    vanaspati_buf_drop(&none);
+    vanaspati_buf_drop(&out);
+    return 0;
+}
+
+# The fields of the structs that hold a unit enum.
+fn test_kinds(): i64 {
+    kind(&vanaspati_pft_params_to_json, &vanaspati_pft_params_from_json, "\"pft_type\":", 0, 7);
+    kind(&vanaspati_pft_params_to_json, &vanaspati_pft_params_from_json, "\"pathway\":", 1, 3);
+    kind(&vanaspati_pft_params_to_json, &vanaspati_pft_params_from_json, "\"successional_stage\":", 7, 3);
+    kind(&vanaspati_pft_params_to_json, &vanaspati_pft_params_from_json, "\"leaf_habit\":", 8, 3);
+    kind(&vanaspati_root_system_to_json, &vanaspati_root_system_from_json, "\"root_type\":", 0, 3);
+    kind(&vanaspati_seasonal_color_to_json, &vanaspati_seasonal_color_from_json, "\"season\":", 0, 4);
+    kind(&vanaspati_seed_profile_to_json, &vanaspati_seed_profile_from_json, "\"method\":", 0, 5);
+    kind(&vanaspati_soil_water_to_json, &vanaspati_soil_water_from_json, "\"soil_type\":", 0, 5);
+    return 0;
+}
+
+# A writer given a struct with a value its enum has not writes nothing and says that, whatever memory does.
+fn test_no_variant(): i64 {
+    var seed: VanaspatiSeedProfile = vanaspati_seed_profile_acorn();
+    seed.method = 5;
+    cannot_write(&vanaspati_seed_profile_to_json, &seed, "seed_profile: no method");
+    var root: VanaspatiRootSystem = vanaspati_root_system_oak();
+    root.root_type = 3;
+    cannot_write(&vanaspati_root_system_to_json, &root, "root_system: no type");
+    var soil: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    soil.soil_type = -1;
+    cannot_write(&vanaspati_soil_water_to_json, &soil, "soil_water: no type");
+    var color: VanaspatiSeasonalColor = vanaspati_seasonal_color_at_day(100, 30.0);
+    color.season = 4;
+    cannot_write(&vanaspati_seasonal_color_to_json, &color, "seasonal_color: no season");
+    var p: VanaspatiPftParams = vanaspati_pft_params_from_type(VANASPATI_PFT_TYPE_SHRUB);
+    writes(&vanaspati_pft_params_to_json, &p, "pft_params");
+    p.pft_type = 7;
+    cannot_write(&vanaspati_pft_params_to_json, &p, "pft_params: no type");
+    p = vanaspati_pft_params_from_type(VANASPATI_PFT_TYPE_SHRUB);
+    p.pathway = 3;
+    cannot_write(&vanaspati_pft_params_to_json, &p, "pft_params: no pathway");
+    p = vanaspati_pft_params_from_type(VANASPATI_PFT_TYPE_SHRUB);
+    p.successional_stage = 3;
+    cannot_write(&vanaspati_pft_params_to_json, &p, "pft_params: no stage");
+    p = vanaspati_pft_params_from_type(VANASPATI_PFT_TYPE_SHRUB);
+    p.leaf_habit = 3;
+    cannot_write(&vanaspati_pft_params_to_json, &p, "pft_params: no habit");
+    p = vanaspati_pft_params_from_type(99);
+    cannot_write(&vanaspati_pft_params_to_json, &p, "pft_params: of no type");
+    return 0;
+}
+
+# What the `n` bytes at `text` do to a growth model: the reader answers `code`, and leaves that and `message` in the
+# caller's record, whatever the record held.
+fn reads_bytes(text, n, code, message: cstring, what: cstring): i64 {
     var m: VanaspatiGrowthModel = vanaspati_growth_model_oak();
     var err: VanaspatiError;
     vanaspati_error_init(&err, 0);
-    assert_eq(vanaspati_growth_model_from_json(&m, text, strlen(text), &err), code, text);
-    if (code != VANASPATI_ERR_NONE) {
-        assert_eq(err.code, code, text);
-        assert(holds(_vanaspati_error_msg(&err), message), message);
-        same(m.max_height, 25.0, text);
-    }
+    vanaspati_error_set(&err, VANASPATI_ERR_GROWTH, "an older one", 12);
+    assert_eq(vanaspati_growth_model_from_json(&m, text, n, &err), code, what);
+    assert_eq(err.code, code, what);
+    assert(holds(_vanaspati_error_msg(&err), message), what);
+    if (code != VANASPATI_ERR_NONE) { same(m.max_height, 25.0, what); }
     vanaspati_error_drop(&err);
+    return 0;
+}
+
+# The same for a C string.
+fn reads(text: cstring, code, message: cstring): i64 {
+    return reads_bytes(text, strlen(text), code, message, text);
+}
+
+# A growth model whose object also has the field `extra`, as `"name":value`.
+fn reads_with(extra: cstring, code, message: cstring): i64 {
+    var b: VanaspatiBuf;
+    vanaspati_buf_init(&b, 0);
+    var e = _vanaspati_buf_cstr(&b, "{") | _vanaspati_buf_cstr(&b, extra);
+    e = e | _vanaspati_buf_cstr(&b, ",\"max_height\":1.0,\"growth_rate\":2.0,\"initial_height\":3.0}");
+    assert_eq(e, VANASPATI_ERR_NONE, extra);
+    reads_bytes(b.ptr, b.len, code, message, extra);
+    vanaspati_buf_drop(&b);
+    return 0;
+}
+
+# A growth model with a field that is `levels` arrays inside each other.
+fn reads_deep(levels, code, message: cstring): i64 {
+    var b: VanaspatiBuf;
+    vanaspati_buf_init(&b, 0);
+    var e = _vanaspati_buf_cstr(&b, "\"x\":");
+    var k = 0;
+    while (k < 2 * levels) {
+        if (k < levels) { e = e | _vanaspati_buf_cstr(&b, "["); }
+        else { e = e | _vanaspati_buf_cstr(&b, "]"); }
+        k = k + 1;
+    }
+    assert_eq(e | _vanaspati_buf_append(&b, "", 1, 1), VANASPATI_ERR_NONE, "a deep field");
+    reads_with(b.ptr, code, message);
+    vanaspati_buf_drop(&b);
     return 0;
 }
 
@@ -175,15 +343,163 @@ fn test_what_a_reader_takes(): i64 {
     reads("{\"initial_height\":1,\"growth_rate\":2e-1,\"max_height\":3.5}", VANASPATI_ERR_NONE, "");
     reads(" {\"max_height\":1.0,\"growth_rate\":2.0,\"initial_height\":3.0,\"colour\":{\"a\":[null]}} ",
       VANASPATI_ERR_NONE, "");
-    reads("[1.0,2.0,3.0]", VANASPATI_ERR_NONE, "");
+    reads(" \t\r\n[ 1.0 , 2.0 , 3.0 ] \n", VANASPATI_ERR_NONE, "");
+    reads("{\"max_\\u0068eight\":1.0,\"growth_rate\":2.0,\"initial_height\":3.0}", VANASPATI_ERR_NONE, "");
     reads("{\"max_height\":1.0,\"growth_rate\":2.0}", VANASPATI_ERR_DESERIALIZE, "initial_height: missing");
+    reads("[1.0,2.0]", VANASPATI_ERR_DESERIALIZE, "initial_height: missing");
+    reads("[1.0,2.0,3.0,4.0]", VANASPATI_ERR_DESERIALIZE, "expected an object with the type's fields");
+    reads("", VANASPATI_ERR_DESERIALIZE, "unexpected EOF at byte 0");
+    reads("7", VANASPATI_ERR_DESERIALIZE, "expected an object with the type's fields");
+    reads("null", VANASPATI_ERR_DESERIALIZE, "expected an object with the type's fields");
     reads("{\"max_height\":1.0,\"growth_rate\":null,\"initial_height\":3.0}", VANASPATI_ERR_DESERIALIZE,
       "growth_rate: expected a number");
+    reads("[1.0,2.0,\"3.0\"]", VANASPATI_ERR_DESERIALIZE, "initial_height: expected a number");
     reads("{\"max_height\":1.0,\"max_height\":1.0,\"growth_rate\":2.0,\"initial_height\":3.0}",
+      VANASPATI_ERR_DESERIALIZE, "max_height: given twice");
+    reads("{\"max_\\u0068eight\":1.0,\"max_height\":1.0,\"growth_rate\":2.0,\"initial_height\":3.0}",
       VANASPATI_ERR_DESERIALIZE, "max_height: given twice");
     reads("{\"max_height\":1e999,\"growth_rate\":2.0,\"initial_height\":3.0}", VANASPATI_ERR_DESERIALIZE,
       "max_height: the number is out of range");
-    reads("7", VANASPATI_ERR_DESERIALIZE, "expected an object with the type's fields");
+    # No document at all.
+    reads_bytes(0, 0, VANASPATI_ERR_DESERIALIZE, "no document", "an address of 0");
+    reads_bytes(0, 3, VANASPATI_ERR_DESERIALIZE, "no document", "an address of 0 and a length");
+    reads_bytes("[1.0,2.0,3.0]", -1, VANASPATI_ERR_DESERIALIZE, "no document", "a length below 0");
+    # An integer up to 2^64 - 1, and any beyond, is a number like another.
+    var m: VanaspatiGrowthModel = vanaspati_growth_model_oak();
+    var wide = "[18446744073709551615,-9223372036854775809,-0.0]";
+    assert_eq(vanaspati_growth_model_from_json(&m, wide, strlen(wide), 0), VANASPATI_ERR_NONE, wide);
+    same(m.max_height, 18446744073709551616.0, "2^64 - 1 rounds to 2^64");
+    same(m.growth_rate, -9223372036854775808.0, "-2^63 - 1 rounds to -2^63");
+    bits(&m + offsetof(VanaspatiGrowthModel, initial_height), 0x8000000000000000, "-0.0 is read as it is");
+    return 0;
+}
+
+# What is no JSON is refused with the place where it stops being that, counted from 0.
+fn test_place(): i64 {
+    var m: VanaspatiGrowthModel = vanaspati_growth_model_oak();
+    var err: VanaspatiError;
+    vanaspati_error_init(&err, 0);
+    var text = "{\"max_height\":1.0,}";
+    assert_eq(vanaspati_growth_model_from_json(&m, text, strlen(text), &err), VANASPATI_ERR_DESERIALIZE, text);
+    var said: *VanaspatiBuf = _vanaspati_error_msg(&err);
+    var end = " at byte 18";
+    var n = strlen(end);
+    assert(said.len > n && memeq(said.ptr + said.len - n, end, n) == 1, end);
+    vanaspati_error_drop(&err);
+    return 0;
+}
+
+# Memory runs out at one allocation after another while a growth model's reader refuses `text`, of which it says `want`.
+# Without any for the tree it says `none`. The caller's record holds the whole message or, when there is no memory for
+# it, nothing. With `held` the record has a block already that is long enough for every message.
+fn says_all(text: cstring, want: cstring, none: cstring, held: bool): i64 {
+    var m: VanaspatiGrowthModel = vanaspati_growth_model_oak();
+    var older = "an older message, longer than any that a reader leaves in the record here";
+    var cut = 0;
+    var n = 0;
+    while (n < 8) {
+        var err: VanaspatiError;
+        vanaspati_error_init(&err, 0);
+        if (held) { vanaspati_error_set(&err, VANASPATI_ERR_GROWTH, older, strlen(older)); }
+        fl_fail_after(n);
+        var e = vanaspati_growth_model_from_json(&m, text, strlen(text), &err);
+        fl_fail_after(-1);
+        var code = VANASPATI_ERR_DESERIALIZE;
+        var all = want;
+        if (n == 0) {
+            code = VANASPATI_ERR_OUT_OF_MEMORY;
+            all = none;
+        }
+        assert_eq(e, code, text);
+        assert_eq(err.code, code, text);
+        var said: *VanaspatiBuf = _vanaspati_error_msg(&err);
+        if (said.len == 0) { cut = cut + 1; }
+        assert(holds(said, all) || (said.len == 0 && held == false && n < 7), text);
+        vanaspati_error_drop(&err);
+        n = n + 1;
+    }
+    if (held == false) { assert(cut > 1, "a message is refused its memory before and after its first block"); }
+    return 0;
+}
+
+# A message is whole or empty, and tells the place only where the document stops being JSON.
+fn test_whole_messages(): i64 {
+    var place = "{\"x\":\"\\ud800\"}";
+    says_all(place, "incomplete surrogate pair at byte 12", "out of memory in object", false);
+    says_all(place, "incomplete surrogate pair at byte 12", "out of memory in object", true);
+    var field = "[1.0,2.0,1e999]";
+    says_all(field, "initial_height: the number is out of range", "out of memory in array", false);
+    says_all(field, "initial_height: the number is out of range", "out of memory in array", true);
+    return 0;
+}
+
+# The exceptions from serde_json that src/json.cyr names: in a field the type has not, which serde_json passes over.
+fn test_exceptions(): i64 {
+    reads_with("\"x\":1e999", VANASPATI_ERR_NONE, "");
+    reads_with("\"x\":1,\"x\":2", VANASPATI_ERR_NONE, "");
+    reads_with("\"x\":\"\\ud83c\\udf33\"", VANASPATI_ERR_NONE, "");
+    reads_deep(127, VANASPATI_ERR_NONE, "");
+    reads_deep(128, VANASPATI_ERR_DESERIALIZE, "nesting too deep at byte 132");
+    reads_with("\"x\":\"\\ud800\"", VANASPATI_ERR_DESERIALIZE, "expected low surrogate after high at byte 12");
+    reads_with("\"x\":\"\xff\"", VANASPATI_ERR_DESERIALIZE, "invalid UTF-8 in string at byte 6");
+    return 0;
+}
+
+# What `text` is as a season: `want`, or none when that is -1.
+fn reads_season(text: cstring, want): i64 {
+    var k = -7;
+    var e = vanaspati_season_from_json(&k, text, strlen(text), 0);
+    if (want >= 0) {
+        assert_eq(e, VANASPATI_ERR_NONE, text);
+        assert_eq(k, want, text);
+    } else {
+        assert_eq(e, VANASPATI_ERR_DESERIALIZE, text);
+        assert_eq(k, -7, text);
+    }
+    return 0;
+}
+
+# A variant is its name, or an object of its name and null.
+fn test_variant_forms(): i64 {
+    reads_season("\"Winter\"", VANASPATI_SEASON_WINTER);
+    reads_season(" { \"\\u0057inter\" : null } ", VANASPATI_SEASON_WINTER);
+    reads_season("{\"Winter\":1}", -1);
+    reads_season("{\"Winter\":null,\"Spring\":null}", -1);
+    reads_season("{}", -1);
+    reads_season("[\"Winter\"]", -1);
+    reads_season("3", -1);
+    reads_season("\"Win\"", -1);
+    reads_season("\"Winters\"", -1);
+    reads_season("\"winter\"", -1);
+    reads_season("\"\"", -1);
+    return 0;
+}
+
+# What the parts of a writer put down: integers to their last digit, and serde_json's escapes.
+fn test_writer(): i64 {
+    var out: VanaspatiBuf;
+    vanaspati_buf_init(&out, 0);
+    var e = _vanaspati_json_put_int(&out, 0) | _vanaspati_buf_cstr(&out, " ");
+    e = e | _vanaspati_json_put_int(&out, 9) | _vanaspati_buf_cstr(&out, " ");
+    e = e | _vanaspati_json_put_int(&out, 10) | _vanaspati_buf_cstr(&out, " ");
+    e = e | _vanaspati_json_put_int(&out, 105) | _vanaspati_buf_cstr(&out, " ");
+    e = e | _vanaspati_json_put_int(&out, 0x7FFFFFFFFFFFFFFF);
+    assert_eq(e, VANASPATI_ERR_NONE, "integers");
+    assert(holds(&out, "0 9 10 105 9223372036854775807"), "integers");
+    # Every byte below 32, then a quote, a backslash, a slash, DEL and an oak leaf's four bytes, U+1F343.
+    var raw[48];
+    var k = 0;
+    while (k < 32) {
+        store8(&raw + k, k);
+        k = k + 1;
+    }
+    memcpy(&raw + 32, " \"\\/\x7f\xf0\x9f\x8d\x83", 9);
+    out.len = 0;
+    assert_eq(_vanaspati_json_put_text(&out, &raw, 41), VANASPATI_ERR_NONE, "escapes");
+    assert(holds(&out, "\"\\u0000\\u0001\\u0002\\u0003\\u0004\\u0005\\u0006\\u0007\\b\\t\\n\\u000b\\f\\r"
+        + "\\u000e\\u000f\\u0010\\u0011\\u0012\\u0013\\u0014\\u0015\\u0016\\u0017\\u0018\\u0019\\u001a\\u001b\\u001c"
+        + "\\u001d\\u001e\\u001f \\\"\\\\/\x7f\xf0\x9f\x8d\x83\""), "escapes");
+    vanaspati_buf_drop(&out);
     return 0;
 }
 
@@ -203,13 +519,24 @@ fn test_not_a_number(): i64 {
     return 0;
 }
 
+# Every test, with the live blocks counted before the first and after the last.
 fn main() {
     alloc_init();
+    fl_poison_enable();
+    var live = fl_live_count();
     test_group("json");
     test_enums();
     test_records();
+    test_kinds();
+    test_no_variant();
     test_what_a_reader_takes();
+    test_place();
+    test_whole_messages();
+    test_exceptions();
+    test_variant_forms();
+    test_writer();
     test_not_a_number();
+    tidy(live);
     return assert_summary();
 }
 

@@ -1,11 +1,16 @@
 # logging.cyr — vanaspati's log events and the level they pass at, on lib/sakshi.cyr. They are compiled only with
 # `-D VANASPATI_LOGGING`, 1.0.1's `logging` feature; without it an event is an empty call and sakshi is not needed.
 #
-# spec: logging.rs
+# Rust 1.0.1: src/logging.rs
 #
 # Levels are Rust's numbers, which are sakshi's: 0 off, 1 error, 2 warn, 3 info, 4 debug, 5 trace. The level is
 # sakshi's, so it is the whole process's, as Rust's subscriber is; a program that sets sakshi up itself needs nothing
 # from here. A consumer that defines VANASPATI_LOGGING adds `sakshi` to its own stdlib leaves.
+#
+# The operations that send an event in 1.0.1 send it when they have worked their answer, tables such as
+# vanaspati_bark_protection among them. Constructors and presets send none, nor do the look-ups and totals without one
+# in 1.0.1, such as vanaspati_season_from_day and vanaspati_soil_carbon_total. A call that a guard answers, for a value
+# that is no variant, no day or no count, or for an amount that makes the answer 0, may send none either.
 
 #ifdef VANASPATI_LOGGING
 # The level already set by vanaspati_log_init, or -1.
@@ -22,7 +27,12 @@ var _vanaspati_log_level = -1;
 # Call it before starting threads: it sets a level the whole process shares.
 fn vanaspati_log_init(): i64 {
     if (_vanaspati_log_level >= 0) { return _vanaspati_log_level; }
-    var text = getenv("VANASPATI_LOG");
+    return _vanaspati_log_start(getenv("VANASPATI_LOG"));
+}
+
+# Sets the level that `text`, VANASPATI_LOG's value as a C string or 0 when it is unset, asks for, and warns when it is
+# not understood. Returns the level.
+fn _vanaspati_log_start(text): i64 {
     var level = -1;
     if (text != 0) { level = _vanaspati_log_list(text, strlen(text)); }
     _vanaspati_log_level = level;
@@ -144,8 +154,8 @@ fn _vanaspati_event_send(ev: *VanaspatiBuf, level): i64 {
     return vanaspati_buf_drop(ev);
 }
 
-# The `trace` event a formula sends: "vanaspati::<module>: <function>", then the numbers x1, x2, … under the names in
-# `keys`, which a blank separates.
+# The `trace` event a formula sends: "vanaspati: <module>: <function>", then the numbers x1, x2, … under the names in
+# `keys`, which a blank separates. `message` is "<module>: <function>".
 fn _vanaspati_trace(message: cstring, keys: cstring, x1: f64, x2: f64 = 0.0, x3: f64 = 0.0, x4: f64 = 0.0,
   x5: f64 = 0.0, x6: f64 = 0.0, x7: f64 = 0.0, x8: f64 = 0.0, x9: f64 = 0.0, x10: f64 = 0.0): i64 {
     return _vanaspati_trace_of(message, "", "", keys, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10);
@@ -190,6 +200,15 @@ fn _vanaspati_warn(message: cstring, key: cstring, x: f64): i64 {
     _vanaspati_event_f64(&ev, key, x);
     return _vanaspati_event_send(&ev, SK_WARN);
 }
+
+# The `warn` event of a map's counts of cells, neither negative: " nx=<nx> ny=<ny>", each to its last digit.
+fn _vanaspati_warn_counts(message: cstring, nx, ny): i64 {
+    var ev: VanaspatiBuf;
+    if (_vanaspati_event(&ev, SK_WARN, "vanaspati", message) == 0) { return 0; }
+    var e = _vanaspati_event_text(&ev, "nx", "") | _vanaspati_json_put_int(&ev, nx);
+    e = e | _vanaspati_event_text(&ev, "ny", "") | _vanaspati_json_put_int(&ev, ny);
+    return _vanaspati_event_send(&ev, SK_WARN);
+}
 #endif
 
 #ifndef VANASPATI_LOGGING
@@ -199,13 +218,20 @@ fn _vanaspati_trace(message: cstring, keys: cstring, x1: f64, x2: f64 = 0.0, x3:
     return 0;
 }
 
+# Nothing.
 fn _vanaspati_trace_of(message: cstring, key: cstring, word: cstring, keys: cstring, x1: f64, x2: f64 = 0.0,
   x3: f64 = 0.0, x4: f64 = 0.0, x5: f64 = 0.0, x6: f64 = 0.0, x7: f64 = 0.0, x8: f64 = 0.0, x9: f64 = 0.0,
   x10: f64 = 0.0): i64 {
     return 0;
 }
 
+# Nothing.
 fn _vanaspati_warn(message: cstring, key: cstring, x: f64): i64 {
+    return 0;
+}
+
+# Nothing.
+fn _vanaspati_warn_counts(message: cstring, nx, ny): i64 {
     return 0;
 }
 #endif

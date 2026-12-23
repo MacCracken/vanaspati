@@ -1,6 +1,11 @@
 # season.cyr — seasons by the day of the year, and the length of the day at a latitude.
 #
-# spec: season.rs
+# Rust 1.0.1: src/season.rs
+#
+# A simplification: the four seasons are those of temperate climates, and they and their foliage are given at every
+# latitude, near the equator and in the tropics too, with a jump at the equator from one hemisphere's to the other's
+# (vanaspati_season_from_day_latitude, vanaspati_seasonal_lai_multiplier, vanaspati_seasonal_color_at_day). There, take
+# vanaspati_daylight_hours_at and vanaspati_growth_modifier_at, which have no jump.
 
 # The four seasons.
 enum VanaspatiSeason {
@@ -25,13 +30,22 @@ fn vanaspati_season_name(k): cstring {
 }
 
 # Appends the variant `k` as JSON, its name in quotes. VANASPATI_ERR_INVALID_PARAMETER for a value that is none.
+#must_use
 fn vanaspati_season_to_json(k, out: *VanaspatiBuf): i64 {
     return _vanaspati_json_write_variant(k, &vanaspati_season_name, 4, out);
 }
 
 # Reads the `n` bytes at `p` as a variant into the word at `out`.
+#must_use
 fn vanaspati_season_from_json(out, p, n, err: *VanaspatiError): i64 {
     return _vanaspati_json_read_variant(out, p, n, err, &vanaspati_season_name, 4);
+}
+
+# Whether `day` can be a day: an f64 passed for one is some 2^62. What is near a year is held to 1 to 365.
+#must_use
+#pure
+fn _vanaspati_is_day(day): bool {
+    return day > -65536 && day < 65536;
 }
 
 # `day` held to 1 to 365.
@@ -44,10 +58,12 @@ fn _vanaspati_day(day): i64 {
 }
 
 # The northern hemisphere's season on day `day` of the year, held to 1 to 365. The seasons are the astronomical ones,
-# from equinox to solstice: spring from day 80, summer from 172, autumn from 265 and winter from 356 to 79.
+# from equinox to solstice: spring from day 80, summer from 172, autumn from 265 and winter from 356 to 79. -1 for what
+# is no day, past 65,535 either way.
 #must_use
 #pure
 fn vanaspati_season_from_day(day): i64 {
+    if (_vanaspati_is_day(day) == false) { return -1; }
     var d = _vanaspati_day(day);
     if (d < 80 || d > 355) { return VANASPATI_SEASON_WINTER; }
     if (d < 172) { return VANASPATI_SEASON_SPRING; }
@@ -55,14 +71,18 @@ fn vanaspati_season_from_day(day): i64 {
     return VANASPATI_SEASON_AUTUMN;
 }
 
-# The season on day `day` at a latitude (degrees, negative in the south, where the seasons are 182 days on).
+# The season on day `day` at a latitude (degrees, negative in the south, which has the opposite season on the same days:
+# summer while the north has winter). The equator has the north's and a NaN latitude the south's. -1 for what is no day.
 #must_use
 fn vanaspati_season_from_day_latitude(day, latitude_deg: f64): i64 {
-    if (latitude_deg >= 0.0) { return vanaspati_season_from_day(day); }
-    return vanaspati_season_from_day((_vanaspati_day(day) + 181) % 365 + 1);
+    if (_vanaspati_at_most(0.0, latitude_deg)) { return vanaspati_season_from_day(day); }
+    var north = vanaspati_season_from_day(day);
+    if (north < 0) { return north; }
+    return (north + 2) % 4;
 }
 
-# A season's hours of daylight, about what 45 degrees north has.
+# A season's hours of daylight, round values: about what 45 degrees north has as the season begins. The means over its
+# seasons are 14.1, 14.1, 9.9 and 9.9. NaN for a value that is no season.
 #must_use
 fn vanaspati_season_daylight_hours(season): f64 {
     match season {
@@ -75,7 +95,7 @@ fn vanaspati_season_daylight_hours(season): f64 {
     return F64_NAN;
 }
 
-# What a season leaves of growth, 0 to 1.
+# What a season leaves of growth, 0 to 1, round values of the library's own. NaN for a value that is no season.
 #must_use
 fn vanaspati_season_growth_modifier(season): f64 {
     match season {
@@ -90,8 +110,13 @@ fn vanaspati_season_growth_modifier(season): f64 {
 
 # The hours of daylight on day `day_of_year` (held to 1 to 365) at a latitude (degrees, negative in the south, held to
 # 89.99 either way), by the sunrise equation: the sun's declination d = 23.44 sin(2 pi (284 + day) / 365) degrees, the
-# hour angle w = arccos(-tan(latitude) tan(d)), and 2 w / 15 hours. 0 in the polar night, 24 under the midnight sun. The
-# form is Cooper 1969's, who has 23.45; the ecliptic's tilt is 23.439.
+# hour angle w = arccos(-tan(latitude) tan(d)), and 2 w / 15 hours. 0 in the polar night, 24 under the midnight sun, and
+# NaN for what is no day. The declination's form is Cooper 1969's, who has 23.45; the sun's greatest was 23.434 to
+# 23.441 at noon UT in 2000 to 2027 (JPL's ephemeris DE441).
+#
+# Two simplifications: one sine misses the declination by up to 1.24 degrees, in October; and the day is the time the
+# sun's centre is above the horizon, without refraction. An almanac's day, to the sun's upper edge and with refraction,
+# is longer for the same declination, by 7 minutes at the equator, 10 at 45 degrees and 17 at 60 in the year's mean.
 #must_use
 fn vanaspati_daylight_hours_at(day_of_year, latitude_deg: f64): f64 {
     var hours: f64 = _vanaspati_f(_vanaspati_daylight(day_of_year, _vanaspati_n(latitude_deg)));
@@ -100,9 +125,10 @@ fn vanaspati_daylight_hours_at(day_of_year, latitude_deg: f64): f64 {
     return hours;
 }
 
+# The same (hours), before it is rounded to an f64.
 #must_use
 fn _vanaspati_daylight(day_of_year, latitude_deg: VanaspatiNum): VanaspatiNum {
-    if (_vanaspati_is_nan(latitude_deg)) { return latitude_deg; }
+    if (_vanaspati_is_nan(latitude_deg) || _vanaspati_is_day(day_of_year) == false) { return _vanaspati_nan(); }
     var most = _vanaspati_q(8999, 100);
     var latitude = _vanaspati_clamp(latitude_deg, _vanaspati_neg(most), most);
     var turn = _vanaspati_sin_turn(284 + _vanaspati_day(day_of_year), 365);
@@ -117,7 +143,7 @@ fn _vanaspati_daylight(day_of_year, latitude_deg: VanaspatiNum): VanaspatiNum {
 }
 
 # What the day's length leaves of growth, 0 to 1: nothing at 8 hours of daylight, all of it at 16, and a straight line
-# between. The arguments are vanaspati_daylight_hours_at's.
+# between, a ramp of the library's own. The arguments are vanaspati_daylight_hours_at's.
 #must_use
 fn vanaspati_growth_modifier_at(day_of_year, latitude_deg: f64): f64 {
     var modifier: f64 = _vanaspati_f(_vanaspati_day_growth(day_of_year, _vanaspati_n(latitude_deg)));
@@ -126,6 +152,7 @@ fn vanaspati_growth_modifier_at(day_of_year, latitude_deg: f64): f64 {
     return modifier;
 }
 
+# The same (0 to 1), before it is rounded to an f64.
 #must_use
 fn _vanaspati_day_growth(day_of_year, latitude_deg: VanaspatiNum): VanaspatiNum {
     var hours = _vanaspati_daylight(day_of_year, latitude_deg);
