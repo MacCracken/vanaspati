@@ -57,7 +57,7 @@ dce = true
 
 [deps.vanaspati]
 git = "https://github.com/MacCracken/vanaspati.git"
-tag = "X.Y.Z"
+tag = "2.0.0"
 modules = ["dist/vanaspati.cyr"]
 ```
 

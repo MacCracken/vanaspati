@@ -1,6 +1,6 @@
-# Moving from the Rust crate 1.0.1
+# Moving from the Rust crate 1.0.1 to 2.0.0
 
-The Cyrius port has every feature of 1.0.1. The numbers are more accurate, and some differ visibly:
+The Cyrius port, 2.0.0, has every feature of 1.0.1. The numbers are more accurate, and some differ visibly:
 [the conflict register](../development/conflicts.md) has each with both values.
 
 ## Getting it
@@ -13,7 +13,7 @@ dce = true
 
 [deps.vanaspati]
 git = "https://github.com/MacCracken/vanaspati.git"
-tag = "X.Y.Z"
+tag = "2.0.0"
 modules = ["dist/vanaspati.cyr"]
 ```
 

@@ -83,7 +83,7 @@ The open choices are in [the conflict register](conflicts.md), section 3.
 
 ## Completed
 
-### Unreleased — the port to Cyrius
+### V2.0.0 — the port to Cyrius
 
 - Every feature of 1.0.1 in Cyrius 6.7.24, f64 throughout, each number less than 1 ulp from the exact value of its model
   and the same on x86_64, aarch64 and Windows ([ADR 001](../adr/001-cyrius-port.md), [ADR 002](../adr/002-one-error-limit.md))

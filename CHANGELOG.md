@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-22
+
 vanaspati is now written in Cyrius (6.7.24). Every feature of the Rust crate 1.0.1 is here. Each number returned lies
 less than one ulp from the exact value of its documented model, and is the same on x86_64, aarch64 and Windows.
 
