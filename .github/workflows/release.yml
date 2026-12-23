@@ -54,7 +54,7 @@ jobs:
       - name: Dependencies, build and bundle
         # The release is made of the committed lib/, cyrius.lock and dist/, which this only checks.
         run: |
-          cyrius deps --locked
+          cyrius deps --locked --features bridges
           cyrius distlib --check
           mkdir -p build
           cyrius build src/main.cyr build/vanaspati

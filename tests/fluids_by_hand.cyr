@@ -1,0 +1,53 @@
+# fluids_by_hand.cyr — the call that a truth row of the bridge to pravash is put to, beside
+# tests/golden_fluids_calls.cyr, whose helpers it uses.
+
+# The inner cell of a grid of 3 by 3 is the row's: its words are the level and the ground (m), the soil's six words
+# and the time (s). The ring around it holds NaNs, and soils whose type is one too. The answers are what is returned,
+# the new level and the soil's six words; none when a word of the ring has changed.
+fn _golden_soak_ground(w, out): i64 {
+    const NONE = 0x7FF8000000000001;                 # a NaN that vanaspati never gives
+    const SOIL = sizeof(VanaspatiSoilWater);
+    var level: i64[9];
+    var ground: i64[9];
+    var soils: i64[54];
+    var i = 0;
+    while (i < 9) {
+        level[i] = NONE;
+        ground[i] = NONE;
+        i = i + 1;
+    }
+    i = 0;
+    while (i < 54) {
+        soils[i] = NONE;
+        i = i + 1;
+    }
+    level[4] = load64(w);
+    ground[4] = load64(w + 8);
+    memcpy(&soils + 4 * SOIL, w + 16, SOIL);
+
+    var water: PvShallowWater;
+    memset(&water, 0, sizeof(PvShallowWater));
+    water.nx = 3;
+    water.ny = 3;
+    water.height.data = &level;
+    water.height.len = 9;
+    water.ground.data = &ground;
+    water.ground.len = 9;
+    store64(out, vanaspati_soak_ground(&water, &soils, 9, _golden_f(w, 8)));
+
+    _golden_state(out + 8, &level + 32, 1);
+    _golden_state(out + 16, &soils + 4 * SOIL, 6);
+    var changed = ground[4] != load64(w + 8);
+    i = 0;
+    while (i < 9) {
+        if (i != 4 && (level[i] != NONE || ground[i] != NONE)) { changed = true; }
+        i = i + 1;
+    }
+    i = 0;
+    while (i < 54) {
+        if (i / 6 != 4 && soils[i] != NONE) { changed = true; }
+        i = i + 1;
+    }
+    if (changed) { return 0; }
+    return 8;
+}

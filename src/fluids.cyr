@@ -1,0 +1,158 @@
+# fluids.cyr — water that stands on the ground soaks into the soil: the bundle dist/vanaspati-fluids.cyr, on pravash.
+#
+# pravash's shallow water has the levels of the water and of the ground in metres, and a soil has its water in mm. No
+# function of pravash is called here: its record is read, and the water's level in it is changed.
+
+# Whether x is an amount that can be worked with: finite and not below 0.
+#must_use
+fn _vanaspati_soak_amount(x: f64): bool {
+    return _vanaspati_at_most(0.0, x) && _vanaspati_less(x, F64_INFINITY);
+}
+
+# The soil of cell `i` of those at `soils`.
+#must_use
+fn _vanaspati_soak_soil(soils, i): *VanaspatiSoilWater {
+    return soils + sizeof(VanaspatiSoilWater) * i;
+}
+
+# Whether each soil inside the ring of an `nx` by `ny` grid is one that water can soak into: of a type that is a
+# variant, finitely deep, with a content and a saturation that are amounts.
+#must_use
+fn _vanaspati_soak_soils(soils, nx, ny): bool {
+    var y = 1;
+    while (y < ny - 1) {
+        var x = 1;
+        while (x < nx - 1) {
+            var soil: *VanaspatiSoilWater = _vanaspati_soak_soil(soils, y * nx + x);
+            if (_vanaspati_conductivity(soil.soil_type) < 0 || _vanaspati_no(soil.depth_m)
+              || _vanaspati_soak_amount(soil.depth_m) == false || _vanaspati_soak_amount(soil.water_content_mm) == false
+              || _vanaspati_soak_amount(soil.saturation_mm) == false) {
+                return false;
+            }
+            x = x + 1;
+        }
+        y = y + 1;
+    }
+    return true;
+}
+
+# Lets cell `i` of `water` soak into `soil` for `dt_s` (s), as vanaspati_soak_ground says, all but the cell checked.
+# Returns 1, or 0 when nothing soaks in and both are as they were.
+#
+# With the level h, the ground g and the depth d (m), the content w and the saturation s (mm), and K in tenths of a
+# mm/day, the rate lets K dt (1000 d + s - w) / (864e6 d) mm in. That is never rounded by itself: the least of the three
+# depths is found by the signs of exact sums, and each of the two numbers written is one sum, divided once.
+#
+# The sums are exact because every term fits 128 bits. An f64 has 53, so two of them leave 22 for a constant without its
+# powers of 2. K has up to 11, 1000 K up to 18, and 864e6 has 19. 864e9 has 26, and is split: 6437 x 2^27 + 2471 x 2^14,
+# of 13 bits and 12. No constant is above 2^40, so no term is above 2^2088, and _vanaspati_sum_of has room for it.
+fn _vanaspati_soak_cell(water: *PvShallowWater, i, soil: *VanaspatiSoilWater, dt_s: f64): i64 {
+    var level_m: f64 = _vanaspati_at(water.height.data, i);
+    var ground_m: f64 = _vanaspati_at(water.ground.data, i);
+    var h = _vanaspati_n(level_m);
+    var g = _vanaspati_n(ground_m);
+    if (h.e >= _VANASPATI_E_INF || g.e >= _VANASPATI_E_INF) { return 0; }
+    if (_vanaspati_at_most(level_m, ground_m) || _vanaspati_at_most(soil.saturation_mm, soil.water_content_mm)
+      || _vanaspati_no(dt_s)) {
+        return 0;
+    }
+    var thousand = _vanaspati_i(1000);
+    var d = _vanaspati_n(soil.depth_m);
+    var w = _vanaspati_n(soil.water_content_mm);
+    var s = _vanaspati_n(soil.saturation_mm);
+
+    # What the rate lets in, with its sign turned, in three terms: over 864e6 d it is in mm, and over 864e9 d in m.
+    var flow = _vanaspati_i(_vanaspati_conductivity(soil.soil_type)) * _vanaspati_n(dt_s);
+    var a = _vanaspati_neg(flow * thousand * d);
+    var b = _vanaspati_neg(flow * s);
+    var c = flow * w;
+
+    # The first five over 864e9 d are the level that the rate leaves, and all seven what then stands on the ground.
+    var coarse = _vanaspati_i(6437 << 27) * d;
+    var fine = _vanaspati_i(2471 << 14) * d;
+    var h_coarse = coarse * h;
+    var h_fine = fine * h;
+    var g_coarse = _vanaspati_neg(coarse * g);
+    var g_fine = _vanaspati_neg(fine * g);
+    var terms: i64[7];
+    terms[0] = &h_coarse;
+    terms[1] = &h_fine;
+    terms[2] = &a;
+    terms[3] = &b;
+    terms[4] = &c;
+    terms[5] = &g_coarse;
+    terms[6] = &g_fine;
+
+    var level = g;
+    var content = s;
+    var mm = _vanaspati_i(864000000) * d;
+    var dry = _vanaspati_neg(mm * w);
+    if (_vanaspati_none(_vanaspati_sum_of(&terms, 7)) == false
+      && _vanaspati_none(_vanaspati_sum_five(mm * s, dry, a, b, c)) == false) {
+        # The rate is below what stands there and below what the soil lacks.
+        level = _vanaspati_sum_of(&terms, 5) / (_vanaspati_i(864000000000) * d);
+        content = _vanaspati_neg(_vanaspati_sum(dry, a, b, c)) / mm;
+    } else {
+        var stands = h * thousand;
+        var under = _vanaspati_neg(g * thousand);
+        if (_vanaspati_none(_vanaspati_sum(stands, under, w, _vanaspati_neg(s)))) {
+            content = _vanaspati_sum(stands, under, w, _vanaspati_zero());
+        } else {
+            level = _vanaspati_sum(stands, w, _vanaspati_neg(s), _vanaspati_zero()) / thousand;
+        }
+    }
+    var left_m: f64 = _vanaspati_f(level);
+    store64(water.height.data + 8 * i, load64(&left_m));
+    soil.water_content_mm = _vanaspati_f(content);
+    return 1;
+}
+
+# Lets the water that stands on pravash's ground soak into the soil for `dt_s` (s): the level falls by what the soil
+# gains, but for the rounding of the two. `soils` is the address of `n` VanaspatiSoilWater records, one a cell, cell
+# (x, y) at y nx + x. The outer ring is not touched, for pravash's own step writes it over. In each other cell the least
+# of three depths soaks in:
+# - what stands there, the level less the ground;
+# - what the soil lacks of saturation;
+# - what the rate lets in, Ks (1 + lack / depth), the simplification of vanaspati_infiltration_rate, with the soil's own
+#   depth for the wetting front's and what stands there for the rain. The rate is the one at the start of the step.
+# So the level is the ground's when all soaks in, and the content is saturation when the soil is filled. There is no
+# runoff here: what does not soak in stays, for pravash to move.
+#
+# Returns VANASPATI_ERR_NONE; or VANASPATI_ERR_INVALID_PARAMETER with nothing changed, when
+# - nx or ny is below 3, `n` is not nx ny or is past 2^40, or `height` or `ground` has fewer than `n` cells;
+# - `dt_s` is NaN, infinite or below 0;
+# - a soil inside the ring is of a type that is no variant, or has a depth that is not finite and above 0, or a content
+#   or a saturation that is NaN, infinite or below 0.
+# A time of 0 changes nothing. A cell whose level or ground is NaN or infinite is left alone, with its soil. So is one
+# whose level is at the ground or below, and one whose soil is at saturation or above.
+#
+# In a step the rain comes first, as by badal_add_rainfall, whose time is in hours; then this; then the grid's own
+# `step`. Rain that fell on the grid is not given to vanaspati_daily_water_balance as well: the same day's `rainfall_mm`
+# is 0 there, or it counts twice. pravash's own step keeps the water's volume when its `use_riemann` is 1, which by
+# default it is not; its `damping`, 0.999 by default, drains speed and no water. A cell that the rate limits takes some
+# 3 microseconds, and a grid of 256 by 256 some tenths of a second: this is for once a minute of the simulated time, not
+# for every frame.
+#must_use
+fn vanaspati_soak_ground(water: *PvShallowWater, soils, n, dt_s: f64): i64 {
+    var nx = water.nx;
+    var ny = water.ny;
+    # nx ny itself could be past an i64.
+    if (nx < 3 || ny < 3 || _vanaspati_counts(n) == false || n / nx != ny || n % nx != 0 || water.height.len < n
+      || water.ground.len < n || _vanaspati_soak_amount(dt_s) == false
+      || _vanaspati_soak_soils(soils, nx, ny) == false) {
+        return VANASPATI_ERR_INVALID_PARAMETER;
+    }
+    var soaked = 0;
+    var y = 1;
+    while (y < ny - 1) {
+        var x = 1;
+        while (x < nx - 1) {
+            var i = y * nx + x;
+            soaked = soaked + _vanaspati_soak_cell(water, i, _vanaspati_soak_soil(soils, i), dt_s);
+            x = x + 1;
+        }
+        y = y + 1;
+    }
+    _vanaspati_trace("fluids: soak_ground", "cells dt_s cells_soaked", f64_from(n), dt_s, f64_from(soaked));
+    return VANASPATI_ERR_NONE;
+}

@@ -1,0 +1,64 @@
+# fluids.bcyr — the time of a call of the bridge to pravash, beside tests/vanaspati.bcyr's: for the one inner cell of a
+# grid of 3 by 3, and for the 1,024 of one of 34 by 34. Every cell is one that the rate limits, the slowest kind.
+
+include "lib/pravash.cyr"
+include "src/vanaspati.cyr"
+include "src/fluids.cyr"
+include "tests/measure.cyr"
+
+const CALLS_LARGE = 10;           # calls for the large grid in a window
+
+var small = 0;                    # the two grids and their soils
+var small_soils = 0;
+var large = 0;
+var large_soils = 0;
+
+# The grid at `p`.
+fn grid(p): *PvShallowWater {
+    return p;
+}
+
+# A grid of `side` by `side` cells, a metre each, with 5 cm standing on ground at 0; 0 when pravash refuses.
+fn make_grid(side): i64 {
+    var p = alloc(sizeof(PvShallowWater));
+    var made, why = PvShallowWater_new(side, side, 1.0, 0.05, grid(p));
+    if (made == Err) { return 0; }
+    return p;
+}
+
+# `n` soils, a metre of loam each, at field capacity.
+fn make_soils(n): i64 {
+    var p = alloc(n * sizeof(VanaspatiSoilWater));
+    var loam: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    var i = 0;
+    while (i < n) {
+        memcpy(p + i * sizeof(VanaspatiSoilWater), &loam, sizeof(VanaspatiSoilWater));
+        i = i + 1;
+    }
+    return p;
+}
+
+# A thousandth of a second: no cell runs dry or fills in all the calls.
+fn run_soak_ground(): i64 {
+    return vanaspati_soak_ground(grid(small), small_soils, 9, 0.001);
+}
+
+fn run_soak_ground_1024_cells(): i64 {
+    return vanaspati_soak_ground(grid(large), large_soils, 34 * 34, 0.001);
+}
+
+fn main() {
+    alloc_init();
+    small = make_grid(3);
+    large = make_grid(34);
+    if (small == 0 || large == 0) { return 1; }
+    small_soils = make_soils(9);
+    large_soils = make_soils(34 * 34);
+    if (run_soak_ground() != VANASPATI_ERR_NONE || run_soak_ground_1024_cells() != VANASPATI_ERR_NONE) { return 1; }
+    measure("soak_ground", &run_soak_ground, CALLS);
+    measure("soak_ground_1024_cells", &run_soak_ground_1024_cells, CALLS_LARGE);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

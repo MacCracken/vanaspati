@@ -239,6 +239,51 @@ fn _vanaspati_wide_expm1(r, n, x): i64 {
     return 0;
 }
 
+# a / b in r, for a b that is not 0, by long division. Less than 3 units of the last bit from the exact one, also where
+# n words hold that. A step divides what is left, a - q b, by b, both cut to 128 bits, and settles 125 bits more of q,
+# so n/2 + 1 steps settle more than there are. What is left is itself cut, by less than 2 units of q's last bit, and the
+# last addition by less than one.
+fn _vanaspati_wide_over(r, n, a, b): i64 {
+    var quotient: i64[_VANASPATI_WIDE_SLOTS];
+    var left: i64[_VANASPATI_WIDE_SLOTS];
+    var divisor = _vanaspati_wide_num(b, n);
+    _vanaspati_wide_of(&quotient, n, _vanaspati_zero());
+    memcpy(&left, a, 8 * (n + 2));
+    var step = 0;
+    while (step <= n / 2 && left[0] != _VANASPATI_E_ZERO) {
+        _vanaspati_wide_of(&left, n, _vanaspati_wide_num(&left, n) / divisor);
+        _vanaspati_wide_add(&quotient, n, &quotient, &left, 0);
+        _vanaspati_wide_mul(&left, n, &quotient, b);
+        _vanaspati_wide_add(&left, n, a, &left, 1);
+        step = step + 1;
+    }
+    memcpy(r, &quotient, 8 * (n + 2));
+    return 0;
+}
+
+# The square root of a, which is above 0, in r. Less than 2 units of the last bit from the exact one, also where n words
+# hold that. It begins with the root of a's first 128 bits. Then a step of Newton's divides what is left, a - q^2, by
+# twice that first root and settles 124 bits more of q, so n/2 steps settle more than there are.
+fn _vanaspati_wide_root(r, n, a): i64 {
+    var root: i64[_VANASPATI_WIDE_SLOTS];
+    var left: i64[_VANASPATI_WIDE_SLOTS];
+    var first = _vanaspati_sqrt(_vanaspati_wide_num(a, n));
+    var twice = _vanaspati_scale(first, 1);
+    _vanaspati_wide_of(&root, n, first);
+    _vanaspati_wide_mul(&left, n, &root, &root);
+    _vanaspati_wide_add(&left, n, a, &left, 1);
+    var step = 0;
+    while (step < n / 2 && left[0] != _VANASPATI_E_ZERO) {
+        _vanaspati_wide_of(&left, n, _vanaspati_wide_num(&left, n) / twice);
+        _vanaspati_wide_add(&root, n, &root, &left, 0);
+        _vanaspati_wide_mul(&left, n, &root, &root);
+        _vanaspati_wide_add(&left, n, a, &left, 1);
+        step = step + 1;
+    }
+    memcpy(r, &root, 8 * (n + 2));
+    return 0;
+}
+
 # Whether so much of the sum `a`, of 128 bits, was lost to its term `b` that an f64 may not be left in it.
 #must_use
 fn _vanaspati_lost(a: VanaspatiNum, b: VanaspatiNum): bool {

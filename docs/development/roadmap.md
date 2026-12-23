@@ -21,8 +21,19 @@ Vanaspati does NOT own:
 
 - [ ] Multi-layer soil hydrology (2–3 layers)
 - [ ] Phosphorus cycle
-- [ ] Snow accumulation/melt
-- [ ] Soil temperature model
+- [ ] Snow accumulation and melt: M = C (T − T_b) a day, C 1.6 to 6.0 mm for each degree-day in C, 2.74 when nothing is
+  known (USDA NEH 630, ch. 11, 2004). Today badal's snow soaks in as rain does: of 60 days of 3 mm at −8 °C and 30 days
+  at 6 °C on 1 m of loam, 171 mm drain in the frost. It opens a question of its own, whether frozen soil takes water
+- [ ] Frozen soil: heat of fusion and the conductivity of ice in ushma's grid, without which frost goes too deep. A
+  request to ushma first
+- [ ] Heat properties of organic soil, and of layers, in `vanaspati_soil_material`, and a conductivity nearer to
+  measured soils: Balland and Arp's (2005), which Dai et al. (2019) find the best of seven. Its paper is to be read
+- [ ] A day's photosynthesis from a day's light: the light curve over the sun's course, as an exact integral. For Pmax 20,
+  α 0.05, 45° N, day 172 and 1952.29 µmol/m²/s at noon it is 0.940 mol/m²
+- [ ] A tree's biomass from its diameter by a published law: Jenkins et al. (2003), Tables 4 and 6. The signs in the
+  tables are to be checked in the paper by eye
+- [ ] What plants do to wind and water: Manning's n from stems, drag of a canopy, wind at the canopy's top for the seeds
+- [ ] Cover by the height of the animal, and how little a dense herd leaves for each of its own
 - [ ] Litter quality chemistry (lignin:N ratio)
 - [ ] Cohort/individual tracking (size/age-structured)
 - [ ] Management operations (tillage, irrigation, harvest, thinning)
@@ -110,6 +121,15 @@ No choice is open: what was is in [the conflict register](conflicts.md), section
 ---
 
 ## Completed
+
+### V2.1.0 — the bridges
+
+- Three optional bundles on badal, ushma and pravash themselves ([ADR 004](../adr/004-bridges.md), [the
+  guide](../guides/bridges.md)): the air of a badal state and a day's net radiation, the soil's heat properties and its
+  temperature in ushma's grid, which was "Soil temperature model" in the backlog, and water that soaks in from pravash's
+  ground
+- Animals that eat of a pool what they want and leave what they spare
+- The core as before: the standard library alone, and no name, signature or value changed
 
 ### V2.0.1 — a review of the port
 

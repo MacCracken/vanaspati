@@ -1,0 +1,81 @@
+# thermo_by_hand.cyr — a truth row's words put to the functions of the bridge to ushma that take a grid or fill a
+# record: tests/golden_thermo_calls.cyr calls these. scripts/truth/thermo.py says what the words are.
+
+# The most nodes a row's grid has.
+const GRID_NODES = 200000;
+
+# Fills `out` with what no soil has, so that a refusal shows whether it left the record alone: 99, then 1.5 to 5.5.
+fn material_before(out: *UsMaterial): i64 {
+    out.name = 0;
+    out.name_len = 99;
+    out.conductivity = 1.5;
+    out.specific_heat = 2.5;
+    out.density = 3.5;
+    out.melting_point = 4.5;
+    out.boiling_point = 5.5;
+    return 0;
+}
+
+# The words are a VanaspatiSoilWater. The answers are the code and the record's fields after its name, which is an
+# address: tests/thermo.tcyr reads it.
+fn _golden_soil_material(w, out): i64 {
+    var m: UsMaterial;
+    material_before(&m);
+    store64(out, vanaspati_soil_material(w, &m));
+    store64(out + 8, m.name_len);
+    memcpy(out + 16, &m + offsetof(UsMaterial, conductivity), 40);
+    return 7;
+}
+
+# Makes `g` a grid of `nodes` nodes `dx` (m) apart: node `at` has `here` (K), the one after it `there`, and all others
+# `rest`. It is one of us_grid1d_new, which makes none of fewer than 3 nodes, and divides a length for dx. A program
+# may set any of these as it likes, and so does this. A number of nodes below 0 or above GRID_NODES, which is in no
+# row, stands for a small one. Give it to grid_drop.
+fn grid_of(g: *UsGrid1D, nodes, dx: f64, at, rest: f64, here: f64, there: f64): i64 {
+    if (nodes < 0 || nodes > GRID_NODES) { nodes = nodes & 63; }
+    var ends: UsBoundaryCondition;
+    us_boundary_insulated(&ends);
+    var most = nodes;
+    if (most < 3) { most = 3; }
+    var t, v = us_grid1d_new_a(fl_allocator(), g, most, 1.0, 0.000001, 280.0, &ends, &ends);
+    if (is_err_result(t) == 1) { return v; }
+    var i = 0;
+    while (i < most) {
+        us_grid1d_set_node(g, i, rest);
+        i = i + 1;
+    }
+    us_grid1d_set_node(g, at, here);
+    us_grid1d_set_node(g, at + 1, there);
+    vec_truncate(g.nodes, nodes);
+    g.dx = dx;
+    return 0;
+}
+
+# Gives back a grid's memory.
+fn grid_drop(g: *UsGrid1D): i64 {
+    vec_free_a(g.alloc, g.nodes);
+    vec_free_a(g.alloc, g.c_star);
+    vec_free_a(g.alloc, g.d_star);
+    return 0;
+}
+
+# The words are the number of nodes, dx, the depth, `at` and the temperatures `rest`, `here` and `there`.
+fn grid_of_words(g: *UsGrid1D, w): i64 {
+    return grid_of(g, load64(w), _golden_f(w, 1), load64(w + 24), _golden_f(w, 4), _golden_f(w, 5), _golden_f(w, 6));
+}
+
+fn _golden_soil_grid_celsius(w, out): i64 {
+    var g: UsGrid1D;
+    if (grid_of_words(&g, w) != 0) { return 0; }
+    _golden_put(out, 0, vanaspati_soil_grid_celsius(&g, _golden_f(w, 2)));
+    grid_drop(&g);
+    return 1;
+}
+
+fn _golden_soil_grid_kelvin(w, out): i64 {
+    var g: UsGrid1D;
+    if (grid_of_words(&g, w) != 0) { return 0; }
+    _golden_put(out, 0, vanaspati_soil_grid_kelvin(&g, _golden_f(w, 2)));
+    grid_drop(&g);
+    return 1;
+}

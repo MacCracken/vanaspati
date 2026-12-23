@@ -476,6 +476,13 @@ fn test_life(): i64 {
     row("herbivory: organ_vulnerability herbivory_type=Browsing leaf=0.5 stem=0.3 root=0 reproductive=0.2", o.leaf);
     row("herbivory: total_biomass_removed herbivory_type=Grazing intensity=0.6 total=#",
       vanaspati_total_biomass_removed(2.0, 5.0, 3.0, 0.7, VANASPATI_HERBIVORY_TYPE_GRAZING, 0.6));
+    var pool: VanaspatiBiomassPool = vanaspati_biomass_pool_grass();
+    o = vanaspati_biomass_pool_remove_forage(&pool, VANASPATI_HERBIVORY_TYPE_BROWSING, 0.0075, 0.001);
+    row("herbivory: remove_forage herbivory_type=Browsing wanted=0.0075 spared=0.001 leaf_lost=# stem_lost=#"
+      + " root_lost=# repro_lost=#", o.leaf, o.stem, o.root, o.reproductive);
+    o = vanaspati_biomass_pool_remove_forage(&pool, VANASPATI_HERBIVORY_TYPE_ROOT_FEEDING, 0.0075, 0.001);
+    row("herbivory: remove_forage herbivory_type=RootFeeding wanted=0.0075 spared=0.001 leaf_lost=0 stem_lost=0"
+      + " root_lost=# repro_lost=0", o.root);
     row("herbivory: compensatory_growth_factor defoliation_fraction=0.3 compensation_capacity=0.8 factor=#",
       vanaspati_compensatory_growth_factor(0.3, 0.8));
     row("herbivory: herbivory_mortality defoliation_fraction=0.9 vulnerability=0.8 mort=#",

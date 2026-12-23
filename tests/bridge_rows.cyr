@@ -1,0 +1,23 @@
+# bridge_rows.cyr — what each bridge's suite of truth rows does, tests/golden_<bridge>.tcyr.
+
+# Puts the rows at `rows` to their functions, plainly and with the processor's mode set; or, in a build with
+# VANASPATI_SWEEP, those at `sweep`, plainly. Returns the suite's exit code.
+fn bridge_rows(name: cstring, rows: cstring, sweep: cstring): i64 {
+    alloc_init();
+    test_group(name);
+    #ifdef VANASPATI_SWEEP
+    golden_all(sweep);
+    #else
+    assert_eq(golden_all(rows), golden_count(), "every function has its rows");
+    var off: i64 = 0;
+    mode_read(&off);
+    var on: i64 = off | FLUSH_BITS;
+    mode_write(&on);
+    var zero = flushes();
+    mode_write(&off);
+    assert_eq(zero, 1, "the mode is set: a subnormal is zero");
+    assert_eq(flush_all(rows, &on, &off), golden_count(), "and with the mode");
+    assert_eq(flushes(), 0, "the mode is put back");
+    #endif
+    return assert_summary();
+}

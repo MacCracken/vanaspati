@@ -16,7 +16,7 @@ dce = true
 
 [deps.vanaspati]
 git = "https://github.com/MacCracken/vanaspati.git"
-tag = "2.0.1"
+tag = "2.1.0"
 modules = ["dist/vanaspati.cyr"]
 ```
 
@@ -152,9 +152,9 @@ it is used: with one that is no variant the daily water balance is NaN when wate
 
 ## Speed
 
-At the benches' arguments a call takes from a few ns, for a look-up, to about 13 µs, for a formula with sines; over an
-array it grows with the length (57 µs for the diversity of 20 species). In 1.0.1 it took nanoseconds. The arithmetic
-has 128 bits and uses integers, so that every target gives the same bits ([ADR
+At the benches' arguments a call of the core takes from a few ns, for a look-up, to about 13 µs, for a formula with
+sines; over an array it grows with the length (57 µs for the diversity of 20 species). In 1.0.1 it took nanoseconds. The
+arithmetic has 128 bits and uses integers, so that every target gives the same bits ([ADR
 002](../adr/002-one-error-limit.md)).
 
 | | 1.0.1 | 2.0.0 | 2.0.1 |

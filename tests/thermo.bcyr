@@ -1,0 +1,52 @@
+# thermo.bcyr — the time of a call of each function of the bridge to ushma, beside tests/vanaspati.bcyr's.
+
+include "lib/hisab.cyr"
+include "lib/ushma.cyr"
+include "src/vanaspati.cyr"
+include "src/thermo.cyr"
+include "tests/measure.cyr"
+
+var soil: f64[6];                 # a VanaspatiSoilWater
+var grid: i64[16];                # a UsGrid1D
+
+fn run_soil_material(): i64 {
+    var m: UsMaterial;
+    if (vanaspati_soil_material(&soil, &m) != VANASPATI_ERR_NONE) { return 0; }
+    var x: f64 = m.conductivity;
+    return load64(&x);
+}
+
+fn run_soil_grid_update(): i64 {
+    return vanaspati_soil_grid_update(&grid, &soil);
+}
+
+fn run_soil_grid_celsius(): i64 {
+    var x: f64 = vanaspati_soil_grid_celsius(&grid, 0.13);
+    return load64(&x);
+}
+
+fn run_soil_grid_kelvin(): i64 {
+    var x: f64 = vanaspati_soil_grid_kelvin(&grid, 0.13);
+    return load64(&x);
+}
+
+fn main() {
+    alloc_init();
+    var loam: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    memcpy(&soil, &loam, sizeof(VanaspatiSoilWater));
+    var top: UsBoundaryCondition;
+    var bottom: UsBoundaryCondition;
+    us_boundary_convective(&top, 12.0, 293.15, 0.7);
+    us_boundary_insulated(&bottom);
+    var t, v = us_grid1d_new(&grid, 41, 2.0, 0.0000005, 283.15, &top, &bottom);
+    if (is_err_result(t) == 1) { return 1; }
+    us_grid1d_set_node(&grid, 2, 284.0);
+    measure("soil_material", &run_soil_material, CALLS);
+    measure("soil_grid_update", &run_soil_grid_update, CALLS);
+    measure("soil_grid_celsius", &run_soil_grid_celsius, CALLS);
+    measure("soil_grid_kelvin", &run_soil_grid_kelvin, CALLS);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

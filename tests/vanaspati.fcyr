@@ -1,135 +1,20 @@
 # vanaspati.fcyr — every function of numbers on random words, and every reader of JSON on damaged text, under
 # `cyrius fuzz --poison=ab --bounds`.
 #
-# Whatever the arguments, a function ends, gives the same answer when it is asked again after the stack has been written
-# over, and answers with one NaN and no -0.0 (a number that came in and was left alone may be either). JSON with a byte
-# changed, cut or put in is read or refused: refused, it leaves the record as it was; read, it is written again and
-# reads as the same record. Of every type some texts are read and some refused, and no block of memory is left behind.
+# tests/fuzz_numbers.cyr says what is asked of the functions. JSON with a byte changed, cut or put in is read or
+# refused: refused, it leaves the record as it was; read, it is written again and reads as the same record. Of every
+# type some texts are read and some refused, and no block of memory is left behind. Herds of every type feed on pools of
+# random words, which numbers alone would seldom give a type that is one.
 
 include "src/vanaspati.cyr"
 include "tests/golden_calls.cyr"
+include "tests/fuzz_numbers.cyr"
 
-const ROUNDS = 250;               # of every function, with new arguments
 const DAMAGES = 1500;             # of every type's text
-const WORDS = 32;                 # a call's arguments or answers, or a record; an array of up to 24 fits
+const MEALS = 40000;              # on pools of random words
 
-var state = 0x2545F4914F6CDD1D;
-var bad = 0;
-var calls = 0;
-var numbers = 0;
 var read_back = 0;
 var refused = 0;
-
-# The next 64 pseudo-random bits (xorshift64*).
-fn roll(): i64 {
-    state = state ^ (state >> 12);
-    state = state ^ (state << 25);
-    state = state ^ (state >> 27);
-    return state * 0x2545F4914F6CDD1D;
-}
-
-# A random number in 0 .. n - 1.
-fn below(n): i64 {
-    return (roll() >> 1) % n;
-}
-
-# Counts a problem, and prints the first 20 of them as "<what>: <more>", when `ok` is not 1.
-fn want(ok, what: cstring, more: cstring): i64 {
-    if (ok == 1) { return 0; }
-    bad = bad + 1;
-    if (bad <= 20) {
-        print(what, strlen(what));
-        print(": ", 2);
-        println(more);
-    }
-    return 0;
-}
-
-# An argument: a small whole number, an f64 of an everyday size, one that is special, or 64 random bits.
-fn word(): i64 {
-    var kind = below(8);
-    if (kind == 0) { return below(12) - 2; }
-    if (kind == 1) { return roll(); }
-    if (kind == 2) {
-        match below(8) {
-            0 => { return 0; }
-            1 => { return 0x8000000000000000; }          # -0.0
-            2 => { return 0x7FF0000000000000; }          # infinities
-            3 => { return 0xFFF0000000000000; }
-            4 => { return 0x7FF8000000000001; }          # a NaN that is not the one vanaspati gives
-            5 => { return 1; }                           # the least f64
-            6 => { return 0x7FEFFFFFFFFFFFFF; }          # the greatest
-            _ => { return 0x3FF0000000000000; }          # 1.0
-        }
-    }
-    # 2^-11 to 2^12, one in four of them negative.
-    var bits = (roll() >> 12) | ((1012 + below(23)) << 52);
-    if (below(4) == 0) { bits = bits | 0x8000000000000000; }
-    return bits;
-}
-
-# Writes over a stretch of the stack, so that a local nothing set would differ between two calls.
-fn scribble(with): i64 {
-    var a: i64[512];
-    var i = 0;
-    while (i < 512) {
-        a[i] = with;
-        i = i + 1;
-    }
-    return a[with & 511];
-}
-
-# Whether the word x, an answer, is a NaN other than vanaspati's or -0.0. Small negative whole numbers have the bits of
-# a NaN: enums answer -1.
-fn odd(x): i64 {
-    if (x == 0x8000000000000000) { return 1; }
-    if (x < 0 && x > -16) { return 0; }
-    if ((x & 0x7FF0000000000000) != 0x7FF0000000000000) { return 0; }
-    if ((x & 0xFFFFFFFFFFFFF) == 0) { return 0; }
-    return x != 0x7FF8000000000000;
-}
-
-# Calls function `id` of tests/golden_calls.cyr twice on the same random words.
-fn numbers_of(id): i64 {
-    var name = golden_name(id);
-    var array = streq(name, "accumulated_gdd") | streq(name, "accumulated_chill") | streq(name, "shannon_diversity");
-    var kept: i64[WORDS];
-    var w: i64[WORDS];
-    var first: i64[WORDS];
-    var second: i64[WORDS];
-    var i = 0;
-    while (i < WORDS) {
-        kept[i] = word();
-        first[i] = 0;
-        second[i] = 0;
-        i = i + 1;
-    }
-    if (array == 1) { kept[0] = below(24); }
-    memcpy(&w, &kept, 8 * WORDS);
-    scribble(0x5555555555555555);
-    var n = golden_call(id, &w, &first);
-    memcpy(&w, &kept, 8 * WORDS);
-    scribble(-1);
-    var again = golden_call(id, &w, &second);
-    want(n > 0 && n <= WORDS && n == again, "how many answers", name);
-    calls = calls + 2;
-    var k = 0;
-    while (k < n) {
-        want(first[k] == second[k], "another answer the second time", name);
-        if (odd(first[k]) == 1) {
-            var came = 0;
-            i = 0;
-            while (i < WORDS) {
-                if (kept[i] == first[k]) { came = 1; }
-                i = i + 1;
-            }
-            want(came, "an odd zero or NaN", name);
-        }
-        numbers = numbers + 1;
-        k = k + 1;
-    }
-    return 0;
-}
 
 # Copies `text` to `out` with one byte changed, left out or put in, or cut short; returns its length.
 fn damage(out, text: cstring): i64 {
@@ -283,20 +168,69 @@ fn owners(): i64 {
     return 0;
 }
 
+# The f64 whose bits `word` is.
+fn number_of(bits): f64 {
+    var x: f64 = 0.0;
+    store64(&x, bits);
+    return x;
+}
+
+# MEALS meals of a herd that wants and spares random amounts, on a pool of random words. An organ gives no more than it
+# has or than is wanted, and gives nothing when it is 0 or below; an answer of NaN leaves the whole pool; and what one
+# organ alone has to give stops at what is spared. No organ becomes NaN, and nothing is written beside the pool.
+fn meals(): i64 {
+    var what = "biomass_pool_remove_forage";
+    var fed = 0;
+    var meal = 0;
+    while (meal < MEALS) {
+        var p: i64[5];
+        var was: i64[5];
+        var k = 0;
+        while (k < 4) {
+            p[k] = word();
+            k = k + 1;
+        }
+        p[4] = 7;
+        memcpy(&was, &p, 40);
+        var type = below(4);
+        var wanted: f64 = number_of(word());
+        var spared: f64 = number_of(word());
+        scribble(meal);
+        var o: VanaspatiOrgans = vanaspati_biomass_pool_remove_forage(&p, type, wanted, spared);
+        k = 0;
+        while (k < 4) {
+            var mass: f64 = number_of(was[k]);
+            var left: f64 = number_of(p[k]);
+            var lost: f64 = number_of(load64(&o + 8 * k));
+            if (lost > 0.0) {
+                fed = fed + 1;
+                want(lost <= mass && lost <= wanted, "more than there is, or than is wanted", what);
+                want(left >= 0.0 && left <= mass, "an organ that is not less", what);
+                if (type >= VANASPATI_HERBIVORY_TYPE_FRUGIVORY) {
+                    want(left >= spared || spared < 0.0, "not spared", what);
+                }
+            } else {
+                want(load64(&o) == 0x7FF8000000000000 || load64(&o + 8 * k) == 0, "a loss below 0", what);
+                want(p[k] == was[k] || (lost == 0.0 && left < mass), "nothing taken, and changed", what);
+            }
+            k = k + 1;
+        }
+        if (load64(&o) == 0x7FF8000000000000) { want(memeq(&p, &was, 32), "NaN, and a pool that is changed", what); }
+        want(p[4] == 7, "written past its end", what);
+        calls = calls + 1;
+        meal = meal + 1;
+    }
+    want(fed > MEALS / 4, "herds that seldom feed", what);
+    return 0;
+}
+
 # Returns 1 when there is a problem.
 fn main() {
     alloc_init();
     fl_poison_enable();
     var live = fl_live_count();
-    var id = 0;
-    while (id < golden_count()) {
-        var round = 0;
-        while (round < ROUNDS) {
-            numbers_of(id);
-            round = round + 1;
-        }
-        id = id + 1;
-    }
+    numbers_of_all();
+    meals();
     record(&vanaspati_biomass_pool_to_json, &vanaspati_biomass_pool_from_json, "biomass_pool", 4,
       "{\"leaf_kg\":0.1,\"stem_kg\":25.0,\"root_kg\":1e+300,\"reproductive_kg\":-3.25}");
     record(&vanaspati_growth_model_to_json, &vanaspati_growth_model_from_json, "growth_model", 3,

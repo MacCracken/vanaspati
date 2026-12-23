@@ -1,15 +1,11 @@
 # golden.tcyr — every number vanaspati returns, held to the one error limit against exact answers.
 #
 # tests/golden/rows.bin holds them: `python3 scripts/truth/gen.py` writes it, from definitions that read no
-# implementation. An answer passes when it is less than one ulp from the exact value: it is one of the two f64s around
-# that value, or the value itself when that is an f64. The limit is the same for every function, and is never raised.
-# Answers that pass but are not the nearest f64 are counted too.
-#
-# Each function's line ends with a digest of its answers' bits, so equal output is equal results: scripts/gates.sh
-# compares it across the targets.
+# implementation. tests/golden_rows.cyr says when an answer passes.
 
 include "src/vanaspati.cyr"
 include "tests/golden_calls.cyr"
+include "tests/golden_rows.cyr"
 
 #ifdef VANASPATI_SWEEP
 const GOLDEN_ROWS = "build/sweep.bin";
@@ -17,110 +13,10 @@ const GOLDEN_ROWS = "build/sweep.bin";
 const GOLDEN_ROWS = "tests/golden/rows.bin";
 #endif
 
-# The words of one row's arguments and answers; no row has more.
-const GOLDEN_WORDS = 128;
-
-fn say(text: cstring): i64 {
-    print(text, strlen(text));
-    return 0;
-}
-
-# What became of one function's rows.
-struct Golden { rows; answers; wrong; not_nearest; digest; }
-
-# Prints an answer that is wrong, with its question; the first few of each function.
-fn golden_complain(id, row, k, got): i64 {
-    var inputs = load64(row + 8);
-    say("    ");
-    say(golden_name(id));
-    say(" answer ");
-    print_num(k);
-    say(": got ");
-    print_num(got);
-    say(", between ");
-    print_num(load64(row + 24 + 8 * (inputs + 3 * k)));
-    say(" and ");
-    print_num(load64(row + 32 + 8 * (inputs + 3 * k)));
-    say(" for");
-    var i = 0;
-    while (i < inputs) {
-        say(" ");
-        print_num(load64(row + 24 + 8 * i));
-        i = i + 1;
-    }
-    println("");
-    return 0;
-}
-
-# Puts the row at `row` to its function, and counts.
-fn golden_row(g: *Golden, row): i64 {
-    var id = load64(row);
-    var inputs = load64(row + 8);
-    var answers = load64(row + 16);
-    var w: i64[GOLDEN_WORDS];
-    var out: i64[GOLDEN_WORDS];
-    memcpy(&w, row + 24, 8 * inputs);
-    var wrote = golden_call(id, &w, &out);
-    g.rows = g.rows + 1;
-    if (wrote != answers) { g.wrong = g.wrong + 1; }
-    var k = 0;
-    while (k < answers) {
-        var want = row + 24 + 8 * (inputs + 3 * k);
-        var got = load64(&out + 8 * k);
-        g.answers = g.answers + 1;
-        g.digest = (g.digest ^ got) * 1099511628211;
-        g.digest = g.digest ^ (g.digest >> 32);
-        if (got != load64(want) && got != load64(want + 8)) {
-            if (g.wrong < 3) { golden_complain(id, row, k, got); }
-            g.wrong = g.wrong + 1;
-        } elif (got != load64(want + 16)) {
-            g.not_nearest = g.not_nearest + 1;
-        }
-        k = k + 1;
-    }
-    return 0;
-}
-
 fn main() {
     alloc_init();
     test_group("golden");
-    var size = 0;
-    var data = file_read_whole(GOLDEN_ROWS, &size);
-    assert(data > 0 && size > 0, "tests/golden/rows.bin is there: python3 scripts/truth/gen.py writes it");
-    if (data <= 0 || size <= 0) { return assert_summary(); }
-    var p = data;
-    var seen = 0;
-    var far = 0;
-    var answers = 0;
-    while (p < data + size) {
-        var id = load64(p);
-        var g: Golden;
-        memset(&g, 0, sizeof(Golden));
-        g.digest = 1469598103934665603;
-        while (p < data + size && load64(p) == id) {
-            golden_row(&g, p);
-            p = p + 8 * (3 + load64(p + 8) + 3 * load64(p + 16));
-        }
-        say(golden_name(id));
-        say(": rows ");
-        print_num(g.rows);
-        say(", answers ");
-        print_num(g.answers);
-        say(", not the nearest ");
-        print_num(g.not_nearest);
-        say(", digest ");
-        print_num(g.digest);
-        println("");
-        assert_eq(g.wrong, 0, golden_name(id));
-        seen = seen + 1;
-        far = far + g.not_nearest;
-        answers = answers + g.answers;
-    }
-    say("in all ");
-    print_num(answers);
-    say(" answers, not the nearest f64: ");
-    print_num(far);
-    println("");
+    var seen = golden_all(GOLDEN_ROWS);
     #ifndef VANASPATI_SWEEP
     assert_eq(seen, golden_count(), "every function has its rows");
     #endif

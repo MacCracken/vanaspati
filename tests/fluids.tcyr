@@ -1,0 +1,650 @@
+# fluids.tcyr — the bridge to pravash: what it makes of a value at an edge, that a refusal and the ring around the grid
+# keep their bytes, and that no water is lost or made.
+#
+# The numbers of the rows are the model's in whole fractions, rounded once.
+
+include "lib/pravash.cyr"
+include "src/vanaspati.cyr"
+include "src/fluids.cyr"
+include "tests/checks.cyr"
+include "tests/golden_fluids_calls.cyr"
+include "tests/fluids_by_hand.cyr"
+include "tests/row_lines.cyr"
+
+const SOIL = sizeof(VanaspatiSoilWater);
+const NOT_A_NUMBER = 0x7FF8000000000000;
+const INFINITE = 0x7FF0000000000000;
+
+# The f64 with these bits.
+#must_use
+fn from_bits(bits): f64 {
+    var x: f64 = 0.0;
+    store64(&x, bits);
+    return x;
+}
+
+# ── one cell ────────────────────────────────────────────────────────────────────────────────────────────────────────
+# A row's words are the level and the ground (m), the soil's type, depth (m), content, saturation, field capacity and
+# wilting point (mm), and the time (s); its answers what is returned, the level and the soil's six.
+
+# The table of tests/row_lines.cyr: an answer for a NaN, the infinities, the zeros and -1 in each argument's place.
+fn guard_table(): i64 {
+    given("soak_ground 0.05 0.0 0 1.0 100.0 460.0 100.0 50.0 600.0",
+      "0 0.002400000000000003 0 1.0 147.6 460.0 100.0 50.0");
+    at(0, 1, "nan inf -inf 0 = -1.0");
+    at(0, 4, "100.0 = = = = =");
+    at(1, 1, "0.05 = = 0.002400000000000003 = =");
+    at(1, 4, "100.0 = = 147.6 = =");
+    at(3, 0, "1 = = = = =");
+    at(3, 1, "0.05 = = = = =");
+    at(3, 3, "nan inf -inf 0 = -1.0");
+    at(3, 4, "100.0 = = = = =");
+    at(4, 0, "1 = = 0 = 1");
+    at(4, 1, "0.05 = = 0 = 0.05");
+    at(4, 4, "nan inf -inf 50.0 = -1.0");
+    at(5, 0, "1 = = 0 = 1");
+    at(5, 1, "0.05 = = = = =");
+    at(5, 4, "100.0 = = = = =");
+    at(5, 5, "nan inf -inf 0 = -1.0");
+    at(6, 6, "nan inf -inf 0 = -1.0");
+    at(7, 7, "nan inf -inf 0 = -1.0");
+    at(8, 0, "1 = = 0 = 1");
+    at(8, 1, "0.05 = = = = =");
+    at(8, 4, "100.0 = = = = =");
+    return 0;
+}
+
+# Each threshold, with the f64 or the number on either side of it.
+fn turns_cell(): i64 {
+    row("soak_ground 0.05 0.0 4 1.0 420.0 500.0 420.0 300.0 600.0",
+      "0 0.049892000000000006 4 1.0 420.108 500.0 420.0 300.0");
+    row("soak_ground 100.05 100.0 2 1.0 280.0 460.0 280.0 140.0 600.0", "0 100.047404 2 1.0 282.596 460.0 280.0 140.0");
+    turn_all("soak_ground ^100.0 100.0 0 1.0 100.0 460.0 100.0 50.0 600.0", "0 @0 0 1.0 100.0 460.0 100.0 50.0", "=",
+      "0 100.0 0 1.0 100.00000000001421 460.0 100.0 50.0");
+    turn_all("soak_ground 0.05 0.0 0 1.0 ^460.0 460.0 100.0 50.0 600.0",
+      "0 0.04999999999999995 0 1.0 460.0 460.0 100.0 50.0", "0 0.05 0 1.0 @4 460.0 100.0 50.0", "=");
+    turn_all("soak_ground 0.05 0.0 0 1.0 0.0 ^0.0 100.0 50.0 600.0", "1 0.05 0 1.0 0 @5 100.0 50.0",
+      "0 0.05 0 1.0 0 0 100.0 50.0", "0 0.05 0 1.0 @5 @5 100.0 50.0");
+    turn_all("soak_ground 0.05 0.0 0 1.0 ^0.0 460.0 100.0 50.0 600.0", "1 0.05 0 1.0 @4 460.0 100.0 50.0",
+      "0 0 0 1.0 50.0 460.0 100.0 50.0", "=");
+    turn_all("soak_ground 0.05 0.0 0 ^0.0 100.0 460.0 100.0 50.0 600.0", "1 0.05 0 @3 100.0 460.0 100.0 50.0", "=",
+      "0 0 0 @3 150.0 460.0 100.0 50.0");
+    turn_all("soak_ground 0.05 0.0 0 1.0 100.0 460.0 100.0 50.0 ^0.0", "1 0.05 0 1.0 100.0 460.0 100.0 50.0",
+      "0 0.05 0 1.0 100.0 460.0 100.0 50.0", "=");
+    turn_all("soak_ground 0.05 0.0 ^0 1.0 100.0 460.0 100.0 50.0 600.0", "1 0.05 -1 1.0 100.0 460.0 100.0 50.0",
+      "0 0.002400000000000003 0 1.0 147.6 460.0 100.0 50.0",
+      "0 0.04412933333333333 1 1.0 105.87066666666666 460.0 100.0 50.0");
+    turn_all("soak_ground 0.05 0.0 ^4 1.0 100.0 460.0 100.0 50.0 600.0",
+      "0 0.04947866666666667 3 1.0 100.52133333333333 460.0 100.0 50.0",
+      "0 0.049864000000000006 4 1.0 100.136 460.0 100.0 50.0", "1 0.05 5 1.0 100.0 460.0 100.0 50.0");
+    return 0;
+}
+
+# The greatest f64 is taken and infinity is not. A level that is infinite leaves its soil alone.
+fn turns_greatest(): i64 {
+    turn_all("soak_ground 0.05 0.0 0 1.0 100.0 460.0 100.0 50.0 ^1.7976931348623157e308",
+      "0 0 0 1.0 150.0 460.0 100.0 50.0", "=", "1 0.05 0 1.0 100.0 460.0 100.0 50.0");
+    turn_all("soak_ground 0.05 0.0 0 1.0 100.0 ^1.7976931348623157e308 100.0 50.0 600.0",
+      "0 0 0 1.0 150.0 @5 100.0 50.0", "=", "1 0.05 0 1.0 100.0 inf 100.0 50.0");
+    turn_all("soak_ground 0.05 0.0 0 ^1.7976931348623157e308 100.0 460.0 100.0 50.0 600.0",
+      "0 0.015000000000000003 0 @3 135.0 460.0 100.0 50.0", "=", "1 0.05 0 inf 100.0 460.0 100.0 50.0");
+    turn_all("soak_ground ^1.7976931348623157e308 0.0 0 1.0 100.0 460.0 100.0 50.0 600.0",
+      "0 @0 0 1.0 147.6 460.0 100.0 50.0", "=", "0 inf 0 1.0 100.0 460.0 100.0 50.0");
+    return 0;
+}
+
+# 218.75 mm stand, there is room for as much, and in 3000 s a sand of 0.875 m with that room takes just that: 7/120 of
+# a mm a second and a quarter more. Then each of the five is one f64 off.
+fn turns_all_three(): i64 {
+    turn_all("soak_ground ^0.21875 0.0 0 0.875 183.75 402.5 87.5 43.75 3000.0",
+      "0 0 0 0.875 402.5 402.5 87.5 43.75", "=",
+      "0 0.000000000000000027755575615628914 0 0.875 402.5 402.5 87.5 43.75");
+    turn_all("soak_ground 0.21875 ^0.0 0 0.875 183.75 402.5 87.5 43.75 3000.0",
+      "0 0 0 0.875 402.5 402.5 87.5 43.75", "=", "0 @1 0 0.875 402.5 402.5 87.5 43.75");
+    turn_all("soak_ground 0.21875 0.0 0 0.875 ^183.75 402.5 87.5 43.75 3000.0",
+      "0 0 0 0.875 402.5 402.5 87.5 43.75", "=",
+      "0 0.00000000000000002842170943040401 0 0.875 402.5 402.5 87.5 43.75");
+    turn_all("soak_ground 0.21875 0.0 0 0.875 183.75 ^402.5 87.5 43.75 3000.0",
+      "0 0.00000000000000005684341886080802 0 0.875 @5 @5 87.5 43.75", "0 0 0 0.875 402.5 @5 87.5 43.75", "=");
+    turn_all("soak_ground 0.21875 0.0 0 0.875 183.75 402.5 87.5 43.75 ^3000.0",
+      "0 0.00000000000000003315866100213801 0 0.875 402.49999999999994 402.5 87.5 43.75",
+      "0 0 0 0.875 402.5 402.5 87.5 43.75", "=");
+    return 0;
+}
+
+# What stands and what the rate lets in are the same but for less than an f64 of the ground's height: the part of it in
+# the sum that says which is less cannot be rounded, neither the one of its two terms nor the other.
+fn turns_ground(): i64 {
+    row("soak_ground 512.30476 512.3 0 0.7 70.0 322.0 70.0 35.0 60.0", "0 512.3 0 0.7 74.76 322.0 70.0 35.0");
+    row("soak_ground 900.000009717067 900.0 4 0.7 0.0 350.0 294.0 210.0 38.868267893115",
+      "0 900.0 4 0.7 0.00971706697327875 350.0 294.0 210.0");
+    return 0;
+}
+
+# ── a grid ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# A grid of pravash's own and its soils, with a copy of all their words.
+struct Field { water: PvShallowWater; soils; n; kept; }
+
+# Its grid.
+fn grid(f: *Field): *PvShallowWater {
+    var p = f;
+    return p + offsetof(Field, water);
+}
+
+# Record `i` of those at `soils`.
+fn soil_in(soils, i): *VanaspatiSoilWater {
+    return soils + i * SOIL;
+}
+
+# The soil of cell `i`.
+fn soil_at(f: *Field, i): *VanaspatiSoilWater {
+    return soil_in(f.soils, i);
+}
+
+# Makes `f` of nx by ny cells a metre wide, with 5 cm standing on ground at 1 m and a metre of each soil in turn, at
+# field capacity.
+fn field_init(f: *Field, nx, ny): i64 {
+    var made, why = PvShallowWater_new(nx, ny, 1.0, 1.05, grid(f));
+    assert(made == Ok, "a grid of pravash's own");
+    f.n = nx * ny;
+    f.soils = alloc(f.n * SOIL);
+    f.kept = alloc(sizeof(PvShallowWater) + f.n * (16 + SOIL));
+    f.water.ground.fill_f(1.0);
+    var i = 0;
+    while (i < f.n) {
+        var s: *VanaspatiSoilWater = soil_at(f, i);
+        *s = vanaspati_soil_water_new(i % 5, 1.0);
+        i = i + 1;
+    }
+    return 0;
+}
+
+# Keeps a copy of every word.
+fn keep(f: *Field): i64 {
+    var to = f.kept;
+    memcpy(to, grid(f), sizeof(PvShallowWater));
+    to = to + sizeof(PvShallowWater);
+    memcpy(to, f.water.height.data, 8 * f.n);
+    memcpy(to + 8 * f.n, f.water.ground.data, 8 * f.n);
+    memcpy(to + 16 * f.n, f.soils, f.n * SOIL);
+    return 0;
+}
+
+# How many cells have a level, a ground or a soil that is not the copy's: those of the ring when `ring`, else the rest.
+fn changed(f: *Field, ring): i64 {
+    var was = f.kept + sizeof(PvShallowWater);
+    var count = 0;
+    var i = 0;
+    while (i < f.n) {
+        var x = i % f.water.nx;
+        var y = i / f.water.nx;
+        var outer = x == 0 || y == 0 || x == f.water.nx - 1 || y == f.water.ny - 1;
+        var as_it_was = load64(f.water.height.data + 8 * i) == load64(was + 8 * i)
+        && load64(f.water.ground.data + 8 * i) == load64(was + 8 * (f.n + i))
+        && memeq(f.soils + i * SOIL, was + 16 * f.n + i * SOIL, SOIL) == 1;
+        if (as_it_was == false && outer == ring) { count = count + 1; }
+        i = i + 1;
+    }
+    return count;
+}
+
+# The call returns `want` and changes no word of the grid, its cells or the soils.
+fn as_it_was(f: *Field, n, dt_s: f64, want, what: cstring): i64 {
+    var nx = f.water.nx;
+    var ny = f.water.ny;
+    keep(f);
+    assert_eq(vanaspati_soak_ground(grid(f), f.soils, n, dt_s), want, what);
+    assert_eq(memeq(grid(f), f.kept, sizeof(PvShallowWater)), 1, what);
+    f.water.nx = 5;
+    f.water.ny = 7;
+    assert_eq(changed(f, false) + changed(f, true), 0, what);
+    f.water.nx = nx;
+    f.water.ny = ny;
+    return 0;
+}
+
+# Refused, with every word as it was.
+fn refused(f: *Field, n, dt_s: f64, what: cstring): i64 {
+    return as_it_was(f, n, dt_s, VANASPATI_ERR_INVALID_PARAMETER, what);
+}
+
+# Refused with a grid said to be nx by ny, for `n` soils.
+fn refused_shape(f: *Field, nx, ny, n, what: cstring): i64 {
+    f.water.nx = nx;
+    f.water.ny = ny;
+    refused(f, n, 600.0, what);
+    f.water.nx = 5;
+    f.water.ny = 7;
+    return 0;
+}
+
+# Refused with the word `bits` in slot `slot` of cell `i`'s soil.
+fn refused_soil(f: *Field, i, slot, bits, what: cstring): i64 {
+    var place = f.soils + i * SOIL + 8 * slot;
+    var was = load64(place);
+    store64(place, bits);
+    refused(f, f.n, 600.0, what);
+    store64(place, was);
+    return 0;
+}
+
+# Every refusal, on a grid of 5 by 7 where all 15 inner cells would change.
+fn test_refusals(): i64 {
+    var f: Field;
+    field_init(&f, 5, 7);
+    refused_shape(&f, 2, 7, 14, "nx below 3");
+    refused_shape(&f, 5, 2, 10, "ny below 3");
+    refused_shape(&f, 0, 7, 0, "nx 0");
+    refused_shape(&f, 5, 0, 0, "ny 0");
+    refused_shape(&f, -5, -7, 35, "both below 0");
+    refused_shape(&f, -5, 7, -35, "nx below 0");
+    refused_shape(&f, 7, 7, 49, "more cells than the columns have");
+    refused_shape(&f, 7, 6, 35, "not nx ny");
+    refused_shape(&f, 5, 6, 34, "4 past nx ny");
+    refused_shape(&f, 5, 7, 34, "1 short of nx ny");
+    refused_shape(&f, 35, 1, 35, "one row");
+    refused(&f, 34, 600.0, "a soil too few");
+    refused(&f, 36, 600.0, "a soil too many");
+    refused(&f, 0, 600.0, "no soil");
+    refused(&f, -35, 600.0, "n below 0");
+    refused(&f, 0x4082C00000000000, 600.0, "n is an f64's bits");
+    # nx ny past 2^64, where what is left of it is n: 0, 9, 8 and 13.
+    refused_shape(&f, 0x100000000, 0x100000000, 0, "2^64 cells for none");
+    refused_shape(&f, 0x100000000, 0x100000000, 9, "2^64 cells for 9");
+    refused_shape(&f, 0x5555555555555558, 3, 8, "2^64 and 8 cells for 8");
+    refused_shape(&f, 0x38E38E38E38E38E5, 9, 13, "2 x 2^64 and 13 cells for 13");
+    refused_shape(&f, 0x7FFFFFFFFFFFFFFF, 0x7FFFFFFFFFFFFFFF, 1, "2^126 cells and more for 1");
+    # 2^41 cells, in columns said to be as long, are no count: they are refused before a soil is read. There is none.
+    f.water.nx = 1 << 21;
+    f.water.ny = 1 << 20;
+    f.water.height.len = 1 << 41;
+    f.water.ground.len = 1 << 41;
+    assert_eq(vanaspati_soak_ground(grid(&f), 0, 1 << 41, 600.0), VANASPATI_ERR_INVALID_PARAMETER, "2^41 cells");
+    f.water.nx = 5;
+    f.water.ny = 7;
+    f.water.ground.len = 35;
+    f.water.height.len = 34;
+    refused(&f, 35, 600.0, "a level too few");
+    f.water.height.len = 35;
+    f.water.ground.len = 34;
+    refused(&f, 35, 600.0, "a ground too few");
+    f.water.ground.len = 35;
+    refused(&f, 35, from_bits(NOT_A_NUMBER), "a time that is NaN");
+    refused(&f, 35, from_bits(INFINITE), "a time without end");
+    refused(&f, 35, from_bits(0xFFF0000000000000), "a time of -infinity");
+    refused(&f, 35, -1.0, "a time below 0");
+    refused(&f, 35, from_bits(0x8000000000000001), "a time just below 0");
+    # The last inner cell's soil, cell (3, 5), and the first's.
+    refused_soil(&f, 28, 0, 5, "a type past the last");
+    refused_soil(&f, 28, 0, -1, "a type before the first");
+    refused_soil(&f, 6, 0, 0x4000000000000000, "a type that is an f64's bits");
+    var slot = 1;
+    while (slot < 4) {
+        refused_soil(&f, 28, slot, NOT_A_NUMBER, "a soil's NaN");
+        refused_soil(&f, 28, slot, 0xFFF8000000000000, "a soil's NaN with a sign");
+        refused_soil(&f, 6, slot, INFINITE, "a soil's infinity");
+        refused_soil(&f, 28, slot, 0xFFF0000000000000, "a soil's -infinity");
+        refused_soil(&f, 28, slot, 0xBFF0000000000000, "a soil's -1");
+        refused_soil(&f, 28, slot, 0x8000000000000001, "a soil's word just below 0");
+        slot = slot + 1;
+    }
+    refused_soil(&f, 28, 1, 0, "a depth of 0");
+    refused_soil(&f, 28, 1, 0x8000000000000000, "a depth of -0.0");
+    # A cell that takes nothing has to have a soil all the same.
+    f.water.height.set_f(28, 0.5);
+    refused_soil(&f, 28, 0, 5, "no soil under dry ground");
+    f.water.height.set_f(28, from_bits(NOT_A_NUMBER));
+    refused_soil(&f, 28, 2, NOT_A_NUMBER, "a soil's NaN under a level that is one");
+    f.water.height.set_f(28, 1.05);
+    var type_was = load64(f.soils + 28 * SOIL);
+    store64(f.soils + 28 * SOIL, 5);
+    refused(&f, 35, 0.0, "no soil in no time");
+    store64(f.soils + 28 * SOIL, type_was);
+    # With all of it mended, and columns longer than the grid, the inner cells soak and no other.
+    f.water.height.len = 34;
+    assert_eq(f.water.height.push_f(1.05), 1, "a level put back");
+    assert_eq(f.water.height.push_f(7.0), 1, "and one past the grid");
+    keep(&f);
+    assert_eq(vanaspati_soak_ground(grid(&f), f.soils, 35, 600.0), VANASPATI_ERR_NONE, "none");
+    assert_eq(changed(&f, false), 15, "every inner cell has changed");
+    assert_eq(changed(&f, true), 0, "and none of the ring");
+    same(f.water.height.at(35), 7.0, "nor what is past the grid");
+    PvShallowWater_drop(grid(&f));
+    return 0;
+}
+
+# What is left alone, with VANASPATI_ERR_NONE.
+fn test_left_alone(): i64 {
+    var f: Field;
+    field_init(&f, 5, 7);
+    # The ring's soils are no soils, and its levels and ground no numbers: nobody reads them.
+    var i = 0;
+    while (i < 35) {
+        if (i % 5 == 0 || i % 5 == 4 || i < 5 || i >= 30) {
+            memset(f.soils + i * SOIL, 0xFF, SOIL);
+            f.water.height.set_f(i, from_bits(0xFFF8000000000001));
+            f.water.ground.set_f(i, from_bits(0x7FF0000000000001));
+        }
+        i = i + 1;
+    }
+    as_it_was(&f, 35, 0.0, VANASPATI_ERR_NONE, "no time");
+    as_it_was(&f, 35, -0.0, VANASPATI_ERR_NONE, "a time of -0.0");
+    # Eight inner cells take nothing, and the seven beside them soak: cells 6 to 8, 11 to 13 and so on to 28.
+    f.water.height.set_f(6, from_bits(NOT_A_NUMBER));
+    f.water.height.set_f(8, from_bits(INFINITE));
+    f.water.height.set_f(12, from_bits(0xFFF0000000000000));
+    f.water.ground.set_f(16, from_bits(0xFFF8000000000000));
+    f.water.ground.set_f(18, from_bits(0xFFF0000000000000));
+    f.water.height.set_f(22, 1.0);                              # as high as the ground
+    f.water.height.set_f(26, 0.5);                              # below it, as pravash's dry shore is
+    var full: *VanaspatiSoilWater = soil_at(&f, 28);
+    full.water_content_mm = full.saturation_mm + 10.0;
+    keep(&f);
+    assert_eq(vanaspati_soak_ground(grid(&f), f.soils, 35, 600.0), VANASPATI_ERR_NONE, "none");
+    assert_eq(changed(&f, true), 0, "the ring as it was");
+    assert_eq(changed(&f, false), 7, "seven cells soak");
+    i = 6;
+    while (i < 29) {
+        var s: *VanaspatiSoilWater = soil_at(&f, i);
+        var inner = i % 5 != 0 && i % 5 != 4;
+        if (inner && i % 2 == 1) { less(s.field_capacity_mm, s.water_content_mm, "a soil beside one that is left"); }
+        if (inner && i % 2 == 0 && i != 28) { same(s.water_content_mm, s.field_capacity_mm, "a soil that is left"); }
+        i = i + 1;
+    }
+    # The sign of a level of 0 above ground below 0 is a bit too, and no time and no room keep it.
+    f.water.height.fill_f(-0.0);
+    f.water.ground.fill_f(-1.0);
+    as_it_was(&f, 35, 0.0, VANASPATI_ERR_NONE, "a level of -0.0 in no time");
+    i = 0;
+    while (i < 35) {
+        var s: *VanaspatiSoilWater = soil_at(&f, i);
+        s.water_content_mm = s.saturation_mm;
+        i = i + 1;
+    }
+    as_it_was(&f, 35, 600.0, VANASPATI_ERR_NONE, "a level of -0.0 over a full soil");
+    PvShallowWater_drop(grid(&f));
+    return 0;
+}
+
+# In an hour an empty soil of a metre under deep water takes what the core's infiltration has for its room, whose
+# formula this is: two numbers less than one ulp from the same one, which is below 512, are less than 2^-43 apart. The
+# level is from 8 to 16, where an ulp is 2^-49. Its own error is less than one, that of the f64s it is held to half of
+# one and a little: they are less than two apart.
+fn test_the_cores_rate(): i64 {
+    var f: Field;
+    field_init(&f, 3, 3);
+    var kind = 0;
+    while (kind < 5) {
+        var s: *VanaspatiSoilWater = soil_at(&f, 4);
+        *s = vanaspati_soil_water_new(kind, 1.0);
+        s.water_content_mm = 0.0;
+        f.water.height.set_f(4, 11.0);
+        assert_eq(vanaspati_soak_ground(grid(&f), f.soils, 9, 3600.0), VANASPATI_ERR_NONE, "none");
+        var rate: f64 = vanaspati_infiltration_rate(kind, s.saturation_mm, 1000.0, 1000000.0);
+        assert(rate < 512.0, "below 512");
+        var name = vanaspati_soil_type_name(kind);
+        near(s.water_content_mm, rate, 0.00000000000011368683772161603, name);
+        near(f.water.height.at(4), 11.0 - rate / 1000.0, 0.000000000000003552713678800501, name);
+        kind = kind + 1;
+    }
+    PvShallowWater_drop(grid(&f));
+    return 0;
+}
+
+# ── the balance ─────────────────────────────────────────────────────────────────────────────────────────────────────
+# A cell's water is 1000 levels and a content, in mm. Where both are at least 1 and below 2048 each is a whole number
+# of units of 2^-52, and sums of them are exact in 64 bits: whole 2^64s fall away, and a difference is small.
+
+# How many numbers were not of that size.
+var outside = 0;
+
+# x in units of 2^-52, for 1 <= x < 2048.
+fn units(x: f64): i64 {
+    var bits = load64(&x);
+    if (bits < 0x3FF0000000000000 || bits >= 0x40A0000000000000) { outside = outside + 1; }
+    return ((bits & 0xFFFFFFFFFFFFF) | 0x10000000000000) << ((bits >> 52) - 1023);
+}
+
+# How far the f64s about x are apart, in the same units: at x and below it no more than this.
+fn apart(x: f64): i64 {
+    return 1 << ((load64(&x) >> 52) - 1023);
+}
+
+# The size of a number of units.
+fn size(x): i64 {
+    if (x < 0) { return 0 - x; }
+    return x;
+}
+
+# What the inner cells went through: how many cells soaked, what each had to stop at, the units that rounding has made
+# or taken, and the most that it may have.
+struct Tally { cells; by_level; by_room; by_rate; off; most; }
+
+# Soaks for `dt_s`, and holds every cell to this. The exact level h* and content w* have 1000 h* + w* = 1000 h + w, and
+# each answer is less than the space between two f64s from its own. h* is at most h, and what is given for w* is at
+# least it or next below it: so the water differs by less than 1000 apart(h) + apart(w). A cell whose level is the
+# ground, or whose soil is full, has one number that is exact, and so the other's space alone.
+fn soak(f: *Field, dt_s: f64, t: *Tally): i64 {
+    keep(f);
+    var levels = f.kept + sizeof(PvShallowWater);
+    var soils = levels + 16 * f.n;
+    var wrong = 0;
+    assert_eq(vanaspati_soak_ground(grid(f), f.soils, f.n, dt_s), VANASPATI_ERR_NONE, "none");
+    var i = 0;
+    while (i < f.n) {
+        var x = i % f.water.nx;
+        var inner = x > 0 && x < f.water.nx - 1 && i >= f.water.nx && i < f.n - f.water.nx;
+        var s: *VanaspatiSoilWater = soil_at(f, i);
+        var was: *VanaspatiSoilWater = soil_in(soils, i);
+        var h: f64 = from_bits(load64(levels + 8 * i));
+        var ground: f64 = f.water.ground.at(i);
+        if (inner && ground < h && was.water_content_mm < was.saturation_mm) {
+            var level: f64 = f.water.height.at(i);
+            var over = units(level) - units(ground);
+            var room = units(s.saturation_mm) - units(s.water_content_mm);
+            var off = 1000 * (units(level) - units(h)) + units(s.water_content_mm) - units(was.water_content_mm);
+            var most = 1000 * apart(h) + apart(s.water_content_mm);
+            if (over == 0) {
+                most = most - 1000 * apart(h);
+                t.by_level = t.by_level + 1;
+            } elif (room == 0) {
+                most = most - apart(s.water_content_mm);
+                t.by_room = t.by_room + 1;
+            } else {
+                t.by_rate = t.by_rate + 1;
+            }
+            var back = units(level) > units(h) || units(s.water_content_mm) < units(was.water_content_mm);
+            if (over < 0 || room < 0 || back || size(off) >= most) { wrong = wrong + 1; }
+            t.cells = t.cells + 1;
+            t.off = t.off + off;
+            t.most = t.most + most;
+        } elif (load64(f.water.height.data + 8 * i) != load64(&h) || memeq(s, was, SOIL) != 1) {
+            wrong = wrong + 1;
+        }
+        i = i + 1;
+    }
+    assert_eq(wrong, 0, "no cell makes or loses water, falls below its ground or passes saturation");
+    assert_eq(outside, 0, "levels and contents are at least 1 and below 2048");
+    return 0;
+}
+
+# All the water of the inner cells, in units.
+fn all_water(f: *Field): i64 {
+    var sum = 0;
+    var y = 1;
+    while (y < f.water.ny - 1) {
+        var x = 1;
+        while (x < f.water.nx - 1) {
+            var i = y * f.water.nx + x;
+            var s: *VanaspatiSoilWater = soil_at(f, i);
+            sum = sum + 1000 * units(f.water.height.at(i)) + units(s.water_content_mm);
+            x = x + 1;
+        }
+        y = y + 1;
+    }
+    return sum;
+}
+
+# Adds 2^-10 m of rain to every cell, which is exact on a level from 1 m to 2 m. Returns how much that is on the 100
+# inner cells, in units.
+fn rain(f: *Field): i64 {
+    var i = 0;
+    while (i < f.n) {
+        f.water.height.set_f(i, f.water.height.at(i) + 0.0009765625);
+        i = i + 1;
+    }
+    return 100 * 1000 * (1 << 42);
+}
+
+# 12 by 12 cells on uneven ground from 1 m to 1.75 m, the soils of four depths and from 5% to all but full, so that
+# within five hours of the same rain sands take it all, shallow soils fill and clays are too slow.
+fn uneven(f: *Field): i64 {
+    field_init(f, 12, 12);
+    var i = 0;
+    while (i < f.n) {
+        var ground: f64 = 1.0 + f64_from(i * 37 % 97) / 128.0;
+        f.water.ground.set_f(i, ground);
+        f.water.height.set_f(i, ground);
+        var s: *VanaspatiSoilWater = soil_at(f, i);
+        *s = vanaspati_soil_water_new(i % 5, 0.25 * f64_from(1 << (i / 5 % 4)));
+        s.water_content_mm = s.saturation_mm * f64_from(1 + i * 7 % 19) / 20.0;
+        i = i + 1;
+    }
+    return 0;
+}
+
+# An hour of rain and four without, a minute at a time.
+fn test_no_water_is_lost(): i64 {
+    var f: Field;
+    var t: Tally;
+    memset(&t, 0, sizeof(Tally));
+    uneven(&f);
+    var before = all_water(&f);
+    var fell = 0;
+    var minute = 0;
+    while (minute < 300) {
+        if (minute < 60) { fell = fell + rain(&f); }
+        soak(&f, 60.0, &t);
+        minute = minute + 1;
+    }
+    assert_eq(all_water(&f) - before - fell, t.off, "what stands and what soaked in is what fell");
+    assert(size(t.off) < t.most, "but for less than the f64s are apart");
+    assert(t.most < 1 << 26, "which is less than 2^-26 mm in all");
+    assert(t.by_level > 1000, "cells took all that stood on them");
+    assert(t.by_room > 5, "cells were filled");
+    assert(t.by_rate > 5000, "cells were too slow");
+    assert_eq(t.by_level + t.by_room + t.by_rate, t.cells, "every cell stopped at one of the three");
+    PvShallowWater_drop(grid(&f));
+    return 0;
+}
+
+# The same on water that pravash moves: rain, then this, then its step. What its step makes of the inner cells' water is
+# its own, and is left out of the balance.
+fn test_with_pravash(): i64 {
+    var f: Field;
+    var t: Tally;
+    memset(&t, 0, sizeof(Tally));
+    uneven(&f);
+    f.water.damping = 1.0;
+    f.water.use_riemann = 1;
+    var before = all_water(&f);
+    var fell = 0;
+    var moved = 0;
+    var steps = 0;
+    var round = 0;
+    while (round < 100) {
+        fell = fell + rain(&f);
+        soak(&f, 30.0, &t);
+        var soaked = all_water(&f);
+        var stepped, why = f.water.step(0.05);
+        if (stepped == Ok) { steps = steps + 1; }
+        moved = moved + all_water(&f) - soaked;
+        round = round + 1;
+    }
+    assert_eq(steps, 100, "pravash takes every grid it is given back");
+    assert_eq(all_water(&f) - before - fell - moved, t.off, "what is no step's doing is what fell");
+    assert(size(t.off) < t.most, "but for less than the f64s are apart");
+    assert(t.by_level > 100 && t.by_rate > 100, "cells of both kinds");
+    PvShallowWater_drop(grid(&f));
+    return 0;
+}
+
+# ── the event ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# How many events a call sends that works its answer.
+#ifdef VANASPATI_LOGGING
+const EVENTS_A_CALL = 1;
+#else
+const EVENTS_A_CALL = 0;
+#endif
+var events = 0;
+var events_right = 0;
+var event_said: cstring = "vanaspati: fluids: soak_ground cells=9 dt_s=600 cells_soaked=1";
+
+# sakshi's hook: counts the events, and those with this text.
+fn on_event(ts, level, category, msg, n, fields): i64 {
+    var text = event_said;
+    events = events + 1;
+    if (level == SK_TRACE && n == strlen(text) && memeq(msg, text, n) == 1) { events_right = events_right + 1; }
+    return 0;
+}
+
+# Soaks for 600 s, and holds the event to `text`.
+fn soaks(f: *Field, text: cstring): i64 {
+    events = 0;
+    events_right = 0;
+    event_said = text;
+    assert_eq(vanaspati_soak_ground(grid(f), f.soils, f.n, 600.0), VANASPATI_ERR_NONE, "none");
+    assert_eq(events, EVENTS_A_CALL, "one event a call");
+    assert_eq(events_right, EVENTS_A_CALL, text);
+    return 0;
+}
+
+# One event a call, and none for a refusal.
+fn test_event(): i64 {
+    var f: Field;
+    field_init(&f, 3, 3);
+    assert_eq(sakshi_set_emit_hook(&on_event), 0, "the suite's own hook");
+    var level = sakshi_get_level();
+    sakshi_set_level(SK_TRACE);
+    assert_eq(vanaspati_soak_ground(grid(&f), f.soils, 9, 600.0), VANASPATI_ERR_NONE, "none");
+    assert_eq(events, EVENTS_A_CALL, "one event a call");
+    assert_eq(events_right, EVENTS_A_CALL, "and its text");
+    assert_eq(vanaspati_soak_ground(grid(&f), f.soils, 9, -1.0), VANASPATI_ERR_INVALID_PARAMETER, "refused");
+    assert_eq(events, EVENTS_A_CALL, "no event for a refusal");
+    # One of the 15 inner cells is left alone, and so 14 are counted.
+    var g: Field;
+    field_init(&g, 5, 7);
+    g.water.height.set_f(6, from_bits(NOT_A_NUMBER));
+    soaks(&g, "vanaspati: fluids: soak_ground cells=35 dt_s=600 cells_soaked=14");
+    field_init(&g, 5, 7);
+    g.water.height.set_f(6, 1.0);
+    soaks(&g, "vanaspati: fluids: soak_ground cells=35 dt_s=600 cells_soaked=14");
+    PvShallowWater_drop(grid(&g));
+    sakshi_set_level(level);
+    PvShallowWater_drop(grid(&f));
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    row_init();
+    test_group("fluids");
+    turns_cell();
+    turns_greatest();
+    turns_all_three();
+    turns_ground();
+    test_guards();
+    test_refusals();
+    test_left_alone();
+    test_the_cores_rate();
+    test_no_water_is_lost();
+    test_with_pravash();
+    test_event();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

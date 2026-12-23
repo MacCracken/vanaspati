@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-23
+
+The bridges: three optional bundles that stand on badal, ushma and pravash themselves. The core is as it was. It needs
+the standard library alone, and no name, signature or value of 2.0.1 has changed. [The guide](docs/guides/bridges.md) has
+a manifest and a program for each, [ADR 004](docs/adr/004-bridges.md) the reasons.
+
+### Added
+- **weather**, the bundle `dist/vanaspati-weather.cyr`, on badal 2.0.0:
+  - `vanaspati_air_from_state` — a badal state's temperature, vapour pressure deficit, humidity and pressure, in the
+    units and under the names of the core's parameters
+  - `vanaspati_daily_net_radiation` — a day's net radiation (MJ/m²) from its sunshine, by FAO-56 Eq. 11 and 37 to 40, the
+    argument that `penman_monteith_et` and `reference_et` want first
+- **thermo**, the bundle `dist/vanaspati-thermo.cyr`, on ushma 2.0.1:
+  - `vanaspati_soil_material` — a soil's conductivity, specific heat and density at the water it holds, by CLM5.0, as a
+    material of ushma
+  - `vanaspati_soil_grid_update` — gives them to an ushma grid when the water has changed
+  - `vanaspati_soil_grid_celsius`, `vanaspati_soil_grid_kelvin` — the soil's temperature at a depth of that grid
+- **fluids**, the bundle `dist/vanaspati-fluids.cyr`, on pravash 2.0.1:
+  - `vanaspati_soak_ground` — water that stands on pravash's ground soaks into a soil in each cell, by the rate, the
+    water and the room there is; what leaves the one is in the other
+- **herbivory**: `biomass_pool_remove_forage` — animals eat what they want of what they can reach, and leave what they
+  spare; the pool changes, and what each organ lost comes back
+- **wide**: a quotient and a square root, for the net radiation next to its roots
+- Examples `year` (a meadow through a year with badal and ushma), `slope` (a shower on a slope, with pravash) and `herd`
+  (cattle on a hectare of grass)
+
+### Changed
+- **bridge**: the comments say where a partner's unit is another: percent, kelvins, radians, mm a day. No code changed
+- `lib/` holds badal, hisab, ushma and pravash too, at the tags of `cyrius.cyml`. A program that takes the core alone
+  vendors and compiles none of them. On x86_64 with `dce = true`, one that uses nothing new is the same to the byte.
+  `lib/` is 6.4 MB larger, and the clone of the tag that `cyrius deps` keeps about 8.5 MB, since git's packed copy of it
+  is there too
+- `cyrius distlib --all` makes the bundles. It exits 1, since a bridge does not compile alone; `--check` exits 0
+- `scripts/gates.sh` holds the lock to the partners' tags, which takes a network or cyrius's cache; builds the bundles
+  together, and each bridge as the guide's reader has it, on three targets; and has suites, truth rows, a sweep, fuzzing
+  and benches for every bridge
+- `scripts/version-bump.sh` says why a bundle does not compile, and exits 1; Ctrl-C ends what `scripts/gates.sh` started
+- **logging**: the comment and the README say that sakshi's lines, on stderr or in a file, cut a long event
+
 ## [2.0.1] - 2026-12-23
 
 The points that 2.0.0 left open are settled by their sources, and an audit of the whole library found functions that

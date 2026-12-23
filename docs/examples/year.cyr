@@ -1,0 +1,147 @@
+# year.cyr — a meadow through a year of weather, on badal and ushma: each day's air gives net radiation and
+# evapotranspiration, the soil's water changes with rain, and with it how fast warmth goes down; the soil's temperature
+# then drives its carbon. From the repository's root:
+#
+#     cyrius build docs/examples/year.cyr build/year && ./build/year
+#
+# It prints year.expected on every target. The weather is made up: no measured year.
+
+include "lib/hisab.cyr"             # in a project of your own, docs/guides/bridges.md: no include is needed
+include "lib/badal.cyr"
+include "lib/ushma.cyr"
+include "dist/vanaspati.cyr"
+include "dist/vanaspati-weather.cyr"
+include "dist/vanaspati-thermo.cyr"
+include "lib/fmt.cyr"
+
+const LATITUDE_DEG = 51.0;
+const NODES = 81;                   # of the soil's column, which goes down 4 m
+const HOURS = 24;
+
+fn say(s: cstring): i64 {
+    return print(s, strlen(s));
+}
+
+# Prints x with `places` decimals, then `after`.
+fn show(x: f64, places, after: cstring): i64 {
+    fmt_float(load64(&x), places);
+    return say(after);
+}
+
+# The day's mean temperature (K): from 2 degrees C on day 15 to 18 on day 197, in a straight line up and down.
+fn mean_kelvin(day): f64 {
+    var from = day - 15;
+    if (from < 0) { from = from + 365; }
+    if (from > 182) { from = 365 - from; }
+    var share: f64 = f64_from(from);
+    return 275.15 + share * (16.0 / 182.5);
+}
+
+fn main() {
+    alloc_init();
+    var latitude_rad: f64 = LATITUDE_DEG * 0.017453292519943295;   # badal's angles are in radians
+    var err: BadalError;
+
+    # A metre of loam under grass, and 4 m of its warmth from the surface down, at 10 degrees C to begin with. The air
+    # warms its left end; nothing comes through the bottom.
+    var soil: VanaspatiSoilWater = vanaspati_soil_water_new(VANASPATI_SOIL_TYPE_LOAM, 1.0);
+    var carbon: VanaspatiSoilCarbon = vanaspati_soil_carbon_grassland();
+    var matter: UsMaterial;
+    if (vanaspati_soil_material(&soil, &matter) != VANASPATI_ERR_NONE) { return 1; }
+    var top: UsBoundaryCondition;
+    var bottom: UsBoundaryCondition;
+    us_boundary_convective(&top, 15.0, 283.15, matter.conductivity);
+    us_boundary_insulated(&bottom);
+    var ground: UsGrid1D;
+    var made, why = us_grid1d_new(&ground, NODES, 4.0, us_material_diffusivity(&matter), 283.15, &top, &bottom);
+    if (made == Err) { return 1; }
+
+    var carbon_before: f64 = vanaspati_soil_carbon_total(&carbon);
+    var water_before: f64 = soil.water_content_mm;
+    var rained: f64 = 0.0;
+    var ran_off: f64 = 0.0;
+    var drained: f64 = 0.0;
+    var evaporated: f64 = 0.0;
+    var litter: f64 = 0.0;
+    var respired: f64 = 0.0;
+    say("day   air C   net MJ   ET mm   soil mm   0.1 m C   2 m C\n");
+    var day = 1;
+    while (day <= 365) {
+        var state: BadalAtmosphericState;
+        if (badal_atmospheric_state_new(&state, mean_kelvin(day), 101325.0, 75.0, 0.0, &err) != 0) { return 1; }
+        var rain: f64 = 0.0;                                       # mm: one day in four, with fewer hours of sun
+        var sunny: f64 = 0.5;                                      # of the hours of daylight
+        if (day % 4 == 0) {
+            rain = 8.0;
+            sunny = 0.1;
+        }
+
+        # What the weather asks of the meadow. Two thirds of it goes through the leaves.
+        var above: f64 = badal_extraterrestrial_radiation_daily(latitude_rad, day);
+        var sun: f64 = (0.25 + 0.5 * sunny) * above;               # FAO-56, Eq. 35
+        var net: f64 = vanaspati_daily_net_radiation(&state, sun, above, 0.23);
+        var air: VanaspatiAir = vanaspati_air_from_state(&state);
+        var et: f64 = vanaspati_penman_monteith_et(net, 0.0, air.temp_celsius, air.vpd_kpa, 2.0, 70.0,
+          air.pressure_kpa);
+        var flux: VanaspatiWaterFluxes = vanaspati_daily_water_balance(&soil, rain, et * 2.0 / 3.0, et / 3.0);
+        rained = rained + flux.rainfall_mm;
+        ran_off = ran_off + flux.runoff_mm;
+        drained = drained + flux.drainage_mm;
+        evaporated = evaporated + flux.transpiration_mm + flux.evaporation_mm;
+
+        # The soil conducts by the water it holds now, and then takes the day's warmth or cold, hour by hour.
+        if (vanaspati_soil_grid_update(&ground, &soil) != VANASPATI_ERR_NONE) { return 1; }
+        var face: *UsBoundaryCondition = us_grid1d_left(&ground);
+        face.t_fluid = state.temperature_k;
+        var hour = 0;
+        while (hour < HOURS) {
+            var stepped, trouble = us_grid1d_step_crank_nicolson(&ground, 3600.0);
+            if (stepped == Err) { return 1; }
+            hour = hour + 1;
+        }
+
+        # What lives in the soil works by its temperature a hand's breadth down.
+        var warm: f64 = vanaspati_soil_grid_celsius(&ground, 0.1);
+        var wet: f64 = soil.water_content_mm / soil.saturation_mm;
+        var decay: VanaspatiSomFluxes = vanaspati_daily_som_turnover(&carbon, 0.001, warm, wet);
+        litter = litter + 0.001;
+        respired = respired + decay.heterotrophic_respiration;
+
+        if (day % 30 == 15) {
+            if (day < 100) { say(" "); }
+            print_num(day);
+            say("   ");
+            show(air.temp_celsius, 1, "   ");
+            show(net, 2, "   ");
+            show(flux.transpiration_mm + flux.evaporation_mm, 2, "   ");
+            show(soil.water_content_mm, 1, "   ");
+            show(warm, 2, "   ");
+            show(vanaspati_soil_grid_celsius(&ground, 2.0), 2, "\n");
+        }
+        day = day + 1;
+    }
+
+    # Nothing is lost: what fell went somewhere, and so did the carbon.
+    say("Rain ");
+    show(rained, 0, " mm: ");
+    show(ran_off, 1, " ran off, ");
+    show(drained, 1, " drained, ");
+    show(evaporated, 1, " went to the air, ");
+    show(soil.water_content_mm - water_before, 1, " more in the soil\n");
+    var water_off: f64 = rained - ran_off - drained - evaporated - (soil.water_content_mm - water_before);
+    var carbon_after: f64 = vanaspati_soil_carbon_total(&carbon);
+    say("Carbon ");
+    show(litter, 3, " kg/m2 of litter: ");
+    show(respired, 3, " breathed out, ");
+    show(carbon_after - carbon_before, 3, " kept\n");
+    var carbon_off: f64 = litter - respired - (carbon_after - carbon_before);
+    if (f64_abs(water_off) > 0.000000001 || f64_abs(carbon_off) > 0.000000001) {
+        say("A balance does not close\n");
+        return 1;
+    }
+    say("Both balances close\n");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

@@ -127,6 +127,91 @@ fn vanaspati_total_biomass_removed(leaf_kg: f64, stem_kg: f64, root_kg: f64, rep
     return total;
 }
 
+# What an animal can get at of an organ of `mass_kg` (kg), in tenths of a kg: `tenths` of its mass, and 0 for a mass of
+# 0 or below. NaN for a mass that is NaN or an infinity of either sign, which has no shares. With no tenths the organ is
+# out of reach, and its mass is not looked at.
+#must_use
+fn _vanaspati_forage(mass_kg: f64, tenths): VanaspatiNum {
+    if (tenths == 0) { return _vanaspati_zero(); }
+    var mass = _vanaspati_n(mass_kg);
+    if (mass.e >= _VANASPATI_E_INF) { return _vanaspati_nan(); }
+    if (_vanaspati_none(mass)) { return _vanaspati_zero(); }
+    return mass * _vanaspati_i(tenths);
+}
+
+# What is left (kg) of an organ of `mass_kg` (kg) that animals can get at `tenths` of, when of `there` in reach, all
+# organs together, `left` is left: m ((10 - v) R + v S) / (10 R), in which no two terms cancel. Both are in tenths of a
+# kg, and `there` is above 0. An organ out of reach, or of 0 or below, is as it was.
+#must_use
+fn _vanaspati_ungrazed(mass_kg: f64, tenths, there: VanaspatiNum, left: VanaspatiNum): f64 {
+    if (tenths == 0 || _vanaspati_no(mass_kg)) { return mass_kg; }
+    var kept = there * _vanaspati_i(10 - tenths) + left * _vanaspati_i(tenths);
+    return _vanaspati_f(_vanaspati_n(mass_kg) * kept / (there * _vanaspati_i(10)));
+}
+
+# Animals of a type eat `wanted_kg` (kg) of what they can get at of a plant or a stand, and stop when `spared_kg` (kg)
+# of that is left. Returns what each organ lost (kg), and takes it from the pool. In reach is R, the sum of each organ's
+# mass m times its vanaspati_organ_vulnerability v; E = min(wanted, R - spared) of it is eaten, and an organ loses
+# m v E / R. The shares are the library's own. Each call works R from what the last one left, so that in turn they
+# settle on `spared_kg`.
+#
+# It is the counterpart of jantu's foraging. What its animals leave behind is a density (Brown 1988, as jantu has it):
+# `spared_kg` is jnt64_giving_up_density times the patch's area (m2). That function wants the ungrazed stand as its
+# patch quality (kg/m2 of what they can get at). With the stand of the day there, what is spared would sink with every
+# meal.
+#
+# Nothing is eaten, and four zeros are returned, when `wanted_kg` is 0 or below, when nothing is in reach, or when
+# `spared_kg` is all of that or more. An infinite `wanted_kg` takes all but what is spared, and a `spared_kg` below 0
+# spares nothing. An organ of 0 or below gives nothing and stays as it is, and one out of reach is not looked at, NaN
+# or not. NaN, all four, with the pool as it was, for a value that is no type, for a NaN in one of the amounts, or for
+# an organ in reach that is NaN or an infinity of either sign, whatever is wanted: no call makes a pool NaN.
+#must_use
+fn vanaspati_biomass_pool_remove_forage(p: *VanaspatiBiomassPool, herbivory_type, wanted_kg: f64,
+  spared_kg: f64): VanaspatiOrgans {
+    if (herbivory_type < 0 || herbivory_type > VANASPATI_HERBIVORY_TYPE_ROOT_FEEDING) {
+        return _vanaspati_organs(F64_NAN, F64_NAN, F64_NAN, F64_NAN);
+    }
+    var leaf, stem, fruit = _vanaspati_reach(herbivory_type);
+    var root = 10 - leaf - stem - fruit;
+
+    # Masses are in tenths of a kg from here on, in which each is exact.
+    var ten = _vanaspati_i(10);
+    var a = _vanaspati_forage(p.leaf_kg, leaf);
+    var b = _vanaspati_forage(p.stem_kg, stem);
+    var c = _vanaspati_forage(p.root_kg, root);
+    var d = _vanaspati_forage(p.reproductive_kg, fruit);
+    var there = _vanaspati_sum(a, b, c, d);
+    var wanted = _vanaspati_n(wanted_kg) * ten;
+    var left = _vanaspati_n(spared_kg) * ten;
+    if (_vanaspati_is_nan(there) || _vanaspati_is_nan(wanted) || _vanaspati_is_nan(left)) {
+        return _vanaspati_organs(F64_NAN, F64_NAN, F64_NAN, F64_NAN);
+    }
+    if (_vanaspati_none(left)) { left = _vanaspati_zero(); }
+
+    # What is eaten and what is left are each one of the amounts given, or all in reach less the other, cut once.
+    var eaten = _vanaspati_sum_five(a, b, c, d, _vanaspati_neg(left));
+    if (_vanaspati_none(wanted) || _vanaspati_none(eaten)) { return _vanaspati_organs(0.0, 0.0, 0.0, 0.0); }
+    if (_vanaspati_lt(wanted, eaten)) {
+        eaten = wanted;
+        left = _vanaspati_sum_five(a, b, c, d, _vanaspati_neg(wanted));
+    }
+
+    var all = there * ten;
+    var o: VanaspatiOrgans;
+    o.leaf = _vanaspati_f(a * eaten / all);
+    o.stem = _vanaspati_f(b * eaten / all);
+    o.root = _vanaspati_f(c * eaten / all);
+    o.reproductive = _vanaspati_f(d * eaten / all);
+    p.leaf_kg = _vanaspati_ungrazed(p.leaf_kg, leaf, there, left);
+    p.stem_kg = _vanaspati_ungrazed(p.stem_kg, stem, there, left);
+    p.root_kg = _vanaspati_ungrazed(p.root_kg, root, there, left);
+    p.reproductive_kg = _vanaspati_ungrazed(p.reproductive_kg, fruit, there, left);
+    _vanaspati_trace_of("herbivory: remove_forage", "herbivory_type", vanaspati_herbivory_type_name(herbivory_type),
+      "wanted spared leaf_lost stem_lost root_lost repro_lost", wanted_kg, spared_kg, o.leaf, o.stem, o.root,
+      o.reproductive);
+    return o;
+}
+
 # What defoliation does to growth, as a multiple of an undamaged plant's: a hump that a light grazing earns, 1 + 8 c d
 # (0.5 - d) up to d = 0.5, and a straight fall from there, 1 + c (1 - 2 d). It is 1 + c/2 at a quarter, 1 at a half and
 # 1 - c for a plant stripped bare. The curve is the library's own. McNaughton (1979) has moderate grazing raise growth

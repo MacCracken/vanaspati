@@ -39,7 +39,7 @@ vanaspati/
 │   └── season.cyr         — season enum, daylight hours, growth modifiers
 │
 ├── Other libraries
-│   ├── bridge.cyr         — 20+ adapter functions for badal, ushma, pravash, jantu
+│   ├── bridge.cyr         — 20+ adapter functions for badal, ushma, pravash, jantu, on plain numbers
 │   └── soorat.cyr         — records for drawing
 │
 ├── Infrastructure
@@ -50,11 +50,18 @@ vanaspati/
 │   ├── error.cyr          — error codes and their messages
 │   └── logging.cyr        — log events, compiled with VANASPATI_LOGGING
 │
-└── vanaspati.cyr          — includes them all, in the order of cyrius.cyml
+├── vanaspati.cyr          — includes all of the above, in the order of cyrius.cyml
+│
+└── Bridges, each a bundle of its own beside the core
+    ├── weather.cyr        — on badal: a state's air in the core's units, a day's net radiation
+    ├── thermo.cyr         — on ushma: a soil's heat properties, its temperature at a depth of ushma's grid
+    └── fluids.cyr         — on pravash: water that stands on the ground soaks into the soil
 ```
 
-`dist/vanaspati.cyr` is all of `src/` in one file, made by `cyrius distlib`. A consumer names it in the `modules` of its
-`cyrius.cyml`, finds it as `lib/vanaspati.cyr`, and includes that.
+`dist/vanaspati.cyr` is all of `src/` but the bridges in one file. A consumer names it in the `modules` of its
+`cyrius.cyml`, finds it as `lib/vanaspati.cyr`, and includes that. A bridge is `dist/vanaspati-<name>.cyr`, named beside
+it, after the library it stands on ([the guide](../guides/bridges.md), [ADR 004](../adr/004-bridges.md)). `cyrius distlib
+--all` makes them all.
 
 ## Data flow
 
@@ -72,6 +79,15 @@ Consumer (kiran, joshua, jantu)
     └─ Season: vanaspati_growth_modifier_at(day, latitude)
 ```
 
+With the bridges, a day of the weather reaches the plant and the soil through the partners' own records:
+
+```text
+badal    BadalAtmosphericState ─→ vanaspati_air_from_state, vanaspati_daily_net_radiation ─→ evapotranspiration, stomata
+pravash  PvShallowWater        ─→ vanaspati_soak_ground            ─→ VanaspatiSoilWater, and the water's level
+ushma    UsGrid1D              ←─ vanaspati_soil_grid_update       ←─ VanaspatiSoilWater
+         UsGrid1D              ─→ vanaspati_soil_grid_celsius, _kelvin ─→ decomposition, respiration, roots, phenology
+```
+
 Inside a function: the f64 arguments become `VanaspatiNum`s, the formula is worked in those, and the result is rounded to
 an f64 once. A function that needs another's result takes its unrounded form, a private `_vanaspati_` function.
 
@@ -80,22 +96,29 @@ an f64 once. A function that needs another's result takes its unrounded form, a 
 ```text
 scripts/truth/model.py   every formula from its definition, in MPFR; reads neither the port nor the Rust crate
 scripts/truth/gen.py     → tests/golden/rows.bin, tests/golden_calls.cyr   → tests/golden.tcyr   each number returned
+scripts/truth/<bridge>.py, by gen.py → tests/golden/<bridge>.bin           → tests/golden_<bridge>.tcyr   the bridges'
 scripts/truth/num.py     → tests/golden/num.bin                            → tests/num.tcyr      the arithmetic
 scripts/truth/wide.py    → tests/golden/wide.bin                           → tests/wide.tcyr     the wide arithmetic
 scripts/truth/drawing.py → tests/drawing_rows.cyr                          → tests/soorat.tcyr   the drawing records
-scripts/truth/example.py → docs/examples/basic.expected                                          the example's text
+scripts/truth/example.py → docs/examples/basic.expected, herd.expected                          the examples' texts
 tests/flush.tcyr         gen.py's rows again, with subnormal f64s flushed to zero by the processor
 tests/edges.tcyr         every threshold at it and on both sides of it; tests/guards.cyr: NaN, infinity, 0 and -1 for each argument
 tests/<module>.tcyr      1.0.1's scenarios      the other suites, such as json, limits and owned: what is not one number
-tests/vanaspati.fcyr     random and damaged arguments      tests/vanaspati.bcyr   1.0.1's 100 benches
+tests/vanaspati.fcyr     random and damaged arguments      tests/vanaspati.bcyr   1.0.1's 100 benches and the later ones
+tests/<bridge>.tcyr, .fcyr, .bcyr   the same of a bridge   tests/bundles.cyr      the partners', the core's and the bridges' bundles together
 ```
+
+`docs/examples/year.expected` and `slope.expected` hold the partners' arithmetic too, and no script here works them out:
+they are what the programs printed, kept to show a change and that the three targets agree. That no water and no carbon
+is lost the programs check themselves.
 
 `tests/golden/` is not in git; the digests in `scripts/truth/` are, and the gates check that the rows still match them.
 
 ## Dependencies
 
 The Cyrius standard library: alloc, bayan (JSON), fnptr, freelist, ganita, math, str, string, and sakshi for log events.
-`lib/` holds them at the version pinned in `cyrius.cyml`; `cyrius deps` fills it.
+The bridges stand on badal, ushma and pravash, the first two of which stand on hisab. `lib/` holds them all, at the
+versions pinned in `cyrius.cyml`; `cyrius deps --features bridges` fills it.
 
 ## Consumers
 
@@ -114,6 +137,6 @@ The Cyrius standard library: alloc, bayan (JSON), fnptr, freelist, ganita, math,
 - **f64 throughout**
 - **Presets** — oak, bamboo, grass and others, to start from
 - **`#must_use`** on every pure function
-- **No failing formulas** — out of range is a documented number or NaN; only memory, JSON and a
-  drawing map's counts return error codes
+- **No failing formulas** — out of range is a documented number or NaN; only memory, JSON, a drawing map's counts and
+  the bridges' functions that fill or change a partner's record return error codes
 - **JSON as 1.0.1's** — what 1.0.1 saved and can read itself still reads, but a map's dimension of 2^63 or more

@@ -1,0 +1,140 @@
+# slope.cyr — a shower on a slope of clay with a bed of sand across it, on pravash: rain stands on the ground, soaks in
+# where the soil takes it, and runs down where it does not. From the repository's root:
+#
+#     cyrius build docs/examples/slope.cyr build/slope && ./build/slope
+#
+# It prints slope.expected on every target.
+
+include "lib/pravash.cyr"           # in a project of your own, docs/guides/bridges.md: no include is needed
+include "dist/vanaspati.cyr"
+include "dist/vanaspati-fluids.cyr"
+include "lib/fmt.cyr"
+
+const LONG = 26;                    # cells down the slope, a metre each, the wall around them included
+const WIDE = 5;
+const CELLS = 130;
+
+fn say(s: cstring): i64 {
+    return print(s, strlen(s));
+}
+
+# Prints x with `places` decimals, then `after`.
+fn show(x: f64, places, after: cstring): i64 {
+    fmt_float(load64(&x), places);
+    return say(after);
+}
+
+# The soil of cell `i`.
+fn soil_at(soils, i): *VanaspatiSoilWater {
+    return soils + i * sizeof(VanaspatiSoilWater);
+}
+
+# The water (mm) that stands on the inner cells from row `from` up to but not with row `to`, a cell's mean.
+fn standing(water: *PvShallowWater, from, to): f64 {
+    var sum: f64 = 0.0;
+    var n = 0;
+    var y = from;
+    while (y < to) {
+        var x = 1;
+        while (x < WIDE - 1) {
+            sum = sum + 1000.0 * water.depth_at(x, y);
+            n = n + 1;
+            x = x + 1;
+        }
+        y = y + 1;
+    }
+    return sum / f64_from(n);
+}
+
+# The water (mm) in the soil of the same cells, a cell's mean.
+fn held(soils, from, to): f64 {
+    var sum: f64 = 0.0;
+    var n = 0;
+    var y = from;
+    while (y < to) {
+        var x = 1;
+        while (x < WIDE - 1) {
+            var s: *VanaspatiSoilWater = soil_at(soils, y * WIDE + x);
+            sum = sum + s.water_content_mm;
+            n = n + 1;
+            x = x + 1;
+        }
+        y = y + 1;
+    }
+    return sum / f64_from(n);
+}
+
+fn main() {
+    alloc_init();
+    var water: PvShallowWater;
+    var made, why = PvShallowWater_new(WIDE, LONG, 1.0, 0.0, &water);
+    if (made == Err) { return 1; }
+    water.damping = 1.0;            # no speed is lost but by the grass,
+    water.use_riemann = 1;          # and no water by the step
+    water.manning_n.fill_f(0.15);   # short grass under a sheet of water: TR-55 (USDA 1986), Table 3-1
+
+    # The ground falls 5 cm a metre. Rows 12 to 15 are sand, the rest clay, all at field capacity.
+    var soils = alloc(CELLS * sizeof(VanaspatiSoilWater));
+    var i = 0;
+    while (i < CELLS) {
+        var y = i / WIDE;
+        var level: f64 = 0.05 * f64_from(LONG - 1 - y);
+        water.ground.set_f(i, level);
+        water.height.set_f(i, level);
+        var kind = VANASPATI_SOIL_TYPE_CLAY;
+        if (y >= 12 && y < 16) { kind = VANASPATI_SOIL_TYPE_SAND; }
+        var s: *VanaspatiSoilWater = soil_at(soils, i);
+        *s = vanaspati_soil_water_new(kind, 1.0);
+        i = i + 1;
+    }
+
+    var before: f64 = held(soils, 1, LONG - 1);
+    say("min   standing mm: above   on the sand   below     soaked in: clay above   sand   clay below\n");
+    var clay_above: f64 = held(soils, 1, 12);
+    var sand: f64 = held(soils, 12, 16);
+    var clay_below: f64 = held(soils, 16, LONG - 1);
+    var minute = 0;
+    while (minute < 60) {
+        # 40 mm an hour for the first half hour.
+        if (minute < 30) {
+            i = 0;
+            while (i < CELLS) {
+                var level: f64 = water.height.at(i);
+                water.height.set_f(i, level + 0.04 / 60.0);
+                i = i + 1;
+            }
+        }
+        if (vanaspati_soak_ground(&water, soils, CELLS, 60.0) != VANASPATI_ERR_NONE) { return 1; }
+        var k = 0;
+        while (k < 120) {
+            var stepped, trouble = water.step(0.5);
+            if (stepped == Err) { return 1; }
+            k = k + 1;
+        }
+        minute = minute + 1;
+        if (minute % 10 == 0) {
+            print_num(minute);
+            say("   ");
+            show(standing(&water, 1, 12), 2, "   ");
+            show(standing(&water, 12, 16), 2, "   ");
+            show(standing(&water, 16, LONG - 1), 2, "   ");
+            show(held(soils, 1, 12) - clay_above, 2, "   ");
+            show(held(soils, 12, 16) - sand, 2, "   ");
+            show(held(soils, 16, LONG - 1) - clay_below, 2, "\n");
+        }
+    }
+    say("Fell 20 mm: ");
+    var soaked: f64 = held(soils, 1, LONG - 1) - before;
+    show(soaked, 2, " soaked in, ");
+    var stands: f64 = standing(&water, 1, LONG - 1);
+    show(stands, 2, " still stand\n");
+    PvShallowWater_drop(&water);
+    if (f64_abs(soaked + stands - 20.0) > 0.000000001) {
+        say("The water does not add up\n");
+        return 1;
+    }
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

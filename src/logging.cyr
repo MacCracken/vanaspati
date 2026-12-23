@@ -11,6 +11,9 @@
 # vanaspati_bark_protection among them. Constructors and presets send none, nor do the look-ups and totals without one
 # in 1.0.1, such as vanaspati_season_from_day and vanaspati_soil_carbon_total. A call that a guard answers, for a value
 # that is no variant, no day or no count, or for an amount that makes the answer 0, may send none either.
+#
+# A line that sakshi writes, on stderr or in a file, holds 256 bytes with its time and level, so an event of more than
+# about 225 can lose its last numbers there. A hook that is set with sakshi_set_emit_hook gets it whole.
 
 #ifdef VANASPATI_LOGGING
 # The level already set by vanaspati_log_init, or -1.

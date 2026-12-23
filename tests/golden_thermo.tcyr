@@ -1,0 +1,20 @@
+# golden_thermo.tcyr — every number of the bridge to ushma, held to the one error limit against exact answers, and again
+# with the processor treating subnormal f64s as zero. tests/golden_rows.cyr says when an answer passes.
+
+include "lib/hisab.cyr"
+include "lib/ushma.cyr"
+include "src/vanaspati.cyr"
+include "src/thermo.cyr"
+include "tests/golden_thermo_calls.cyr"
+include "tests/thermo_by_hand.cyr"
+include "tests/golden_rows.cyr"
+include "tests/flush_rows.cyr"
+include "tests/bridge_rows.cyr"
+
+fn main() {
+    return bridge_rows("golden_thermo", "tests/golden/thermo.bin", "build/sweep_thermo.bin");
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

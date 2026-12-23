@@ -1,0 +1,18 @@
+# weather.fcyr — the bridge to badal on random words, as tests/fuzz_numbers.cyr asks.
+
+include "lib/hisab.cyr"
+include "lib/badal.cyr"
+include "src/vanaspati.cyr"
+include "src/weather.cyr"
+include "tests/golden_weather_calls.cyr"
+include "tests/fuzz_numbers.cyr"
+
+# Returns 1 when there is a problem.
+fn main() {
+    alloc_init();
+    numbers_of_all();
+    return fuzz_said();
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

@@ -8,11 +8,13 @@ whole numbers, and its two series, answered by MPFR.
 A wide number is its exponent, its sign and n words, the highest first. A row is the operation, n, two whole numbers p
 and q that _vanaspati_wide_times takes, two numbers, and the least and the greatest size the answer may have, with its
 sign. The two are the same where n words hold the exact answer, or where the operation promises one; else they are a
-unit of the last bit on either side of it cut to n words, and for the series as far as wide.cyr allows them to be off.
+unit of the last bit on either side of it cut to n words. A quotient, a root and the series may always be off by as much
+as wide.cyr allows them.
 tests/wide.tcyr replays them.
 """
 import argparse
 import hashlib
+import math
 import os
 import random
 import struct
@@ -26,7 +28,7 @@ ROWS = os.path.join(ROOT, "tests", "golden", "wide.bin")
 DIGEST = os.path.join(ROOT, "scripts", "truth", "wide_digest.txt")
 ZERO, WORD = -(1 << 40), (1 << 64) - 1
 WIDTHS = (4, 8, 16, 40)
-OPS = ["add", "sub", "mul", "times", "cmp", "num", "expm1", "ln2"]
+OPS = ["add", "sub", "mul", "times", "cmp", "num", "expm1", "ln2", "over", "root"]
 SERIES = 1 << 24                           # units of the last bit that the exponential may be off, for |x| < 2^20
 
 
@@ -88,6 +90,15 @@ def cut(v, n):
     return (e, s, m), whole.denominator == 1
 
 
+def root(a, n):
+    """The square root of a, which is above 0, cut to n words, and whether they hold it."""
+    e, _, m = a
+    more = 64 * n + (e & 1)
+    whole = math.isqrt(m << more)
+    w, held = cut(whole * Fraction(2) ** ((e - 64 * n - more) // 2), n)
+    return w, held and whole * whole == m << more
+
+
 def moved(a, n, by):
     """a with `by` units of its last bit more."""
     e, s, m = a
@@ -117,9 +128,55 @@ def answer(op, n, p, q, a, b):
         e, m = v.cut(64 * n)
         w = e, int(v < R(0)), m
         return moved(w, n, -SERIES), moved(w, n, SERIES)
+    if op == "root":                       # less than 2 units off
+        w, whole = root(a, n)
+        return moved(w, n, -1), moved(w, n, 2 - whole)
     x, y = value(a, n), value(b, n)
+    if op == "over":                       # less than 3 units off
+        w, whole = cut(x / y, n)
+        return (w, w) if x == 0 else (moved(w, n, -2), moved(w, n, 3 - whole))
     w, whole = cut({"add": x + y, "sub": x - y, "mul": x * y, "times": x * p / q}[op], n)
     return (w, w) if whole else (moved(w, n, -1), moved(w, n, 1))
+
+
+def whole_number(g, size):
+    """A whole number of at most `size` bits, the first and the last of them set."""
+    size = g.randint(1, size)
+    return 1 << size - 1 | 1 | g.choice((0, (1 << size) - 1, g.getrandbits(size)))
+
+
+def placed(g, m, n):
+    """A number of n words that begins with the bits of m, whose exponent is even or odd."""
+    return g.choice((0, 1, g.randint(-5, 5), g.randint(-2200, 2200))), g.randint(0, 1), m << 64 * n - m.bit_length()
+
+
+def next_to(g, a, n):
+    """a, or the number a unit of its last bit away, or a bit's."""
+    e, s, m = a
+    m += g.choice((0, 0, 1, -1)) << g.choice((0, 0, 0, g.randint(0, 64 * n - 1)))
+    return (e, s, m) if m.bit_length() == 64 * n else a
+
+
+def quotient(g, n):
+    """Two numbers to divide: a product of whole numbers and one of them, or next to that; the same number; any two."""
+    how = g.randint(0, 3)
+    if how == 0:
+        b = placed(g, whole_number(g, 64 * n - 1), n)
+        size = 64 * n - (b[2] // (b[2] & -b[2])).bit_length()
+        return next_to(g, placed(g, whole_number(g, size) * (b[2] // (b[2] & -b[2])), n), n), b
+    if how == 1:
+        b = g.choice((0, g.randint(-2200, 2200))), g.randint(0, 1), significand(g, n)
+        return next_to(g, b, n), b
+    return number(g, n), (g.randint(-2200, 2200), g.randint(0, 1), significand(g, n))
+
+
+def square(g, n):
+    """A number above 0 to take the root of: a square, a number next to one, or any."""
+    if g.random() < 0.5:
+        e, _, m = next_to(g, placed(g, whole_number(g, 32 * n) ** 2, n), n)
+    else:
+        e, _, m = g.choice((0, 1, g.randint(-2200, 2200))), 0, significand(g, n)
+    return e, 0, m
 
 
 def rows(g):
@@ -144,6 +201,11 @@ def rows(g):
                 e, m = v.cut(64 * n)
                 a = e, int(v < R(0)), m
                 yield "expm1", n, 0, 1, a, a
+    for n in WIDTHS:
+        for _ in range(240 // n + 60):
+            yield "over", n, 0, 1, *quotient(g, n)
+            a = square(g, n)
+            yield "root", n, 0, 1, a, a
 
 
 def packed(a, n):

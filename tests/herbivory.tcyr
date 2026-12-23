@@ -1,4 +1,5 @@
-# herbivory.tcyr — the scenarios of 1.0.1's herbivory tests.
+# herbivory.tcyr — the scenarios of 1.0.1's herbivory tests, and of a herd that feeds on a pool. Numbers written out for
+# the pool are worked in exact fractions of the f64s given, and rounded once.
 
 include "src/vanaspati.cyr"
 include "tests/checks.cyr"
@@ -110,6 +111,264 @@ fn test_total_removal_sums_organs(): i64 {
     var r: f64 = taken1.root;
     var rp: f64 = taken1.reproductive;
     near(total, l + s + r + rp, 0.01, "total removal sums organs");
+    return 0;
+}
+
+# Animals of `type` want `wanted` kg of the pool at `p` and spare `spared` kg. They get nothing, or NaN when `none` is
+# false, and every byte of the pool stays.
+fn no_forage(p, type, wanted: f64, spared: f64, none, what: cstring): i64 {
+    var was: i64[4];
+    memcpy(&was, p, 32);
+    var o: VanaspatiOrgans = vanaspati_biomass_pool_remove_forage(p, type, wanted, spared);
+    var want = 0;
+    if (none == false) { want = 0x7FF8000000000000; }
+    var k = 0;
+    while (k < 4) {
+        assert_eq(load64(&o + 8 * k), want, what);
+        assert_eq(load64(p + 8 * k), was[k], what);
+        k = k + 1;
+    }
+    return 0;
+}
+
+# A grass plant grazed by what wants 0.01 kg and leaves 0.002 kg.
+fn test_forage_of_grass(): i64 {
+    var p: VanaspatiBiomassPool = vanaspati_biomass_pool_grass();
+    var o: VanaspatiOrgans = vanaspati_biomass_pool_remove_forage(&p, VANASPATI_HERBIVORY_TYPE_GRAZING, 0.01, 0.002);
+    same(o.leaf, 0.009142857142857144, "forage of grass: leaf lost");
+    same(o.stem, 0.0005714285714285715, "forage of grass: stem lost");
+    same(o.root, 0.0, "forage of grass: root lost");
+    same(o.reproductive, 0.00028571428571428574, "forage of grass: seed lost");
+    same(p.leaf_kg, 0.010857142857142857, "forage of grass: leaf");
+    same(p.stem_kg, 0.009428571428571429, "forage of grass: stem");
+    same(p.root_kg, 0.015, "forage of grass: root");
+    same(p.reproductive_kg, 0.004714285714285714, "forage of grass: seed");
+    return 0;
+}
+
+# What wants everything and spares nothing takes an organ's whole vulnerable part, as a full intensity does.
+fn test_forage_without_end(): i64 {
+    var type = VANASPATI_HERBIVORY_TYPE_GRAZING;
+    while (type <= VANASPATI_HERBIVORY_TYPE_ROOT_FEEDING) {
+        var p: VanaspatiBiomassPool = vanaspati_biomass_pool_oak();
+        var all: VanaspatiOrgans = vanaspati_biomass_removal(p.leaf_kg, p.stem_kg, p.root_kg, p.reproductive_kg, type,
+          1.0);
+        var o: VanaspatiOrgans = vanaspati_biomass_pool_remove_forage(&p, type, F64_INFINITY, 0.0);
+        same(o.leaf, all.leaf, "forage without end: leaf");
+        same(o.stem, all.stem, "forage without end: stem");
+        same(o.root, all.root, "forage without end: root");
+        same(o.reproductive, all.reproductive, "forage without end: fruit");
+        type = type + 1;
+    }
+    return 0;
+}
+
+# Fruit eaters take fruit alone and root feeders roots alone: what they want to the last bit, or all but what is spared,
+# to the last bit.
+fn test_forage_of_one_organ(): i64 {
+    var p: VanaspatiBiomassPool = vanaspati_biomass_pool_grass();
+    var o: VanaspatiOrgans = vanaspati_biomass_pool_remove_forage(&p, VANASPATI_HERBIVORY_TYPE_FRUGIVORY, 0.002, 0.001);
+    same(o.reproductive, 0.002, "forage of one organ: the fruit wanted");
+    same(p.reproductive_kg, 0.003, "forage of one organ: the fruit left");
+    same(o.leaf + o.stem + o.root, 0.0, "forage of one organ: fruit alone");
+    o = vanaspati_biomass_pool_remove_forage(&p, VANASPATI_HERBIVORY_TYPE_FRUGIVORY, 0.0025, 0.001);
+    same(o.reproductive, 0.002, "forage of one organ: the fruit that is not spared");
+    same(p.reproductive_kg, 0.001, "forage of one organ: the fruit spared");
+    no_forage(&p, VANASPATI_HERBIVORY_TYPE_FRUGIVORY, 0.0025, 0.001, true, "forage of one organ: no more fruit");
+    same(p.leaf_kg, 0.02, "forage of one organ: no leaf for fruit eaters");
+    same(p.stem_kg, 0.01, "forage of one organ: no stem for fruit eaters");
+    same(p.root_kg, 0.015, "forage of one organ: no root for fruit eaters");
+    o = vanaspati_biomass_pool_remove_forage(&p, VANASPATI_HERBIVORY_TYPE_ROOT_FEEDING, 0.004, 0.001);
+    same(o.root, 0.004, "forage of one organ: the root wanted");
+    same(p.root_kg, 0.011, "forage of one organ: the root left");
+    same(o.leaf + o.stem + o.reproductive, 0.0, "forage of one organ: root alone");
+    o = vanaspati_biomass_pool_remove_forage(&p, VANASPATI_HERBIVORY_TYPE_ROOT_FEEDING, F64_INFINITY, 0.001);
+    same(o.root, 0.009999999999999998, "forage of one organ: the root that is not spared");
+    same(p.root_kg, 0.001, "forage of one organ: the root spared");
+    same(p.leaf_kg, 0.02, "forage of one organ: no leaf for root feeders");
+    same(p.stem_kg, 0.01, "forage of one organ: no stem for root feeders");
+    same(p.reproductive_kg, 0.001, "forage of one organ: no fruit for root feeders");
+    return 0;
+}
+
+# The f64 with these bits.
+#must_use
+fn from_bits(bits): f64 {
+    var x: f64 = 0.0;
+    store64(&x, bits);
+    return x;
+}
+
+# A bare plant, a NaN and a type that is none leave every byte of a pool as it was: a NaN's own bits, and -0.0.
+fn test_no_forage(): i64 {
+    var grazing = VANASPATI_HERBIVORY_TYPE_GRAZING;
+    var p: VanaspatiBiomassPool;
+    memset(&p, 0, 32);
+    no_forage(&p, grazing, 0.01, 0.0, true, "no forage: a bare plant");
+    no_forage(&p, grazing, F64_INFINITY, 0.0 - 1.0, true, "no forage: a bare plant, and no end of hunger");
+    no_forage(&p, grazing, F64_NAN, 0.0, false, "no forage: a bare plant, and a NaN wanted");
+    p.stem_kg = f64_neg(0.0);
+    p.reproductive_kg = 0.0 - 2.0;
+    p.root_kg = 3.0;
+    no_forage(&p, grazing, 0.01, 0.0, true, "no forage: an organ of -0.0 and one below 0");
+    p = vanaspati_biomass_pool_grass();
+    no_forage(&p, grazing, 0.0, 0.002, true, "no forage: nothing wanted");
+    no_forage(&p, grazing, 0.0 - 1.0, 0.002, true, "no forage: less than nothing wanted");
+    no_forage(&p, grazing, 0.01, 0.0175, true, "no forage: all of it spared");
+    no_forage(&p, grazing, F64_INFINITY, F64_INFINITY, true, "no forage: all of it spared, whatever it is");
+    no_forage(&p, grazing, F64_NAN, 0.002, false, "no forage: a NaN wanted");
+    no_forage(&p, grazing, 0.01, F64_NAN, false, "no forage: a NaN spared");
+    no_forage(&p, grazing, 0.0, F64_NAN, false, "no forage: nothing wanted and a NaN spared");
+    no_forage(&p, -1, 0.01, 0.002, false, "no forage: type -1");
+    no_forage(&p, VANASPATI_HERBIVORY_TYPE_ROOT_FEEDING + 1, 0.01, 0.002, false, "no forage: the type after the last");
+    no_forage(&p, 0x8000000000000000, 0.0, 0.002, false, "no forage: the least type, and nothing wanted");
+    var odd: i64[4];
+    odd[0] = 0xFFF4000000000123;
+    odd[1] = 0x7FF0000000000001;
+    odd[2] = 0x7FF0000000000000;
+    odd[3] = 0xFFF0000000000000;
+    var k = 0;
+    while (k < 4) {
+        p = vanaspati_biomass_pool_grass();
+        store64(&p, odd[k]);
+        no_forage(&p, grazing, 0.01, 0.002, false, "no forage: a leaf that is no number, or endless");
+        no_forage(&p, grazing, 0.0, 0.002, false, "no forage: nothing wanted of such a leaf");
+        # Out of reach it is not read, and stays bit for bit.
+        var fruit = VANASPATI_HERBIVORY_TYPE_FRUGIVORY;
+        var o: VanaspatiOrgans = vanaspati_biomass_pool_remove_forage(&p, fruit, 0.002, 0.0);
+        same(o.reproductive, 0.002, "forage beside a leaf that is no number");
+        same(p.leaf_kg, from_bits(odd[k]), "forage beside a leaf that is no number: the leaf");
+        k = k + 1;
+    }
+    return 0;
+}
+
+# The exponent of an f64's least bit, counted from that of the least f64, which is 0.
+#must_use
+fn least_bit(x: f64): i64 {
+    var e = (load64(&x) >> 52) & 0x7FF;
+    if (e == 0) { return 0; }
+    return e - 1;
+}
+
+# How many of its least bits an f64 of 0 or above is.
+#must_use
+fn bits_of(x: f64): i64 {
+    var m = load64(&x) & 0xFFFFFFFFFFFFF;
+    if (((load64(&x) >> 52) & 0x7FF) != 0) { m = m + 0x10000000000000; }
+    return m;
+}
+
+# Whether `lost` and `left` together are `was` but for one rounding of each, half of its least bit. They are added in
+# whole numbers of the least bit of the smaller, where what is over does not depend on what wraps at 2^64; an amount
+# too small to count in the other's bits leaves that as it was.
+#must_use
+fn kept_or_lost(was: f64, lost: f64, left: f64): i64 {
+    var a = least_bit(lost);
+    var b = least_bit(left);
+    var unit = a;
+    if (b < a) { unit = b; }
+    var c = least_bit(was) - unit;
+    if (c > 60) { return load64(&left) == load64(&was) || load64(&lost) == load64(&was); }
+    if (c < 0 || a - unit > c || b - unit > c) { return 0; }
+    var over = (bits_of(lost) << (a - unit)) + (bits_of(left) << (b - unit)) - (bits_of(was) << c);
+    if (over < 0) { over = -over; }
+    return over >= 0 && over <= (((1 << (a - unit)) + (1 << (b - unit))) >> 1);
+}
+
+# Whether an amount is from 2^-12 to 2^-4 kg, so that it is a whole number of 2^-64 kg and 8 of it are below 2^63.
+#must_use
+fn is_whole(x: f64): i64 { return x >= 0.000244140625 && x < 0.0625; }
+
+# Such an amount in 2^-64 kg.
+#must_use
+fn whole(x: f64): i64 { return bits_of(x) << (least_bit(x) - 1010); }
+
+# Ten times what of a grazed plant is in reach above `spared`, exactly, in 2^-64 kg.
+#must_use
+fn over_spared(p: *VanaspatiBiomassPool, spared: f64): i64 {
+    return 8 * whole(p.leaf_kg) + whole(p.stem_kg) + whole(p.reproductive_kg) - 10 * whole(spared);
+}
+
+# The least bits of the leaf, stem and seed of a plant together, in 2^-64 kg.
+#must_use
+fn least_bits(p: *VanaspatiBiomassPool): i64 {
+    return (1 << (least_bit(p.leaf_kg) - 1010)) + (1 << (least_bit(p.stem_kg) - 1010))
+    + (1 << (least_bit(p.reproductive_kg) - 1010));
+}
+
+# 10,000 days of grazing on a plant that grows. No organ is ever NaN or below 0, each keeps what it does not lose, and
+# the animals stop at what they spare: it is passed by no more than the roundings of the leaf, stem and seed, at most
+# four fifths of half a least bit of each.
+fn test_forage_for_10000_days(): i64 {
+    var p: VanaspatiBiomassPool = vanaspati_biomass_pool_grass();
+    var numbers = 0;
+    var kept = 0;
+    var measured = 0;
+    var spares = 0;
+    var hungry = 0;
+    var fed = 0;
+    var day = 0;
+    while (day < 10000) {
+        p.leaf_kg = p.leaf_kg + 0.0005;
+        p.stem_kg = p.stem_kg + 0.0001;
+        p.reproductive_kg = p.reproductive_kg + 0.00005;
+        var was: VanaspatiBiomassPool = p;
+        var wanted: f64 = 0.0003 * f64_from(day % 7);
+        var o: VanaspatiOrgans = vanaspati_biomass_pool_remove_forage(&p, VANASPATI_HERBIVORY_TYPE_GRAZING, wanted,
+          0.002);
+        var k = 0;
+        while (k < 4) {
+            var before: f64 = from_bits(load64(&was + 8 * k));
+            var lost: f64 = from_bits(load64(&o + 8 * k));
+            var left: f64 = from_bits(load64(&p + 8 * k));
+            if (lost >= 0.0 && left >= 0.0 && left <= before) { numbers = numbers + 1; }
+            if (kept_or_lost(before, lost, left)) { kept = kept + 1; }
+            k = k + 1;
+        }
+        if (is_whole(p.leaf_kg) && is_whole(p.stem_kg) && is_whole(p.reproductive_kg)) { measured = measured + 1; }
+        if (over_spared(&p, 0.002) >= 0 - 4 * least_bits(&p)) { spares = spares + 1; }
+        # What is wanted is had where that is less than what is not spared: three amounts below 2^-8 kg, each rounded
+        # and then added, have five errors of 2^-62 at most.
+        if (10.0 * wanted < f64_from(over_spared(&was, 0.002)) / 18446744073709551616.0) {
+            hungry = hungry + 1;
+            var over: f64 = o.leaf + o.stem + o.reproductive - wanted;
+            if (over < 0.0) { over = 0.0 - over; }
+            if (over <= 5.0 / 4611686018427387904.0) { fed = fed + 1; }
+        }
+        day = day + 1;
+    }
+    assert_eq(numbers, 40000, "10,000 days of grazing: each organ a number, and not below 0");
+    assert_eq(kept, 40000, "10,000 days of grazing: what an organ lost is what was given");
+    assert_eq(measured, 10000, "10,000 days of grazing: amounts that 2^-64 kg measures");
+    assert_eq(spares, 10000, "10,000 days of grazing: what is spared is left");
+    assert(hungry > 4000 && hungry < 6000, "10,000 days of grazing: days of what is wanted, and of what is not spared");
+    assert_eq(fed, hungry, "10,000 days of grazing: what is wanted is had");
+    same(p.root_kg, 0.015, "10,000 days of grazing: no root");
+    return 0;
+}
+
+# A plant that does not grow is grazed down to what is spared, and rests there. The last meal is lost in the rounding of
+# every organ, so all of it is at most half a least bit of each.
+fn test_forage_settles(): i64 {
+    var p: VanaspatiBiomassPool = vanaspati_biomass_pool_grass();
+    var was: VanaspatiBiomassPool = p;
+    var last = 0;
+    var grazing = VANASPATI_HERBIVORY_TYPE_GRAZING;
+    var day = 1;
+    while (day <= 10000) {
+        was = p;
+        var o: VanaspatiOrgans = vanaspati_biomass_pool_remove_forage(&p, grazing, 0.003, 0.002);
+        if (memeq(&was, &p, 32) == 0) { last = day; }
+        day = day + 1;
+    }
+    assert(last > 6 && last < 500, "grazed to what is spared: it rests");
+    assert(is_whole(p.leaf_kg) && is_whole(p.stem_kg) && is_whole(p.reproductive_kg), "amounts that 2^-64 kg measures");
+    var over = over_spared(&p, 0.002);
+    if (over < 0) { over = -over; }
+    assert(over <= 5 * least_bits(&p), "grazed to what is spared: what is left in reach");
+    less(p.leaf_kg, 0.002, "grazed to what is spared: the leaves went first");
+    less(0.007, p.stem_kg, "grazed to what is spared: the stem is harder to get at");
     return 0;
 }
 
@@ -247,6 +506,12 @@ fn main() {
     test_removal_grazing_mostly_leaves();
     test_removal_full_intensity();
     test_total_removal_sums_organs();
+    test_forage_of_grass();
+    test_forage_without_end();
+    test_forage_of_one_organ();
+    test_no_forage();
+    test_forage_for_10000_days();
+    test_forage_settles();
     test_compensatory_no_defoliation();
     test_compensatory_peaks_at_light_defoliation();
     test_compensatory_continuous_at_half();

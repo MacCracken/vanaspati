@@ -1,0 +1,42 @@
+# weather.bcyr — the time of a call of the bridge to badal, beside tests/vanaspati.bcyr's.
+
+include "lib/hisab.cyr"
+include "lib/badal.cyr"
+include "src/vanaspati.cyr"
+include "src/weather.cyr"
+include "tests/measure.cyr"
+
+var state: f64[4];                # a BadalAtmosphericState
+var humid: f64[4];                # one in which the sky gives back what the ground sends out, all but 2^-56 of it
+
+fn run_air_from_state(): i64 {
+    var air: VanaspatiAir = vanaspati_air_from_state(&state);
+    var x: f64 = air.vpd_kpa;
+    return load64(&x);
+}
+
+# A summer's day.
+fn run_daily_net_radiation(): i64 {
+    var x: f64 = vanaspati_daily_net_radiation(&state, 22.07, 41.09, 0.23);
+    return load64(&x);
+}
+
+# As much sun as makes up for what is still lost, which is worked in the wide tier.
+fn run_daily_net_radiation_beside_its_roots(): i64 {
+    var x: f64 = vanaspati_daily_net_radiation(&humid, 0.00000000000000001777884129781104, 41.09, 0.23);
+    return load64(&x);
+}
+
+fn main() {
+    alloc_init();
+    var err: BadalError;
+    if (badal_atmospheric_state_new(&state, 290.05, 100123.0, 73.5, 100.0, &err) != 0) { return 1; }
+    if (badal_atmospheric_state_new(&humid, 318.15, 100123.0, 61.549384875007576, 100.0, &err) != 0) { return 1; }
+    measure("air_from_state", &run_air_from_state, CALLS);
+    measure("daily_net_radiation", &run_daily_net_radiation, CALLS);
+    measure("daily_net_radiation_beside_its_roots", &run_daily_net_radiation_beside_its_roots, CALLS);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

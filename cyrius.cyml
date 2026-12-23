@@ -15,6 +15,40 @@ dce = true
 [deps]
 stdlib = ["string", "alloc", "str", "fnptr", "syscalls", "io", "math", "ganita", "bayan", "freelist", "sakshi"]
 
+# What the bridges stand on, each at a tag. The core needs none of them: `optional` keeps them out of every program that takes
+# dist/vanaspati.cyr alone. lib/ holds them, so that the suites run without a network. To move one: its tag here, cyrius.lock
+# deleted, `cyrius deps --features bridges`. hisab comes first, since ushma's own manifest names an older one.
+[deps.hisab]
+git = "https://github.com/MacCracken/hisab.git"
+tag = "3.6.0"
+modules = ["dist/hisab.cyr"]
+optional = true
+
+[deps.badal]
+git = "https://github.com/MacCracken/badal.git"
+tag = "2.0.0"
+modules = ["dist/badal.cyr"]
+optional = true
+
+[deps.ushma]
+git = "https://github.com/MacCracken/ushma.git"
+tag = "2.0.1"
+modules = ["dist/ushma.cyr"]
+optional = true
+
+[deps.pravash]
+git = "https://github.com/MacCracken/pravash.git"
+tag = "2.0.1"
+modules = ["dist/pravash.cyr"]
+optional = true
+
+[features]
+default = []
+weather = ["badal", "hisab"]
+thermo = ["ushma", "hisab"]
+fluids = ["pravash"]
+bridges = ["weather", "thermo", "fluids"]
+
 [test]
 stdlib = ["assert", "bench"]
 
@@ -53,3 +87,15 @@ modules = [
     "src/bridge.cyr",
     "src/soorat.cyr",
 ]
+
+# The bridges (ADR 004): a bundle each, dist/vanaspati-<name>.cyr, which a program lists after the partner's bundle and
+# dist/vanaspati.cyr. None compiles without the core, so `cyrius distlib --all` writes them and exits 1; --check passes.
+# Never run distlib with --features: it takes the core's dependencies for the partners'.
+[lib.weather]
+modules = ["src/weather.cyr"]
+
+[lib.thermo]
+modules = ["src/thermo.cyr"]
+
+[lib.fluids]
+modules = ["src/fluids.cyr"]

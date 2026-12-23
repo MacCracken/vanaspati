@@ -1,0 +1,151 @@
+# thermo.fcyr — the bridge to ushma on random words, as tests/fuzz_numbers.cyr asks; and on random soils and grids,
+# whose records it writes.
+
+include "lib/hisab.cyr"
+include "lib/ushma.cyr"
+include "src/vanaspati.cyr"
+include "src/thermo.cyr"
+include "tests/golden_thermo_calls.cyr"
+include "tests/thermo_by_hand.cyr"
+include "tests/fuzz_numbers.cyr"
+
+const SOILS = 3000;
+const RECORD = 256;               # a record under test, with room about it that has to stay as it was
+const ROOM = 64;
+const MATERIAL_BYTES = 56;
+const GRID_BYTES = 128;
+
+# Whether the f64 with these bits is a number from `low` to `high`.
+fn within(bits, low: f64, high: f64): i64 {
+    var x: f64 = 0.0;
+    store64(&x, bits);
+    return x >= low && x <= high;
+}
+
+# A number from `low` to `high`.
+fn between(low: f64, high: f64): f64 {
+    return low + (high - low) * f64_from(below(1048577)) / 1048576.0;
+}
+
+# A soil: one in four of random words, the others of a texture, with a content that may be less than none or more than
+# full.
+fn random_soil(s: *VanaspatiSoilWater): i64 {
+    var i = 0;
+    while (i < 6) {
+        store64(s + 8 * i, word());
+        i = i + 1;
+    }
+    if (below(4) == 0) { return 0; }
+    var kind = below(5);
+    var real: VanaspatiSoilWater = vanaspati_soil_water_new(kind, between(0.01, 3.0));
+    var full: f64 = real.saturation_mm;
+    real.water_content_mm = between(0.0 - 0.1 * full, 1.1 * full);
+    memcpy(s, &real, sizeof(VanaspatiSoilWater));
+    return 0;
+}
+
+# The `n` bytes at `now` are those at `was`, but for the words whose bits are set in `may`.
+fn kept(now, was, n, may): i64 {
+    var i = 0;
+    while (8 * i < n) {
+        if (((may >> i) & 1) == 0 && load64(now + 8 * i) != load64(was + 8 * i)) { return 0; }
+        i = i + 1;
+    }
+    return 1;
+}
+
+# A soil's material and a grid that takes the soil: a refusal changes nothing, and the numbers of an accepted soil are
+# those of some mixture of stone, water and air. No byte beside a record is written.
+fn soils(): i64 {
+    var soil: i64[6];
+    var room: i64[32];
+    var was: i64[32];
+    random_soil(&soil);
+    var i = 0;
+    while (i < 32) {
+        room[i] = word();
+        was[i] = room[i];
+        i = i + 1;
+    }
+    var m = &room + ROOM;
+    var code = vanaspati_soil_material(&soil, m);
+    want(code == VANASPATI_ERR_NONE || code == VANASPATI_ERR_INVALID_PARAMETER, "a code", "soil_material");
+    if (code != VANASPATI_ERR_NONE) {
+        want(kept(&room, &was, RECORD, 0), "a refusal writes", "soil_material");
+    } else {
+        want(kept(&room, &was, RECORD, 0x7F << (ROOM / 8)), "it writes beside the record", "soil_material");
+        want(within(load64(m + 16), 0.0239, 9.0), "W/(m K)", "soil_material");
+        want(within(load64(m + 24), 793.0, 4188.0), "J/(kg K)", "soil_material");
+        want(within(load64(m + 32), 0.0, 2700.0), "kg/m3", "soil_material");
+    }
+    # The same room as a grid, of which only the kinds of its ends say what may change.
+    memcpy(&room, &was, RECORD);
+    var g: *UsGrid1D = &room + ROOM;
+    var left: *UsBoundaryCondition = us_grid1d_left(g);
+    var right: *UsBoundaryCondition = us_grid1d_right(g);
+    left.kind = below(4);
+    right.kind = below(4);
+    memcpy(&was, &room, RECORD);
+    var again = vanaspati_soil_grid_update(g, &soil);
+    want(again == code, "another code", "soil_grid_update");
+    var may = 0;
+    if (code == VANASPATI_ERR_NONE) {
+        may = 1 << 3;                                                      # alpha, then each end's k
+        if (left.kind == US_BOUNDARY_CONVECTIVE) { may = may | (1 << 8); }
+        if (right.kind == US_BOUNDARY_CONVECTIVE) { may = may | (1 << 13); }
+    }
+    want(kept(&room, &was, RECORD, may << (ROOM / 8)), "it writes what it should not", "soil_grid_update");
+    calls = calls + 2;
+    numbers = numbers + 5;
+    return 0;
+}
+
+# A grid of random temperatures: at a depth inside it there is one between the coldest node's and the warmest's, and
+# below it and above it there is none.
+fn grids(): i64 {
+    var g: UsGrid1D;
+    var nodes = 2 + below(40);
+    var dx: f64 = between(0.0001, 0.5);
+    var made = grid_of(&g, nodes, dx, below(nodes), between(250.0, 320.0), between(250.0, 320.0),
+      between(250.0, 320.0));
+    if (made != 0) { return want(0, "no grid", "us_grid1d_new"); }
+    var i = 0;
+    var low: f64 = 1000.0;
+    var high: f64 = 0.0;
+    while (i < nodes) {
+        if (below(2) == 0) { us_grid1d_set_node(&g, i, between(250.0, 320.0)); }
+        var t: f64 = us_grid1d_node(&g, i);
+        if (t < low) { low = t; }
+        if (t > high) { high = t; }
+        i = i + 1;
+    }
+    var depth: f64 = between(0.0, dx * f64_from(nodes - 1));
+    var kelvin: f64 = vanaspati_soil_grid_kelvin(&g, depth);
+    var celsius: f64 = vanaspati_soil_grid_celsius(&g, depth);
+    want(within(load64(&kelvin), low, high), "outside its nodes", "soil_grid_kelvin");
+    want(within(load64(&celsius), low - 273.1500001, high - 273.1499999), "outside its nodes", "soil_grid_celsius");
+    kelvin = vanaspati_soil_grid_kelvin(&g, dx * f64_from(nodes) - between(0.0, 0.9) * dx);
+    celsius = vanaspati_soil_grid_celsius(&g, 0.0 - between(0.0001, 3.0));
+    want(load64(&kelvin) == 0x7FF8000000000000, "past the end", "soil_grid_kelvin");
+    want(load64(&celsius) == 0x7FF8000000000000, "above the surface", "soil_grid_celsius");
+    grid_drop(&g);
+    calls = calls + 4;
+    numbers = numbers + 4;
+    return 0;
+}
+
+# Returns 1 when there is a problem.
+fn main() {
+    alloc_init();
+    numbers_of_all();
+    var i = 0;
+    while (i < SOILS) {
+        soils();
+        grids();
+        i = i + 1;
+    }
+    return fuzz_said();
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

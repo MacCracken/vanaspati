@@ -1,0 +1,180 @@
+# fluids.fcyr — the bridge to pravash on random words, as tests/fuzz_numbers.cyr asks, and on whole grids of them.
+
+include "lib/pravash.cyr"
+include "src/vanaspati.cyr"
+include "src/fluids.cyr"
+include "tests/golden_fluids_calls.cyr"
+include "tests/fluids_by_hand.cyr"
+include "tests/fuzz_numbers.cyr"
+
+const GRIDS = 3000;
+const CELLS = 81;                 # the most of a grid: 9 by 9
+const SOIL = 6;                   # words of a soil
+const INFINITE = 0x7FF0000000000000;
+
+# A random grid's columns and soils, and a copy of them.
+var levels: i64[81];
+var grounds: i64[81];
+var soils: i64[486];
+var levels_were: i64[81];
+var grounds_were: i64[81];
+var soils_were: i64[486];
+var refused = 0;
+var soaked = 0;
+
+# The f64 with these bits.
+fn from_bits(bits): f64 {
+    var x: f64 = 0.0;
+    store64(&x, bits);
+    return x;
+}
+
+# A number from 0 to `top` in steps of a thousandth of it.
+fn part_of(top: f64): f64 {
+    return top * f64_from(below(1001)) / 1000.0;
+}
+
+# The word of an f64.
+fn bits_of(x: f64): i64 {
+    return load64(&x);
+}
+
+# Fills every cell: with random words, one word in `rare`, and with water of up to 0.2 m on ground of up to 2 m and a
+# soil that holds up to a metre of water.
+fn fill(rare): i64 {
+    var i = 0;
+    while (i < CELLS) {
+        var ground: f64 = part_of(2.0);
+        var full: f64 = part_of(1000.0);
+        grounds[i] = bits_of(ground);
+        levels[i] = bits_of(ground + part_of(0.2) - 0.02);
+        soils[SOIL * i] = below(5);
+        soils[SOIL * i + 1] = bits_of(part_of(3.0) + 0.001);
+        soils[SOIL * i + 2] = bits_of(part_of(full));
+        soils[SOIL * i + 3] = bits_of(full);
+        soils[SOIL * i + 4] = word();
+        soils[SOIL * i + 5] = word();
+        if (below(rare) == 0) { grounds[i] = word(); }
+        if (below(rare) == 0) { levels[i] = word(); }
+        if (below(rare) == 0) { soils[SOIL * i + below(4)] = word(); }
+        i = i + 1;
+    }
+    return 0;
+}
+
+# Whether these are the bits of a number that is finite and not below 0.
+fn amount(bits): bool {
+    return (bits & INFINITE) != INFINITE && (bits >= 0 || bits == 0x8000000000000000);
+}
+
+# Whether cell `i` is an inner one of a grid of nx by ny, at least 3 of each.
+fn inner(i, nx, ny): bool {
+    return i / nx > 0 && i / nx < ny - 1 && i % nx > 0 && i % nx < nx - 1;
+}
+
+# The code that is due: for a grid of nx by ny cells and `n` soils, in columns of `long` levels and `wide` grounds.
+fn due(nx, ny, n, long, wide, time): i64 {
+    if (nx < 3 || ny < 3 || nx > CELLS || ny > CELLS || nx * ny != n || long < n || wide < n || amount(time) == false) {
+        return VANASPATI_ERR_INVALID_PARAMETER;
+    }
+    var i = 0;
+    while (i < n) {
+        var at = SOIL * i;
+        var good = soils[at] >= 0 && soils[at] < 5 && amount(soils[at + 1]) && soils[at + 1] > 0;
+        if (inner(i, nx, ny) && (good && amount(soils[at + 2]) && amount(soils[at + 3])) == false) {
+            return VANASPATI_ERR_INVALID_PARAMETER;
+        }
+        i = i + 1;
+    }
+    return VANASPATI_ERR_NONE;
+}
+
+# What must be true of inner cell `i` when the grid was not refused: the level has not risen nor passed below the
+# ground, and the content has not fallen nor passed saturation; or, where there is no water or no room, neither has
+# changed.
+fn cell_holds(i): i64 {
+    var was: f64 = from_bits(levels_were[i]);
+    var level: f64 = from_bits(levels[i]);
+    var ground: f64 = from_bits(grounds[i]);
+    var held: f64 = from_bits(soils_were[SOIL * i + 2]);
+    var holds: f64 = from_bits(soils[SOIL * i + 2]);
+    var full: f64 = from_bits(soils[SOIL * i + 3]);
+    var finite = (levels_were[i] & INFINITE) != INFINITE && (grounds[i] & INFINITE) != INFINITE;
+    if (finite && ground < was && held < full) {
+        want(level <= was && level >= ground, "a level", "not from the ground to what it was");
+        want(holds >= held && holds <= full, "a content", "not from what it was to saturation");
+        return 0;
+    }
+    want(levels[i] == levels_were[i] && soils[SOIL * i + 2] == soils_were[SOIL * i + 2], "a cell", "not left alone");
+    return 0;
+}
+
+# One grid of up to 9 by 9 cells, or of a random shape, for as many soils or not, and any time.
+fn grid_of(): i64 {
+    var water: PvShallowWater;
+    memset(&water, 0xFF, sizeof(PvShallowWater));
+    var nx = 3 + below(7);
+    var ny = 3 + below(7);
+    var n = nx * ny;
+    var time = bits_of(part_of(3600.0));
+    match below(12) {
+        0 => { nx = roll(); }
+        1 => { ny = below(12) - 6; }
+        2 => { n = roll(); }
+        3 => { n = n + below(3) - 1; }
+        4 => { time = word(); }
+        _ => { }
+    }
+    water.nx = nx;
+    water.ny = ny;
+    water.height.data = &levels;
+    water.height.len = CELLS;
+    water.ground.data = &grounds;
+    water.ground.len = CELLS;
+    if (below(12) == 0) { water.height.len = below(CELLS); }
+    if (below(12) == 0) { water.ground.len = below(CELLS); }
+    var rare = 1000;
+    if (below(2) == 0) { rare = 20; }
+    fill(rare);
+    memcpy(&levels_were, &levels, 8 * CELLS);
+    memcpy(&grounds_were, &grounds, 8 * CELLS);
+    memcpy(&soils_were, &soils, 8 * SOIL * CELLS);
+    var want_code = due(nx, ny, n, water.height.len, water.ground.len, time);
+    var code = vanaspati_soak_ground(&water, &soils, n, from_bits(time));
+    calls = calls + 1;
+    want(code == want_code, "a grid", "taken or refused wrongly");
+    want(memeq(&grounds, &grounds_were, 8 * CELLS), "the ground", "changed");
+    var i = 0;
+    while (i < CELLS) {
+        if (code == VANASPATI_ERR_NONE && want_code == code && i < n && inner(i, nx, ny)) {
+            cell_holds(i);
+            soils_were[SOIL * i + 2] = soils[SOIL * i + 2];
+        } else {
+            want(levels[i] == levels_were[i], "a level", "changed in the ring or by a refusal");
+        }
+        i = i + 1;
+    }
+    want(memeq(&soils, &soils_were, 8 * SOIL * CELLS), "a soil", "changed where only a content may");
+    if (code == VANASPATI_ERR_NONE) {
+        soaked = soaked + 1;
+    } else {
+        refused = refused + 1;
+    }
+    return 0;
+}
+
+# Returns 1 when there is a problem.
+fn main() {
+    alloc_init();
+    numbers_of_all();
+    var i = 0;
+    while (i < GRIDS) {
+        grid_of();
+        i = i + 1;
+    }
+    want(refused > GRIDS / 10 && soaked > GRIDS / 10, "grids", "nearly all refused, or none");
+    return fuzz_said();
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

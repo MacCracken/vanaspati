@@ -1,0 +1,135 @@
+# flush_rows.cyr — the truth rows with the processor treating subnormal f64s as zero, for tests/flush.tcyr and the
+# bridges' own suites.
+#
+# Programs that draw or make sound often set that mode for speed: flush-to-zero with denormals-are-zero in x86_64's
+# MXCSR, FZ in aarch64's FPCR. It changes f64 arithmetic and f64 comparisons, and must not change an answer. So
+# every row is put to its function twice, with the mode and without. The first answer has the second's bits, and it
+# is one of the two f64s around the exact value, as in tests/golden_rows.cyr, whose `say` this uses.
+
+# The words of one row's arguments and answers; no row has more.
+const FLUSH_WORDS = 128;
+
+#ifdef CYRIUS_ARCH_AARCH64
+# FZ, bit 24 of FPCR: subnormal arguments and results count as zero.
+const FLUSH_BITS = 0x01000000;
+#else
+# FZ and DAZ, bits 15 and 6 of MXCSR: subnormal results count as zero, and subnormal arguments.
+const FLUSH_BITS = 0x8040;
+#endif
+
+# Writes the thread's floating-point control register to the i64 at `at`, whose upper half is 0.
+fn mode_read(at): i64 {
+    #ifdef CYRIUS_ARCH_AARCH64
+    asm {
+        param_load(x1, 0);
+        0x00; 0x44; 0x3B; 0xD5;    # mrs x0, fpcr
+        0x20; 0x00; 0x00; 0xF9;    # str x0, [x1]
+    }
+    #else
+    asm {
+        param_load(rdi, 0);
+        0x0F; 0xAE; 0x1F;          # stmxcsr [rdi]
+    }
+    #endif
+    return 0;
+}
+
+# Sets the thread's floating-point control register from the i64 at `at`.
+fn mode_write(at): i64 {
+    #ifdef CYRIUS_ARCH_AARCH64
+    asm {
+        param_load(x1, 0);
+        0x20; 0x00; 0x40; 0xF9;    # ldr x0, [x1]
+        0x00; 0x44; 0x1B; 0xD5;    # msr fpcr, x0
+    }
+    #else
+    asm {
+        param_load(rdi, 0);
+        0x0F; 0xAE; 0x17;          # ldmxcsr [rdi]
+    }
+    #endif
+    return 0;
+}
+
+# 1 when the processor takes the least subnormal f64 for zero.
+fn flushes(): i64 {
+    var least: f64 = 0.0;
+    store64(&least, 1);
+    if (least == 0.0) { return 1; }
+    return 0;
+}
+
+# Prints answer `k` of the row at `row`, which is wrong: `got` with the mode, `plain` without it.
+fn flush_complain(row, k, got, plain): i64 {
+    var want = row + 24 + 8 * (load64(row + 8) + 3 * k);
+    say("    ");
+    say(golden_name(load64(row)));
+    say(" answer ");
+    print_num(k);
+    say(": got ");
+    print_num(got);
+    say(", without the mode ");
+    print_num(plain);
+    say(", between ");
+    print_num(load64(want));
+    say(" and ");
+    print_num(load64(want + 8));
+    println("");
+    return 0;
+}
+
+# Puts the row at `row` to its function with the control register `on`, then with `off`, which it leaves set. Returns
+# how many answers are wrong, and prints the first when `quiet` is 0.
+fn flush_row(row, on, off, quiet): i64 {
+    var id = load64(row);
+    var inputs = load64(row + 8);
+    var answers = load64(row + 16);
+    var w: i64[FLUSH_WORDS];
+    var out: i64[FLUSH_WORDS];
+    var plain: i64[FLUSH_WORDS];
+    memcpy(&w, row + 24, 8 * inputs);
+    mode_write(on);
+    var wrote = golden_call(id, &w, &out);
+    mode_write(off);
+    memcpy(&w, row + 24, 8 * inputs);
+    var wrong = 0;
+    if (golden_call(id, &w, &plain) != answers || wrote != answers) { wrong = 1; }
+    var k = 0;
+    while (k < answers) {
+        var want = row + 24 + 8 * (inputs + 3 * k);
+        var got = load64(&out + 8 * k);
+        if (got != load64(&plain + 8 * k) || (got != load64(want) && got != load64(want + 8))) {
+            if (quiet == 0 && wrong == 0) { flush_complain(row, k, got, load64(&plain + 8 * k)); }
+            wrong = wrong + 1;
+        }
+        k = k + 1;
+    }
+    return wrong;
+}
+
+# Puts every row of the file at `path` to its function with the control register `on` and with `off`, which it leaves
+# set. Returns how many functions had rows.
+fn flush_all(path: cstring, on, off): i64 {
+    var size = 0;
+    var data = file_read_whole(path, &size);
+    assert(data > 0 && size > 0, "the rows are there: python3 scripts/truth/gen.py writes them");
+    if (data <= 0 || size <= 0) { return 0; }
+    var p = data;
+    var seen = 0;
+    var answers = 0;
+    while (p < data + size) {
+        var id = load64(p);
+        var wrong = 0;
+        while (p < data + size && load64(p) == id) {
+            wrong = wrong + flush_row(p, on, off, wrong);
+            answers = answers + load64(p + 16);
+            p = p + 8 * (3 + load64(p + 8) + 3 * load64(p + 16));
+        }
+        assert_eq(wrong, 0, golden_name(id));
+        seen = seen + 1;
+    }
+    say("in all ");
+    print_num(answers);
+    println(" answers with the mode");
+    return seen;
+}

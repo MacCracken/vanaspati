@@ -1,0 +1,312 @@
+# weather.tcyr — the bridge to badal: its records put to the core's functions, and what it makes of a value at an edge.
+
+include "lib/hisab.cyr"
+include "lib/badal.cyr"
+include "src/vanaspati.cyr"
+include "src/weather.cyr"
+include "tests/checks.cyr"
+include "tests/golden_weather_calls.cyr"
+include "tests/row_lines.cyr"
+
+# How many events an operation sends: none in a build without them.
+#ifdef VANASPATI_LOGGING
+const SENT = 1;
+#else
+const SENT = 0;
+#endif
+
+# The table of tests/row_lines.cyr: an answer for a NaN, the infinities, the zeros and -1 in each argument's place.
+fn guard_table(): i64 {
+    given("air_from_state 290.05 100123.0 73.5 100.0", "16.900000000000013 0.5098846374956313 0.735 100.123");
+    at(0, 0, "nan inf -inf -273.15 = -274.15");
+    at(0, 1, "nan nan 0 = = =");
+    at(1, 3, "nan inf -inf 0 = -0.001");
+    at(2, 1, "nan 0 1.9240929716816275 = = =");
+    at(2, 2, "nan 1.0 0 = = =");
+    given("daily_net_radiation 290.05 100123.0 73.5 100.0 22.07 41.09 0.23", "13.296776789708494");
+    at(0, 0, "nan = = 16.9939 = 16.99389999897606");
+    at(2, 0, "nan = = 9.746776912931212 = =");
+    at(3, 0, "nan = = 13.281299980524825 = 13.281144795579811");
+    at(4, 0, "nan = = -0.3310497509918493 = =");
+    at(5, 0, "nan = = 10.974813618330012 = =");
+    at(6, 0, "nan = = 18.372876789708492 = =");
+    return 0;
+}
+
+# The curve's pole, 0 degrees C as an f64 and the humidity's ends, each with the f64s next to it.
+fn turns_air(): i64 {
+    turn_all("air_from_state ^29.65 100123.0 73.5 100.0", "-243.5 0 0.735 100.123", "=", "=");
+    turn_all("air_from_state 290.05 100123.0 ^100.0 100.0",
+      "16.900000000000013 0.00000000000000027343005679108894 0.9999999999999999 100.123",
+      "16.900000000000013 0 1.0 100.123", "=");
+    row("air_from_state 20.0 100123.0 nan 100.0", "-253.15 nan nan 100.123");
+    row("air_from_state 273.15 100123.0 73.5 100.0",
+      "-0.000000000000022737367544323207 0.16196799999999972 0.735 100.123");
+    return 0;
+}
+
+# Each threshold of the net radiation and the f64s next to it. Most rows have an albedo of 1 or no sun, so that the
+# loss stands alone and an f64 of it shows. The answers are those of the equations in decimals of 1,200 places.
+fn turns_radiation(): i64 {
+    # Rs / Rso at 0.3 and at 1: at 0 m, Rso is 30 MJ/m2 for an Ra of 40.
+    turn("daily_net_radiation 290.05 100123.0 73.5 0.0 ^9.0 40.0 1.0",
+      "-0.3310497509918493 = -0.3310497509918498");
+    turn("daily_net_radiation 290.05 100123.0 73.5 0.0 9.0 ^40.0 1.0",
+      "-0.33104975099184974 -0.3310497509918493 =");
+    turn("daily_net_radiation 290.05 100123.0 73.5 0.0 ^30.0 40.0 1.0",
+      "-6.019086381669987 -6.019086381669988 =");
+    turn("daily_net_radiation 290.05 100123.0 73.5 0.0 30.0 ^40.0 1.0",
+      "-6.019086381669988 = -6.019086381669986");
+    # The floor of 0.3 under r, where the terms cancel.
+    turn("daily_net_radiation 312.5 100123.0 0.0 0.0 ^0.8743867874145508 4.1 0.0",
+      "-0.00000000000000011102230246251565 0 0.00000000000000011102230246251565");
+    # And just above it, at 5/16.
+    row("daily_net_radiation 292.96875 100123.0 0.0 0.0 0.882681166558541 3.766106310649775 0.0", "0");
+    # The part of a clear day by which the whole is divided there, which cannot be rounded first.
+    row("daily_net_radiation 319.26221773489476 101325.0 58.14089579190869 0.0 0.000000027624547353247423"
+      + " 0.00000007180113781209272 0.8", "-0.0000000000000000000000007312105081448194");
+    # Rso at 0, by Ra and by the height: a clear sky at 0, and without a sun the densest clouds just above.
+    turn("daily_net_radiation 290.05 100123.0 73.5 100.0 0.0 ^0.0 0.23",
+      "-6.019086381669988 = -0.3310497509918493");
+    turn("daily_net_radiation 290.05 100123.0 73.5 ^-37500.0 0.0 41.09 0.23",
+      "-6.019086381669988 = -0.3310497509918493");
+    # Below that height and with an Ra below 0 Rso is above 0, and Rs / Rso 0.4.
+    row("daily_net_radiation 290.05 100123.0 73.5 -40000.0 0.2 -10.0 0.23", "-0.9896264125172979");
+    row("daily_net_radiation 290.05 100123.0 73.5 -40000.0 0.2 10.0 0.23", "-5.865086381669988");
+    # The pole of the vapour's curve.
+    turn("daily_net_radiation ^35.85 100123.0 100.0 0.0 0.0 40.0 0.23",
+      "-0.00015144681341566738 -0.00015144681341566752 -0.00015144681341566763");
+    # A little above it saturated air still has no vapour that an f64 shows.
+    turn("daily_net_radiation ^36.0 100123.0 100.0 0.0 0.0 0.0 0.0",
+      "-0.002799953464319998 -0.00279995346432 -0.002799953464320002");
+    # Kelvins whose fourth power is far past the f64s, in dry air and in damp, and far below them.
+    row("daily_net_radiation 1e170 100123.0 0.0 0.0 10.0 40.0 0.0", "-inf");
+    row("daily_net_radiation 1e170 100123.0 50.0 0.0 10.0 40.0 0.0", "inf");
+    row("daily_net_radiation 1e-300 100123.0 50.0 0.0 10.0 40.0 0.0", "10.0");
+    # The ends of the humidity. At 309.25 K wet air gives back more than the ground sends out.
+    turn("daily_net_radiation 290.05 100123.0 ^0.0 100.0 22.07 41.09 0.23", "9.746776912931212 = =");
+    turn("daily_net_radiation 309.25 100123.0 ^100.0 100.0 0.0 0.0 1.0",
+      "0.09755032104386832 0.09755032104386942 =");
+    row("daily_net_radiation 309.25 100123.0 250.0 100.0 0.0 0.0 1.0", "0.09755032104386942");
+    # The ends of the albedo, and no sun.
+    turn("daily_net_radiation 250.0 100123.0 50.0 100.0 10.0 20.0 ^0.0", "6.753147092431933 = =");
+    turn("daily_net_radiation 290.05 100123.0 73.5 100.0 22.07 41.09 ^1.0",
+      "-3.697123210291504 -3.697123210291507 =");
+    turn("daily_net_radiation 290.05 100123.0 73.5 100.0 ^0.0 41.09 1.0", "-0.3310497509918493 = =");
+    turn("daily_net_radiation 290.05 100123.0 73.5 100.0 ^0.0 0.0 1.0", "-6.019086381669988 = =");
+    return 0;
+}
+
+# The sun makes up for the loss exactly: at 312.5 K and in dry air the loss is an f64, under a clear sky and under the
+# densest clouds. Then the answer is 0, and the least step of any argument is all that is left.
+fn turns_balance(): i64 {
+    turn("daily_net_radiation 312.5 100123.0 0.0 0.0 ^15.897941589355469 0.0 0.0",
+      "-1.7763568394002505e-15 0 1.7763568394002505e-15");
+    turn("daily_net_radiation 312.5 100123.0 0.0 0.0 ^15.897941589355469 10.0 0.0",
+      "-1.7763568394002505e-15 0 1.7763568394002505e-15");
+    turn("daily_net_radiation 312.5 100123.0 0.0 0.0 ^15.897941589355469 -40.0 0.0",
+      "-1.7763568394002505e-15 0 1.7763568394002505e-15");
+    turn("daily_net_radiation 312.5 100123.0 ^0.0 0.0 15.897941589355469 0.0 0.0", "0 0 3.8836610585092885e-162");
+    turn("daily_net_radiation 312.5 100123.0 0.0 0.0 15.897941589355469 0.0 ^0.0", "0 0 -8e-323");
+    turn("daily_net_radiation 312.5 100123.0 0.0 0.0 ^0.8743867874145508 40.0 0.0",
+      "-1.1102230246251565e-16 0 1.1102230246251565e-16");
+    turn("daily_net_radiation 312.5 100123.0 0.0 0.0 0.8743867874145508 40.0 ^0.0", "0 0 -5e-324");
+    # So it is at 39.0625 K, where even saturated air has hardly any vapour: the root of its pressure is e^-629.
+    row("daily_net_radiation 39.0625 100123.0 0.0 0.0 0.0038813333958387375 0.0 0.0", "0");
+    row("daily_net_radiation 39.0625 100123.0 100.0 0.0 0.0038813333958387375 0.0 0.0", "6.807818470185031e-277");
+    # At 318.15 K and this humidity the sky gives back all but 2^-56 of what the ground sends out, and so little sun
+    # makes up for that, to within an f64 of itself.
+    turn("daily_net_radiation 318.15 100123.0 61.549384875007576 100.0 ^0.00000000000000001777884129781104 41.09 0.23",
+      "-2.986491686121698e-33 -6.137459946366233e-34 1.7589996968484513e-33");
+    # A little drier: all but 2^-21, and 2^-75 when the sun has made up for the rest.
+    turn("daily_net_radiation 318.15 100123.0 61.5493 100.0 ^0.0000008411370210770323 41.09 0.23",
+      "-1.0197081299031906e-22 -2.0443891817092654e-23 6.108302935613375e-23");
+    return 0;
+}
+
+# A day of FAO-56: one state for its highest and its lowest temperature, at an albedo of 0.23.
+fn day(kelvins: f64, percent: f64, metres: f64, solar: f64, extraterrestrial: f64): f64 {
+    var err: BadalError;
+    var state: BadalAtmosphericState;
+    assert_eq(badal_atmospheric_state_new(&state, kelvins, 100123.0, percent, metres, &err), 0, "badal takes it");
+    return vanaspati_daily_net_radiation(&state, solar, extraterrestrial, 0.23);
+}
+
+# FAO-56's worked examples. It rounds every step, and has Rso of Rio de Janeiro as 0.75 Ra.
+fn test_published(): i64 {
+    # Example 18, Uccle (Brussels) on 6 July: 12.3 to 21.5 degrees C, 100 m, Rs 22.07, Ra 41.09, Rn 13.28.
+    var uccle: f64 = day(290.05, 73.5, 100.0, 22.07, 41.09);
+    same(uccle, 13.296776789708494, "Uccle");
+    near(uccle, 13.28, 0.02, "Uccle, as FAO-56 has it");
+    # Examples 11 and 12, Rio de Janeiro in May: 19.1 to 25.1 degrees C, Rs 14.5, Ra 25.1 and 2.1 kPa of vapour, which
+    # 78.94471709248764% of humidity gives at 295.25 K. Rn 7.6, of which 3.5 are lost.
+    var rio: f64 = day(295.25, 78.94471709248764, 0.0, 14.5, 25.1);
+    same(rio, 7.640695735617012, "Rio de Janeiro");
+    near(rio, 7.6, 0.05, "Rio de Janeiro, as FAO-56 has it");
+    near(0.77 * 14.5 - rio, 3.5, 0.05, "and what is lost there");
+    # A day with an Ra and no sunshine has the densest clouds.
+    same(day(275.15, 90.0, 0.0, 0.0, 10.0), -0.3530683379963197, "clouds without a sun");
+    return 0;
+}
+
+# With badal's Ra and its clear sky of a transmissivity of 0.7, for a latitude (rad) and a day: a day at 285.15 K.
+fn clear_day(latitude: f64, day_of_year): f64 {
+    var extraterrestrial: f64 = badal_extraterrestrial_radiation_daily(latitude, day_of_year);
+    var solar: f64 = badal_clear_sky_insolation_daily(latitude, day_of_year, 0.7);
+    return day(285.15, 60.0, 0.0, solar, extraterrestrial);
+}
+
+# badal's own Ra stands where FAO-56's does. The latitude is in radians.
+fn test_badals_sun(): i64 {
+    var beyond: f64 = badal_extraterrestrial_radiation_daily(0.8866272600131193, 187);
+    near(beyond, 41.09, 0.01, "Ra at Uccle, 50.8 degrees N, on 6 July");
+    near(day(290.05, 73.5, 100.0, 22.07, beyond), 13.2965, 0.001, "and the net radiation with it");
+    var north: f64 = 0.8901179185171081;                                      # 51 degrees
+    var south: f64 = -0.8901179185171081;
+    less(clear_day(north, 355), clear_day(north, 172), "at 51 N June has more than December");
+    less(clear_day(south, 172), clear_day(south, 355), "at 51 S December has more than June");
+    less(clear_day(north, 355), 2.0, "and little is left of a winter's day");
+    less(8.0, clear_day(north, 172), "and much of a summer's");
+    # The polar night: 80 degrees N on 21 December.
+    var night: f64 = badal_extraterrestrial_radiation_daily(1.3962634015954636, 355);
+    same(night, 0.0, "no Ra in the polar night");
+    var err: BadalError;
+    var state: BadalAtmosphericState;
+    assert_eq(badal_atmospheric_state_new(&state, 253.15, 100123.0, 80.0, 0.0, &err), 0, "a state of badal's own");
+    same(vanaspati_daily_net_radiation(&state, 0.0, night, 0.8), -5.956146226133315, "the sky counts as clear there");
+    return 0;
+}
+
+# An f64 `by` places from x.
+fn beside_f64(x: f64, by): f64 {
+    var y: f64 = 0.0;
+    store64(&y, beside(load64(&x), by));
+    return y;
+}
+
+# Over 180 to 330 K: the temperature is what badal makes of the same kelvins, bit for bit, and the deficit of dry air is
+# the core's saturation pressure, which is asked at the f64s about that temperature, since no f64 of kelvins is an f64
+# of degrees C.
+fn test_air_over_a_sweep(): i64 {
+    var state: BadalAtmosphericState;
+    state.pressure_pa = 101325.0;
+    state.humidity_percent = 0.0;
+    state.altitude_m = 0.0;
+    var other = 0;
+    var outside = 0;
+    var i = 0;
+    while (i < 1000) {
+        state.temperature_k = 180.0 + 0.15 * f64_from(i);
+        var air: VanaspatiAir = vanaspati_air_from_state(&state);
+        var celsius: f64 = badal_atmospheric_state_temperature_celsius(&state);
+        var got: f64 = air.temp_celsius;
+        if (load64(&got) != load64(&celsius)) { other = other + 1; }
+        var under: f64 = vanaspati_saturation_vapor_pressure(beside_f64(celsius, -1));
+        var over: f64 = vanaspati_saturation_vapor_pressure(beside_f64(celsius, 1));
+        if (air.vpd_kpa < under || air.vpd_kpa > over) { outside = outside + 1; }
+        i = i + 1;
+    }
+    assert_eq(other, 0, "degrees C as badal has them");
+    assert_eq(outside, 0, "the deficit of dry air");
+    return 0;
+}
+
+# The fraction is what the core asks for. badal's percent in its place counts as more than all, and leaves no deficit.
+fn test_percent_and_fraction(): i64 {
+    var state: BadalAtmosphericState;
+    state.temperature_k = 290.05;
+    state.pressure_pa = 100123.0;
+    state.humidity_percent = 73.5;
+    state.altitude_m = 100.0;
+    var air: VanaspatiAir = vanaspati_air_from_state(&state);
+    near(vanaspati_humidity_to_vpd(air.temp_celsius, air.humidity_fraction), air.vpd_kpa, 0.000000000000001,
+      "the core's deficit");
+    same(vanaspati_humidity_to_vpd(air.temp_celsius, state.humidity_percent), 0.0, "and of the percent, none");
+    same(air.pressure_kpa * 1000.0, state.pressure_pa, "kPa");
+    return 0;
+}
+
+# What the last event said, and how many there were.
+var events = 0;
+var event_text: i64[64];
+
+# sakshi's hook: keeps the event's text, with a 0 after it; an empty one for a level that is not trace.
+fn on_event(ts, level, category, msg, n, fields): i64 {
+    events = events + 1;
+    if (level != SK_TRACE || n >= 512) { n = 0; }
+    memcpy(&event_text, msg, n);
+    store8(&event_text + n, 0);
+    return 0;
+}
+
+# The operation before this call sent one event, `text`, in a build with events, and none in one without.
+fn told(text: cstring): i64 {
+    assert_eq(events, SENT, "an event an operation");
+    assert(SENT == 0 || streq(&event_text, text), text);
+    events = 0;
+    return 0;
+}
+
+# One event an operation, a NaN's included.
+fn test_events(): i64 {
+    var state: BadalAtmosphericState;
+    state.temperature_k = 290.05;
+    state.pressure_pa = 100123.0;
+    state.humidity_percent = 73.5;
+    state.altitude_m = 100.0;
+    assert_eq(sakshi_set_emit_hook(&on_event), 0, "the suite's own hook");
+    var level = sakshi_get_level();
+    sakshi_set_level(SK_TRACE);
+    var air: VanaspatiAir = vanaspati_air_from_state(&state);
+    told("vanaspati: weather: air_from_state temperature_k=290.05 pressure_pa=100123 humidity_percent=73.5"
+      + " temp_celsius=16.900000000000013 vpd_kpa=0.5098846374956313 humidity_fraction=0.735 pressure_kpa=100.123");
+    var net: f64 = vanaspati_daily_net_radiation(&state, 22.07, 41.09, 0.23);
+    told("vanaspati: weather: daily_net_radiation temperature_k=290.05 humidity_percent=73.5 altitude_m=100"
+      + " solar=22.07 extraterrestrial=41.09 albedo=0.23 net_radiation=13.296776789708494");
+    net = vanaspati_daily_net_radiation(&state, F64_NAN, 41.09, 0.23);
+    told("vanaspati: weather: daily_net_radiation temperature_k=290.05 humidity_percent=73.5 altitude_m=100"
+      + " solar=NaN extraterrestrial=41.09 albedo=0.23 net_radiation=NaN");
+    sakshi_set_level(level);
+    sakshi_clear_emit_hook();
+    return 0;
+}
+
+# The fields go where they are named for: the core's functions give the same from them as from the numbers written out.
+fn test_the_core_takes_it(): i64 {
+    var err: BadalError;
+    var state: BadalAtmosphericState;
+    assert_eq(badal_atmospheric_state_new(&state, 290.05, 100123.0, 73.5, 100.0, &err), 0, "a state of badal's own");
+    var air: VanaspatiAir = vanaspati_air_from_state(&state);
+    var et: f64 = vanaspati_penman_monteith_et(13.28, 0.0, air.temp_celsius, air.vpd_kpa, 2.078, 70.0,
+      air.pressure_kpa);
+    var same: f64 = vanaspati_penman_monteith_et(13.28, 0.0, 16.900000000000013, 0.5098846374956313, 2.078, 70.0,
+      100.123);
+    assert_eq(load64(&et), load64(&same), "evapotranspiration");
+    assert(et > 3.0 && et < 5.0, "and it is some millimetres a day");
+    # FAO-56's Example 18 again, whose 3.88 mm come from the vapour at the day's two ends: one state for the day and the
+    # radiation worked from it give 3.73.
+    var net: f64 = vanaspati_daily_net_radiation(&state, 22.07, 41.09, 0.23);
+    near(vanaspati_reference_et(net, air.temp_celsius, air.vpd_kpa, 2.078), 3.88, 0.2, "a day at Uccle");
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    row_init();
+    test_group("weather");
+    turns_air();
+    turns_radiation();
+    turns_balance();
+    test_published();
+    test_badals_sun();
+    test_air_over_a_sweep();
+    test_percent_and_fraction();
+    test_the_core_takes_it();
+    test_events();
+    test_guards();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

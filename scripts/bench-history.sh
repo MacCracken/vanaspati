@@ -28,7 +28,8 @@ RUN=$(awk '
         least = $4; sub(/^\(min=/, "", least)
         printf "%s,%.0f,%.0f\n", name, ns(least), ns($2)
     }' build/bench.txt)
-[ "$(printf '%s\n' "$RUN" | wc -l)" -ge 101 ] || { echo "bench-history: a bench is missing"; exit 1; }
+[ "$(printf '%s\n' "$RUN" | wc -l)" = "$(cat tests/*.bcyr | grep -c '^ *measure("')" ] \
+    || { echo "bench-history: a bench is missing"; exit 1; }
 [ -s bench-history.csv ] || echo "bench,least_ns,mean_ns" > bench-history.csv
 {
     echo "# $(date -u +%Y-%m-%dT%H:%M:%SZ) ${REV} ${LABEL}"

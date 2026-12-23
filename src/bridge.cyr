@@ -3,8 +3,8 @@
 # Rust 1.0.1: src/bridge.rs
 
 # The photosynthetically active light (umol photons/m2/s) in sunshine of `irradiance_w_m2` (W/m2): 45% of it by energy
-# (Meek et al. 1984) at 4.57 umol/J (McCree 1972b, Agric. Meteorol. 10:443; Thimijan & Heins 1983). 0 for a negative one
-# or a NaN.
+# (Meek et al. 1984) at 4.57 umol/J (McCree 1972b, Agric. Meteorol. 10:443; Thimijan & Heins 1983). 0 for a negative
+# one or a NaN. A day's MJ/m2 of it gives the day's light in mol/m2, since umol/J is mol/MJ.
 #must_use
 fn vanaspati_solar_to_par(irradiance_w_m2: f64): f64 {
     var par: f64 = _vanaspati_f(_vanaspati_par(irradiance_w_m2));
@@ -47,7 +47,8 @@ fn vanaspati_rainfall_to_water_supply(rate_mm_hr: f64, duration_hours: f64): f64
 }
 
 # The probability that frost comes and kills: `frost_risk`, held to 0 to 1, times vanaspati_frost_mortality at the
-# temperature and hardiness (degrees C). 0 when the risk is 0 or below.
+# temperature and hardiness (degrees C). 0 when the risk is 0 or below. badal_frost_risk has the seasons of the north
+# alone: in the south use vanaspati_frost_mortality at the night's lowest temperature.
 #must_use
 fn vanaspati_frost_risk_to_mortality(temperature_celsius: f64, frost_risk: f64, hardiness_celsius: f64): f64 {
     if (_vanaspati_no(frost_risk)) { return 0.0; }
@@ -59,7 +60,8 @@ fn vanaspati_frost_risk_to_mortality(temperature_celsius: f64, frost_risk: f64, 
 }
 
 # Whether frost sends a plant dormant: the risk of it, 0 to 1, is above 0.5, a rule of the library's own, and the
-# temperature below the threshold (degrees C). Never by a NaN.
+# temperature below the threshold (degrees C). Never by a NaN. badal_frost_risk has the seasons of the north alone: in
+# the south use vanaspati_dormancy_onset_triggered.
 #must_use
 fn vanaspati_frost_to_dormancy(temperature_celsius: f64, frost_risk: f64, dormancy_threshold_celsius: f64): bool {
     var dormant: bool = _vanaspati_less(0.5, frost_risk) && _vanaspati_less(temperature_celsius,
@@ -90,8 +92,10 @@ fn vanaspati_wind_to_dispersal_speed(speed_ref_ms: f64, z_ref_m: f64, z_release_
 }
 
 # What the weather and the season leave of growth, 0 to 1: vanaspati_temperature_factor (degrees C) times the light,
-# min(1, PAR / 800), times vanaspati_growth_modifier_at. The sunshine in W/m2, of which a NaN is none. A simplification:
-# at 800 umol photons/m2/s the light is counted as full, where the curve of a C3 leaf (0.05, 20) has 86% of its rate.
+# min(1, PAR / 800), times vanaspati_growth_modifier_at. The sunshine in W/m2, of which a NaN is none. A
+# simplification: at 800 umol photons/m2/s the light is counted as full, where the curve of a C3 leaf (0.05, 20) has
+# 86% of its rate. The latitude is in degrees, where badal's are in radians. badal_atmosphere_to_growing_conditions
+# gives its temperature in degrees C, as it is wanted here.
 #must_use
 fn vanaspati_growing_conditions_to_growth_multiplier(temperature_celsius: f64, optimum_celsius: f64,
   solar_irradiance_w_m2: f64, day_of_year, latitude_deg: f64): f64 {
@@ -148,7 +152,7 @@ fn vanaspati_soil_temperature_to_growth_factor(soil_temperature_k: f64): f64 {
 
 # How far below the air's a leaf's temperature falls (degrees C) as it gives off `et_rate_mm_hr` (mm/h): 2.5 degrees C
 # for each mm/h, and at most 15. A simplification of the library's own; the 2.5 is no heat of vaporization. A negative
-# rate or a NaN is none.
+# rate or a NaN is none. The evapotranspiration functions give mm a day, a 24th of which is the day's mean here.
 #must_use
 fn vanaspati_evapotranspiration_cooling(et_rate_mm_hr: f64): f64 {
     var drop = _vanaspati_times(_vanaspati_some(et_rate_mm_hr), 5, 2);
@@ -159,8 +163,8 @@ fn vanaspati_evapotranspiration_cooling(et_rate_mm_hr: f64): f64 {
 
 # The stress of humid heat, which leaves cannot shed by transpiring, 0 to 1: from none at a wet-bulb temperature of 28
 # degrees C to all of it at 35, in a straight line. `wet_bulb_k` in K. What it leaves of growth is one less it. A
-# simplification: 35 degrees C is the limit for people and other mammals (Sherwood & Huber 2010), and none is known for
-# plants.
+# simplification: 35 degrees C is the limit for people and other mammals (Sherwood & Huber 2010), and none is known
+# for plants. us_humidity_to_wet_bulb gives K, and badal_wet_bulb_temperature degrees C, 273.15 less.
 #must_use
 fn vanaspati_wet_bulb_to_heat_stress(wet_bulb_k: f64): f64 {
     var over = _vanaspati_n(wet_bulb_k) - _vanaspati_q(30115, 100);
@@ -175,8 +179,9 @@ fn vanaspati_wind_to_boundary_conductance(wind_speed_ms: f64, leaf_width_m: f64)
     return vanaspati_boundary_layer_conductance(wind_speed_ms, leaf_width_m);
 }
 
-# The vapour pressure deficit (kPa) of air at `temperature_celsius` (degrees C) and a relative humidity, held to 0 to 1:
-# vanaspati_saturation_vapor_pressure times one less the humidity. 0 for a NaN.
+# The vapour pressure deficit (kPa) of air at `temperature_celsius` (degrees C) and a relative humidity, held to 0 to
+# 1: vanaspati_saturation_vapor_pressure times one less the humidity. 0 for a NaN. badal's humidity is in percent;
+# vanaspati_air_from_state, in the bundle vanaspati-weather, takes its record.
 #must_use
 fn vanaspati_humidity_to_vpd(temperature_celsius: f64, relative_humidity_fraction: f64): f64 {
     var dry = _vanaspati_i(1) - _vanaspati_unit(_vanaspati_n(relative_humidity_fraction));
@@ -201,9 +206,9 @@ fn vanaspati_light_to_successional_advantage(understory_light_fraction: f64): f6
     return ratio;
 }
 
-# The danger of fire in a weather, 0 to 1, by a rule of the library's own: how hot it is, from 0 at 20 degrees C to 1 at
-# 40, times how dry, one less the relative humidity held to 0 to 1, times how windy, from 0.2 in a calm to 1 at 15 m/s.
-# A wind that is negative or NaN is a calm.
+# The danger of fire in a weather, 0 to 1, by a rule of the library's own: how hot it is, from 0 at 20 degrees C to 1
+# at 40, times how dry, one less the relative humidity held to 0 to 1, times how windy, from 0.2 in a calm to 1 at 15
+# m/s. A wind that is negative or NaN is a calm. The humidity is a fraction, where badal's is in percent.
 #must_use
 fn vanaspati_fire_weather_risk(temperature_celsius: f64, relative_humidity: f64, wind_speed_ms: f64): f64 {
     var one = _vanaspati_i(1);
@@ -252,7 +257,8 @@ fn vanaspati_herbivore_to_biomass_loss(leaf_kg: f64, stem_kg: f64, root_kg: f64,
 }
 
 # The cover a canopy gives a creature, 0 to 1: 1 - e^(-0.5 LAI), with the leaf area index in m2/m2: the light it takes
-# at an extinction coefficient of 0.5. A negative index or a NaN is no canopy.
+# at an extinction coefficient of 0.5. A negative index or a NaN is no canopy. In jantu it is the cover of
+# jnt64_perceived_risk, straight, for jnt64_canopy_to_concealment takes a share of it once more.
 #must_use
 fn vanaspati_canopy_to_habitat_score(leaf_area_index: f64): f64 {
     var score: f64 = _vanaspati_f(_vanaspati_taken(_vanaspati_scale(_vanaspati_some(leaf_area_index), -1)));

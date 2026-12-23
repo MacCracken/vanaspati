@@ -1,0 +1,19 @@
+# golden_fluids.tcyr — every number of the bridge to pravash, held to the one error limit against exact answers, and
+# again with the processor treating subnormal f64s as zero. tests/golden_rows.cyr says when an answer passes.
+
+include "lib/pravash.cyr"
+include "src/vanaspati.cyr"
+include "src/fluids.cyr"
+include "tests/golden_fluids_calls.cyr"
+include "tests/fluids_by_hand.cyr"
+include "tests/golden_rows.cyr"
+include "tests/flush_rows.cyr"
+include "tests/bridge_rows.cyr"
+
+fn main() {
+    return bridge_rows("golden_fluids", "tests/golden/fluids.bin", "build/sweep_fluids.bin");
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

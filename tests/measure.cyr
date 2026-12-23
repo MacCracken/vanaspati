@@ -1,0 +1,25 @@
+# measure.cyr — times a function, for tests/vanaspati.bcyr and the bridges' own benches.
+
+const WINDOWS = 7;
+const CALLS = 500;                # calls of one function in a window
+
+var sink = 0;
+
+# Calls the function at `run` `calls` times in each of WINDOWS windows, and prints the least and the mean time of a
+# call.
+fn measure(name, run, calls): i64 {
+    var b = bench_new(name);
+    var w = 0;
+    while (w < WINDOWS) {
+        var i = 0;
+        bench_batch_start(b);
+        while (i < calls) {
+            sink = sink ^ fncall0(run);
+            i = i + 1;
+        }
+        bench_batch_stop(b, calls);
+        w = w + 1;
+    }
+    bench_report(b);
+    return 0;
+}

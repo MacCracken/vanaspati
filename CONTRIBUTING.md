@@ -23,7 +23,7 @@ bash scripts/gates.sh
 - `#must_use` on all pure functions, and a comment on every function
 - Library code never ends the program
 - Less than 1 ulp from the exact value of the documented model, for every function ([ADR 002](docs/adr/002-one-error-limit.md)). The limit is never raised
-- A new formula comes with its source and its definition in `scripts/truth/model.py`, written from the source
+- A new formula comes with its source and its definition in `scripts/truth/model.py`, or a bridge's in `scripts/truth/<bridge>.py`, written from the source
 - A changed constant comes with its source, and a line in [the conflict register](docs/development/conflicts.md)
 - Units in comments for all physical quantities
 - Every public function is run by a suite; the gate asks for 100%
@@ -36,10 +36,11 @@ bash scripts/gates.sh                  # everything, as CI does; logs in build/g
 python3 scripts/truth/gen.py           # write the truth rows, which the suites read; num.py and wide.py have the others
 cyrius test tests/water.tcyr           # one suite (--aarch64, --win, --bounds)
 cyrius fmt src/water.cyr               # format a file in place
-cyrius distlib                         # build dist/ again after a change in src/
+cyrius distlib --all                   # build dist/ again after a change in src/; it exits 1, as a bridge needs the core
+cyrius distlib --check                 # and this has to exit 0
 ```
 
-You need Cyrius 6.7.24, Python 3 with the system's MPFR (`libmpfr6`), `qemu-aarch64` and `wine`.
+You need Cyrius 6.7.24, Python 3.11 or later with the system's MPFR (`libmpfr6`), `qemu-aarch64` and `wine`, and the first time a network, for the partners' tags.
 
 ## Commit Messages
 

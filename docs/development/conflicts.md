@@ -21,6 +21,7 @@ The decisions are explained in [ADR 003](../adr/003-accuracy-wins.md), and the e
 | [5](#5-numbers-that-200-computed-wrongly) | Numbers with which 2.0.0 missed the error limit |
 | [6](#6-kept-although-a-published-number-differs) | What is kept although a published number differs |
 | [7](#7-documented-simplifications-kept) | Documented simplifications |
+| [8](#8-the-bridges-own-choices) | What the bridges of 2.1.0 choose for themselves |
 
 ## 1. A cited source says otherwise: changed in 2.0.0
 
@@ -43,6 +44,9 @@ Nitrogen's moisture curve reads loam's pores from this table, so it moves too: `
 |---|---|---|
 | relative water content 0.6 | 1.4977428e-05 | 1.6512770948385464e-05 |
 | relative water content 0.2 | 7.583804e-06 | 9.726299558681984e-06 |
+
+The same table gives each texture's sand and clay, which `vanaspati_soil_material` takes since 2.1.0, in percent by
+weight: 88 and 5, 65 and 10, 40 and 20, 30 and 35, 25 and 50, from sand to clay.
 
 ### Saturated conductivity: Rawls, Brakensiek & Saxton (1982)
 
@@ -252,3 +256,21 @@ no source. The better models are on [the roadmap](roadmap.md).
 
 These are models that 1.0.1 documents as simplified. They are ported as they are, and the better ones are on [the
 roadmap](roadmap.md), with both values where there are two.
+
+## 8. The bridges' own choices
+
+New in 2.1.0. Where the source of a model leaves something open or says it otherwise, the function's comment says so, and
+here are both values.
+
+| What | The library's | The other | Where the other comes from, and why it is not taken |
+|---|---|---|---|
+| The temperature of a day in `vanaspati_daily_net_radiation` | one, the state's: 13.2968 MJ/m² for FAO-56's Example 18, at the mean of its two temperatures and of its two humidities | 13.2824, printed as 13.28: the mean of T⁴ at the highest and the lowest temperature, and of the vapour pressure at both | FAO-56, Eq. 39 and 17. A badal state is the air of one moment |
+| How cloudy a day can be there: the least part of a clear day's sunshine in the sky's heat | 0.3: −0.3310 MJ/m² for the air of that day without any sun | no lower limit: 2.1067, a sky warmer than the ground below 0.26 | FAO-56, Eq. 39 has none; the 0.3 is Eq. 18 of ASCE-EWRI (2005) |
+| The same part when a clear day has no sunshine, as in the polar night | 1, a clear sky | the last day's that had some | ASCE-EWRI (2005), for hours at night. A function has no last day |
+| The Stefan-Boltzmann constant there | 4.903 × 10⁻⁹ MJ/(K⁴ m² day): 13.2968 MJ/m² on that day | 4.901 × 10⁻⁹: 13.2983 | ASCE-EWRI (2005). The equation is FAO-56's |
+| Degrees C in kelvins there | the state's own kelvins, 273.15 more: 13.2968 | 273.16 more: 13.2963 | FAO-56, Eq. 39. The scale has 273.15 |
+| How well a wet soil conducts, in `vanaspati_soil_material`: saturated sand, sandy loam, loam, clay loam, clay | the Community Land Model's: 2.450, 2.440, 2.181, 1.876 and 1.668 W/(m K) | 2.270, 1.931, 1.546, 1.380 and 1.285 | The scheme of Johansen (1975) as Dai et al. (2019), arXiv:1908.04579, print it, with solids of 8.8 W/(m K) for quartz and 2.0 for the rest, and with the sand taken for the quartz. They compare such schemes with measured soils: CLM's is significantly too high at most saturations. It is kept as the one whose every number was read in its own source; the better one is on the roadmap |
+| The logarithm in how its conductivity grows with water | log₁₀: 1.7534 W/(m K) for loam at field capacity | "log" as printed, 1.1966 if natural | CLM5.0's Technical Note, Eq. 2.6.83, prints log; its code (SoilTemperatureMod) has log10, which alone is 0 at a tenth of saturation, where Johansen's form for fine soils begins (Dai et al. 2019, Eq. 2) |
+| Density of a dry soil in `vanaspati_soil_material`: sand, sandy loam, loam, clay loam, clay | 1,458, 1,485, 1,458, 1,404 and 1,350 kg/m³ | 1,430, 1,460, 1,430, 1,390 and 1,330 | Saxton & Rawls (2006), Table 3, whose grains have 2,650 kg/m³. The heat properties are CLM5.0's (Technical Note, 2.6.3), whose grains have 2,700, a number that its formula for the conductivity of dry soil has in it too |
+| How long a rate lasts in `vanaspati_soak_ground` | the step: 261.7 mm soak into a metre of sand at 100 mm in an hour of six steps, 258.0 of sixty | 257.6 for the same rate followed second by second | Arithmetic. The rate falls as the soil fills, and a step has the one of its start. The guide asks for a step of a minute |
+| The straight line between two nodes in `vanaspati_soil_grid_celsius` | linear | a curve through more nodes | ushma's own scheme is of second order, as the line is |

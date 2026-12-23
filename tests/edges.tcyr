@@ -1,387 +1,15 @@
-# edges.tcyr — what the functions answer at the edges of their arguments: at every threshold and on the f64s next to it,
-# on the days that turn something, and, by the table in tests/guards.cyr, for NaN, the infinities and zero.
+# edges.tcyr — what the functions answer at the edges of their arguments: at every threshold and on the f64s next to
+# it, on the days that turn something, and, by the table in tests/guards.cyr, for NaN, the infinities and zero.
 #
 # What is wanted is exact arithmetic's answer, worked out from each function's comment and from the comparisons in
-# rust-old/ (`<` or `<=`), rounded to the nearest f64; it is not the library's own output. tests/golden_calls.cyr calls
-# the functions.
-#
-# A row is a line of words: the function's name, and its arguments with a record's fields in place, in order. A word
-# with a point, `nan` and `inf` are f64s, others whole numbers. In a line of answers the fields of a changed record
-# come last, 0 is a zero of either kind, `=` the answer before it in the row, and `@n` argument n as it was
-# given.
+# rust-old/ (`<` or `<=`), rounded to the nearest f64; it is not the library's own output. tests/golden_calls.cyr
+# calls the functions. tests/row_lines.cyr says how a row is written.
 
 include "src/vanaspati.cyr"
 include "tests/checks.cyr"
 include "tests/golden_calls.cyr"
+include "tests/row_lines.cyr"
 include "tests/guards.cyr"
-
-# The most words a row's arguments or answers have.
-const ROW_WORDS = 32;
-
-# What an answer has to be: a value, or argument n as it was given, which is WANT_ARGUMENT + n.
-const WANT_VALUE = 1;
-const WANT_ARGUMENT = 2;
-
-# The row that is asked: the function's number (-1 for no row), and how many arguments it has; for each its word, and
-# whether that is an f64; which of them is marked with ^, -1 for none; how many answers there are, and for each what it
-# has to be and, for WANT_VALUE, the value.
-var row_id = -1;
-var row_n = 0;
-var row_w = 0;
-var row_real = 0;
-var row_marked = -1;
-var row_answers = 0;
-var row_want = 0;
-var row_value = 0;
-
-# What tests/guards.cyr says of the row: for argument p, trial v and answer k, the want and value at
-# (p * TRIALS + v) * ROW_WORDS + k; 0 for the row's own answer.
-const TRIALS = 6;
-var guard_want = 0;
-var guard_value = 0;
-
-# Which functions have had their guards tried: one byte for each number.
-var guarded = 0;
-
-# Makes room for the row and the table, once.
-fn row_init(): i64 {
-    row_w = alloc(8 * ROW_WORDS);
-    row_real = alloc(8 * ROW_WORDS);
-    row_want = alloc(8 * ROW_WORDS);
-    row_value = alloc(8 * ROW_WORDS);
-    guard_want = alloc(8 * ROW_WORDS * ROW_WORDS * TRIALS);
-    guard_value = alloc(8 * ROW_WORDS * ROW_WORDS * TRIALS);
-    guarded = alloc(golden_count());
-    memset(guarded, 0, golden_count());
-    return 0;
-}
-
-# The end of the word that starts at `at` of `s`.
-fn word_end(s, at): i64 {
-    while (load8(s + at) != 0 && load8(s + at) != 32) { at = at + 1; }
-    return at;
-}
-
-# The number of the function whose name is the first `n` bytes of `s`; -1 for none.
-fn function_named(s, n): i64 {
-    var id = 0;
-    while (id < golden_count()) {
-        var name = golden_name(id);
-        if (strlen(name) == n && memeq(name, s, n)) { return id; }
-        id = id + 1;
-    }
-    return -1;
-}
-
-# Whether the `n` bytes at `s` are an f64: they hold a letter or a point.
-fn is_real(s, n): bool {
-    var i = 0;
-    while (i < n) {
-        var c = load8(s + i);
-        if (c == 46 || c >= 97) { return true; }
-        i = i + 1;
-    }
-    return false;
-}
-
-# The word of the number in the `n` bytes at `s`: a whole number, or an f64's bits, with +0.0 for -0.0 when `answer`.
-fn number(s, n, answer): i64 {
-    if (is_real(s, n)) {
-        var bits = f64_parse_n(s, n);
-        if (answer && bits == 0x8000000000000000) { bits = 0; }
-        return bits;
-    }
-    var i = 0;
-    var sign = 1;
-    if (load8(s) == 45) {
-        sign = -1;
-        i = 1;
-    }
-    var x = 0;
-    while (i < n) {
-        x = 10 * x + load8(s + i) - 48;
-        i = i + 1;
-    }
-    return sign * x;
-}
-
-# Reads the answers in `s` over `want` and `value`, `step` words apart. An `=` keeps what is `back` words before it.
-# Returns how many there are.
-fn read_answers(s, want, value, step, back): i64 {
-    var k = 0;
-    var at = 0;
-    while (load8(s + at) != 0) {
-        var end = word_end(s, at);
-        var c = load8(s + at);
-        var to = 8 * step * k;
-        var kind = WANT_VALUE;
-        var x = 0;
-        if (c == 61) {
-            kind = load64(want + to - 8 * back);
-            x = load64(value + to - 8 * back);
-        } elif (c == 64) {
-            kind = WANT_ARGUMENT + number(s + at + 1, end - at - 1, false);
-        } else {
-            x = number(s + at, end - at, true);
-        }
-        store64(want + to, kind);
-        store64(value + to, x);
-        k = k + 1;
-        at = end;
-        if (load8(s + at) == 32) { at = at + 1; }
-    }
-    return k;
-}
-
-# Reads a function's name and arguments into the row.
-fn read_row(s): i64 {
-    var at = word_end(s, 0);
-    row_id = function_named(s, at);
-    row_n = 0;
-    row_marked = -1;
-    assert(row_id >= 0, s);
-    while (load8(s + at) != 0) {
-        at = at + 1;
-        var end = word_end(s, at);
-        if (load8(s + at) == 94) {
-            row_marked = row_n;
-            at = at + 1;
-        }
-        store64(row_w + 8 * row_n, number(s + at, end - at, false));
-        store64(row_real + 8 * row_n, is_real(s + at, end - at));
-        row_n = row_n + 1;
-        at = end;
-    }
-    return 0;
-}
-
-# Prints a text without a line's end.
-fn say(text: cstring): i64 {
-    print(text, strlen(text));
-    return 0;
-}
-
-# Calls the row's function and compares its answers with `want` and `value`; `line` says whose they are.
-fn ask(line, want, value): i64 {
-    var w: i64[64];
-    var out: i64[64];
-    memcpy(&w, row_w, 8 * row_n);
-    var answers = golden_call(row_id, &w, &out);
-    assert_eq(answers, row_answers, line);
-    var k = 0;
-    while (k < answers) {
-        var kind = load64(want + 8 * k);
-        var x = load64(value + 8 * k);
-        if (kind >= WANT_ARGUMENT) {
-            x = load64(row_w + 8 * (kind - WANT_ARGUMENT));
-            if (x == 0x8000000000000000) { x = 0; }
-        }
-        if (out[k] != x) {
-            say("    answer ");
-            print_num(k);
-            say(" is ");
-            print_num(out[k]);
-            say(" and not ");
-            print_num(x);
-            say(", for the arguments");
-            var i = 0;
-            while (i < row_n) {
-                say(" ");
-                print_num(load64(row_w + 8 * i));
-                i = i + 1;
-            }
-            println("");
-        }
-        assert_eq(out[k], x, line);
-        k = k + 1;
-    }
-    return 0;
-}
-
-# The f64 next to the one with these bits: above it for `by` 1, below it for -1.
-fn beside(bits, by): i64 {
-    if (bits == 0 || bits == 0x8000000000000000) {
-        if (by > 0) { return 1; }
-        return 0x8000000000000001;
-    }
-    if ((bits >> 63) != 0) { return bits - by; }
-    return bits + by;
-}
-
-# Puts the f64, or the day, next to the marked argument in its place.
-fn step_mark(marked, by): i64 {
-    var place = row_w + 8 * row_marked;
-    if (load64(row_real + 8 * row_marked)) {
-        store64(place, beside(marked, by));
-    } else {
-        store64(place, marked + by);
-    }
-    return 0;
-}
-
-# Three rows in one: `line`'s argument marked with ^ just below what it says, at it, and just above. The answers.
-fn turn_all(line, below, exactly, above): i64 {
-    read_row(line);
-    var marked = load64(row_w + 8 * row_marked);
-    row_answers = read_answers(below, row_want, row_value, 1, 0);
-    step_mark(marked, -1);
-    ask(line, row_want, row_value);
-    if (streq(exactly, "=") == false) { read_answers(exactly, row_want, row_value, 1, 0); }
-    store64(row_w + 8 * row_marked, marked);
-    ask(line, row_want, row_value);
-    if (streq(above, "=") == false) { read_answers(above, row_want, row_value, 1, 0); }
-    step_mark(marked, 1);
-    ask(line, row_want, row_value);
-    return 0;
-}
-
-# The same for a function of one answer: the three of them in one line.
-fn turn(line, answers): i64 {
-    var want: i64[3];
-    var value: i64[3];
-    read_row(line);
-    var marked = load64(row_w + 8 * row_marked);
-    assert_eq(read_answers(answers, &want, &value, 1, 1), 3, line);
-    row_answers = 1;
-    step_mark(marked, -1);
-    ask(line, &want, &value);
-    store64(row_w + 8 * row_marked, marked);
-    ask(line, &want + 8, &value + 8);
-    step_mark(marked, 1);
-    ask(line, &want + 16, &value + 16);
-    return 0;
-}
-
-# One row and its answers.
-fn row(line, answers): i64 {
-    read_row(line);
-    row_answers = read_answers(answers, row_want, row_value, 1, 0);
-    ask(line, row_want, row_value);
-    return 0;
-}
-
-# What an argument is tried as: a NaN, the infinities, the two zeros and -1.
-fn trial_of(v): i64 {
-    match v {
-        0 => { return 0x7FF8000000000000; }
-        1 => { return 0x7FF0000000000000; }
-        2 => { return 0xFFF0000000000000; }
-        3 => { return 0; }
-        4 => { return 0x8000000000000000; }
-        _ => { return 0xBFF0000000000000; }
-    }
-    return 0;
-}
-
-# Tries the last row given in tests/guards.cyr: every f64 argument as each of those.
-fn guards_tried(): i64 {
-    if (row_id < 0) { return 0; }
-    var name = golden_name(row_id);
-    ask(name, row_want, row_value);
-    var p = 0;
-    while (p < row_n) {
-        var given_ = load64(row_w + 8 * p);
-        var v = 0;
-        while (load64(row_real + 8 * p) && v < TRIALS) {
-            var at = 8 * (p * TRIALS + v) * ROW_WORDS;
-            var k = 0;
-            while (k < row_answers) {
-                if (load64(guard_want + at + 8 * k) == 0) {
-                    store64(guard_want + at + 8 * k, load64(row_want + 8 * k));
-                    store64(guard_value + at + 8 * k, load64(row_value + 8 * k));
-                }
-                k = k + 1;
-            }
-            store64(row_w + 8 * p, trial_of(v));
-            ask(name, guard_want + at, guard_value + at);
-            v = v + 1;
-        }
-        store64(row_w + 8 * p, given_);
-        p = p + 1;
-    }
-    store8(guarded + row_id, 1);
-    row_id = -1;
-    return 0;
-}
-
-# A row of tests/guards.cyr: a function with ordinary arguments, and its answers.
-fn given(line, answers): i64 {
-    guards_tried();
-    read_row(line);
-    row_answers = read_answers(answers, row_want, row_value, 1, 0);
-    memset(guard_want, 0, 8 * ROW_WORDS * ROW_WORDS * TRIALS);
-    return 0;
-}
-
-# What answer `k` of that row is with argument `p` NaN, infinity, -infinity, 0, -0.0 and -1. An answer that no line
-# speaks of is the row's own whatever the argument.
-fn at(p, k, answers): i64 {
-    var place = 8 * (p * TRIALS * ROW_WORDS + k);
-    assert(load64(row_real + 8 * p) && k < row_answers, answers);
-    assert_eq(read_answers(answers, guard_want + place, guard_value + place, ROW_WORDS, ROW_WORDS), TRIALS, answers);
-    return 0;
-}
-
-# The function's argument marked with ^ is its enum's last variant. The number before the first variant and the one
-# after the last make every one of its `answers` answers a NaN, whatever its f64 arguments are.
-fn no_variant(line, answers): i64 {
-    read_row(line);
-    row_answers = answers;
-    var k = 0;
-    while (k < answers) {
-        store64(row_want + 8 * k, WANT_VALUE);
-        store64(row_value + 8 * k, 0x7FF8000000000000);
-        k = k + 1;
-    }
-    var place = row_w + 8 * row_marked;
-    var after = load64(place) + 1;
-    var p = 0;
-    while (p < row_n) {
-        var given_ = load64(row_w + 8 * p);
-        var v = 0;
-        while (load64(row_real + 8 * p) && v < TRIALS) {
-            store64(row_w + 8 * p, trial_of(v));
-            store64(place, -1);
-            ask(line, row_want, row_value);
-            store64(place, after);
-            ask(line, row_want, row_value);
-            v = v + 1;
-        }
-        store64(row_w + 8 * p, given_);
-        p = p + 1;
-    }
-    return 0;
-}
-
-# The functions that take no f64: names, with a space between.
-fn no_f64(names): i64 {
-    var at = 0;
-    while (load8(names + at) != 0) {
-        var end = word_end(names, at);
-        var id = function_named(names + at, end - at);
-        assert(id >= 0, names + at);
-        if (id >= 0) {
-            assert_eq(load8(guarded + id), 0, golden_name(id));
-            store8(guarded + id, 1);
-        }
-        at = end;
-        if (load8(names + at) == 32) { at = at + 1; }
-    }
-    return 0;
-}
-
-# Reads the table, and holds every function that has truth rows to a place in it.
-fn test_guards(): i64 {
-    row_id = -1;                                                              # the last of the rows above
-    guard_table();
-    guards_tried();
-    var id = 0;
-    while (id < golden_count()) {
-        assert_eq(load8(guarded + id), 1, golden_name(id));
-        id = id + 1;
-    }
-    return 0;
-}
 
 # The thresholds in src/growth.cyr, at each and on either side of it.
 fn turns_growth(): i64 {
@@ -971,6 +599,44 @@ fn turns_herbivory(): i64 {
       "=");
     turn("total_biomass_removed 10.0 20.0 5.0 2.0 0 ^0.0", "0 0 5e-323");
     turn("total_biomass_removed 10.0 20.0 5.0 2.0 3 ^1.0", "4.999999999999999 5.0 5.0");
+    turn_all("biomass_pool_remove_forage 10.0 20.0 5.0 10.0 0 ^0.0 2.0",
+      "0 0 0 0 @0 @1 @2 @3",
+      "=",
+      "5e-324 = = = @0 @1 @2 @3");
+    turn_all("biomass_pool_remove_forage 10.0 20.0 5.0 10.0 0 ^11.0 0.0",
+      "7.999999999999999 1.9999999999999998 0 0.9999999999999999 2.0000000000000013 18.0 @2 9.0",
+      "8.0 2.0 0 1.0 2.0 18.0 @2 9.0",
+      "=");
+    turn_all("biomass_pool_remove_forage 10.0 20.0 5.0 10.0 1 ^6.5 6.5",
+      "2.4999999999999996 2.9999999999999996 0 0.9999999999999999 7.5 17.0 @2 9.0",
+      "2.5 3.0 0 1.0 7.5 17.0 @2 9.0",
+      "=");
+    turn_all("biomass_pool_remove_forage 10.0 20.0 5.0 10.0 0 100.0 ^0.0", "8.0 2.0 0 1.0 2.0 18.0 @2 9.0", "=", "=");
+    turn_all("biomass_pool_remove_forage 10.0 20.0 5.0 10.0 0 5.5 ^5.5",
+      "4.0 1.0 0 0.5 6.0 19.0 @2 9.5",
+      "=",
+      "3.9999999999999996 0.9999999999999999 0 0.49999999999999994 6.000000000000001 19.0 @2 9.5");
+    turn_all("biomass_pool_remove_forage 10.0 20.0 5.0 10.0 1 5.5 ^13.0",
+      "6.832141690000964e-16 8.198570028001156e-16 0 2.7328566760003855e-16 @0 @1 @2 @3",
+      "0 0 0 0 @0 @1 @2 @3",
+      "=");
+    turn_all("biomass_pool_remove_forage ^0.0 20.0 5.0 10.0 0 1.5 1.0", "0 1.0 0 0.5 @0 19.0 @2 9.5", "=", "=");
+    turn_all("biomass_pool_remove_forage 10.0 20.0 5.0 ^0.0 2 1.0 0.0",
+      "0 0 0 0 @0 @1 @2 -5e-324",
+      "= = = = @0 @1 @2 0",
+      "= = = 5e-324 @0 @1 @2 0");
+    turn_all("biomass_pool_remove_forage 10.0 20.0 5.0 ^2.0 2 1.0 2.0",
+      "0 0 0 0 @0 @1 @2 @3",
+      "=",
+      "= = = 4.440892098500626e-16 @0 @1 @2 2.0");
+    turn_all("biomass_pool_remove_forage 10.0 20.0 5.0 2.0 2 ^2.0 0.0",
+      "0 0 0 1.9999999999999998 @0 @1 @2 2.220446049250313e-16",
+      "= = = 2.0 @0 @1 @2 0",
+      "=");
+    turn_all("biomass_pool_remove_forage 10.0 20.0 5.0 2.0 3 9.0 ^5.0",
+      "0 0 8.881784197001252e-16 0 @0 @1 4.999999999999999 @3",
+      "0 0 0 0 @0 @1 5.0 @3",
+      "=");
     turn("compensatory_growth_factor ^0.0 0.5", "1.0 1.0 1.0");
     turn("compensatory_growth_factor ^0.5 0.4", "1.0 1.0 0.9999999999999999");
     turn("compensatory_growth_factor ^1.0 0.4", "0.6000000000000001 0.6 0.6");
@@ -1216,6 +882,17 @@ fn test_two_at_once(): i64 {
       "2.3963885245325883e-05 0 nan 0 0.7999760361147548");
     row("biomass_removal nan 20.0 5.0 2.0 0 0.0", "0 0 0 0");
     row("total_biomass_removed nan 20.0 5.0 2.0 0 0.0", "0");
+    row("biomass_pool_remove_forage nan 20.0 5.0 10.0 0 0.0 2.0", "nan nan nan nan @0 @1 @2 @3");
+    row("biomass_pool_remove_forage 10.0 20.0 5.0 inf 0 0.0 2.0", "nan nan nan nan @0 @1 @2 @3");
+    row("biomass_pool_remove_forage 10.0 20.0 -inf 10.0 3 1.0 inf", "nan nan nan nan @0 @1 @2 @3");
+    row("biomass_pool_remove_forage 10.0 20.0 5.0 10.0 0 0.0 nan", "nan nan nan nan @0 @1 @2 @3");
+    row("biomass_pool_remove_forage 10.0 20.0 5.0 10.0 0 nan inf", "nan nan nan nan @0 @1 @2 @3");
+    row("biomass_pool_remove_forage 0.0 0.0 0.0 0.0 0 nan 0.0", "nan nan nan nan 0 0 0 0");
+    row("biomass_pool_remove_forage 0.0 0.0 0.0 0.0 0 inf 0.0", "0 0 0 0 0 0 0 0");
+    row("biomass_pool_remove_forage 10.0 20.0 5.0 10.0 0 inf inf", "0 0 0 0 @0 @1 @2 @3");
+    row("biomass_pool_remove_forage 10.0 20.0 5.0 10.0 1 inf -inf", "5.0 6.0 0 2.0 5.0 14.0 @2 8.0");
+    row("biomass_pool_remove_forage nan inf 5.0 -inf 3 2.0 1.0", "0 0 2.0 0 @0 @1 3.0 @3");
+    row("biomass_pool_remove_forage -10.0 -20.0 nan 10.0 0 0.5 -5.0", "0 0 0 0.5 @0 @1 @2 9.5");
     row("serotinous_release 3 0.0 nan", "0");
     row("enhanced_n_uptake 0.0 0 nan", "0");
     row("growth_inhibition 0.0 nan", "0");
@@ -1356,6 +1033,12 @@ fn test_what_all_but_cancels(): i64 {
       "4.182340049396771e-06 0 4.252226369239416e-31 8.504452738478833e-30 0.13961725238410594");
     row("daily_nitrogen_balance 0.0 0.13962143472415534 20.0 0.5 4.182340049396771e-06 1000.0 10.0 200.0",
       "4.182340049396771e-06 4.182340049396771e-06 4.252226369239416e-31 8.504452738478833e-30 0.13961725238410594");
+    # All the fruit but the least f64; and the trace that is in reach beside a leaf's or a fruit's share that is spared.
+    row("biomass_pool_remove_forage 10.0 20.0 5.0 2.0 2 inf 5e-324", "0 0 0 2.0 @0 @1 @2 5e-324");
+    row("biomass_pool_remove_forage 5.0 7.888609052210118e-31 5.0 0.0 0 inf 4.0",
+      "7.888609052210118e-32 1.5557538194652855e-63 0 0 @0 @1 @2 @3");
+    row("biomass_pool_remove_forage 1e-300 6.223015277861142e-61 1.0 10.0 1 inf 2.0",
+      "0 1.7426663616821932e-122 0 1.8669045833583424e-61 @0 @1 @2 @3");
     return 0;
 }
 
@@ -1547,6 +1230,9 @@ fn test_no_variants(): i64 {
     row("soil_water_drain -1 1.0 300.0 400.0 250.0 100.0 0.5", "nan @0 @1 nan @3 @4 @5");
     row("soil_water_drain 5 1.0 300.0 400.0 250.0 100.0 0.5", "nan @0 @1 nan @3 @4 @5");
     row("soil_water_drain 5 1.0 250.0 400.0 250.0 100.0 0.5", "0 @0 @1 @2 @3 @4 @5");
+    row("biomass_pool_remove_forage 10.0 20.0 5.0 10.0 -1 5.5 2.0", "nan nan nan nan @0 @1 @2 @3");
+    row("biomass_pool_remove_forage 10.0 20.0 5.0 10.0 4 5.5 2.0", "nan nan nan nan @0 @1 @2 @3");
+    row("biomass_pool_remove_forage 0.0 0.0 0.0 0.0 4 0.0 inf", "nan nan nan nan 0 0 0 0");
     row("daily_water_balance -1 1.0 300.0 400.0 250.0 100.0 10.0 3.0 2.0",
       "10.0 10.0 0 nan 0 0 @0 @1 nan @3 @4 @5");
     row("daily_water_balance 5 1.0 300.0 400.0 250.0 100.0 10.0 3.0 2.0",

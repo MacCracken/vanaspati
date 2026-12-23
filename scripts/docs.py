@@ -13,10 +13,13 @@
 - <folder>/consumer, which must not exist yet, becomes a project as a reader of the README makes it. Its cyrius.cyml is
   the README's, with a path to this tree in place of git and tag, and with this tree's toolchain. Its src/ holds each
   whole Cyrius program in the documents. <folder>/consumer-logging is the same with sakshi in the manifest.
+- A manifest in the documents that takes bridges names the partners that cyrius.cyml's [features] says, at its tags and
+  in its order. It becomes <folder>/consumer-<bridges>, with the whole programs that follow it in its document.
 """
 import os
 import re
 import sys
+import tomllib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NUMBER = r"(\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?)"
@@ -25,6 +28,10 @@ NUMBER = r"(\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?)"
 def read(name):
     with open(os.path.join(ROOT, name)) as file:
         return file.read()
+
+
+MANIFEST = tomllib.loads(read("cyrius.cyml"))
+BRIDGES = [name for name, table in MANIFEST["lib"].items() if isinstance(table, dict)]
 
 
 def documents():
@@ -75,7 +82,7 @@ def versions(wrong, manifests):
     places.append(("cyrius.cyml", [found.replace("${file:VERSION}", version)
                                    for found in re.findall(r'^version = "(.*)"$', read("cyrius.cyml"), re.M)]))
     places.append(("CHANGELOG.md", [name for name, _ in numbered[:1]]))
-    places += [(name, re.findall(r'^tag = "(.*)"$', block, re.M)) for name, block in manifests]
+    places += [(name, [tomllib.loads(block)["deps"]["vanaspati"].get("tag", "missing")]) for name, block in manifests]
     for name, found in places:
         if found != [version]:
             wrong.append("%s: the version is %s, and VERSION says %s" % (name, ", ".join(found) or "missing", version))
@@ -114,36 +121,59 @@ def comments(wrong):
                 wrong.append("src/%s:%d: %s has no comment" % (name, i + 1, function.group(1)))
     modules = len(re.findall(r'^    "src/', read("cyrius.cyml"), re.M))
     state = read("docs/development/state.md").replace("\n  ", " ")
-    for words in ("%d modules in `src/`" % modules, "All %d public functions" % public):
+    for words in ("%d modules in `src/` and %d bridges" % (modules, len(BRIDGES)), "All %d public functions" % public):
         if words not in state:
             wrong.append("docs/development/state.md: it does not say: " + words)
     return count
 
 
+def bridges_of(name, block, wrong):
+    """The bridges that a manifest in the documents takes, whose partners it has to name as cyrius.cyml does."""
+    deps = tomllib.loads(block)["deps"]
+    core, *more = deps["vanaspati"]["modules"]
+    taken = [b for b in BRIDGES if "dist/vanaspati-%s.cyr" % b in more]
+    needed = {partner for b in taken for partner in MANIFEST["features"][b]}
+    partners = [d for d in MANIFEST["deps"] if d in needed]
+    if core != "dist/vanaspati.cyr" or len(more) != len(taken) or list(deps) != partners + ["vanaspati"]:
+        wrong.append("%s: the bridges %s want %s, then vanaspati" % (name, ", ".join(more), ", ".join(partners) or "none"))
+    for partner in partners:
+        if deps.get(partner) != {k: v for k, v in MANIFEST["deps"][partner].items() if k != "optional"}:
+            wrong.append("%s: its [deps.%s] is not cyrius.cyml's" % (name, partner))
+    return taken
+
+
 def projects(wrong, folder, manifests):
-    """Makes the consumer's projects. How many programs they have."""
-    programs = {}
-    for name in documents():
-        whole = [block for block in blocks(read(name), "cyrius") if "fn main()" in block]
-        for k, block in enumerate(whole, 1):
-            programs["%s-%d.cyr" % (os.path.splitext(name)[0].replace(os.sep, "-"), k)] = block
-    manifest = dict(manifests).get("README.md", "")
-    for name, block in manifests:
-        if block != manifest:
-            wrong.append("%s: its cyrius.cyml is not the README's" % name)
-    manifest, places = re.subn(r"^git = .*\ntag = .*$", lambda _: 'path = "%s"' % ROOT, manifest, flags=re.M)
-    if places != 1:
-        wrong.append("README.md: no cyrius.cyml with the lines git and tag")
-    if not programs:
-        wrong.append("the documents: no whole program")
+    """Makes the consumers' projects. How many programs they have."""
+    first = dict(manifests).get("README.md", "")
     pin = re.search(r'^cyrius = ".*"$', read("cyrius.cyml"), re.M).group(0)
-    manifest += '\n[package]\nname = "consumer"\n%s\n' % pin
-    for project, text in (("consumer", manifest), ("consumer-logging", manifest + '\n[deps]\nstdlib = ["sakshi"]\n')):
+    made = {"consumer": (first, {})}
+    for name in documents():
+        project, k = "consumer", 0
+        for language, block in re.findall(r"^```(toml|cyrius)\n(.*?)^```", read(name), re.S | re.M):
+            if (name, block) in manifests:
+                taken = bridges_of(name, block, wrong)
+                project = "-".join(["consumer", *taken])
+                if not taken and block != first:
+                    wrong.append("%s: its cyrius.cyml is not the README's" % name)
+                if taken and made.setdefault(project, (block, {}))[0] != block:
+                    wrong.append("%s: two manifests with %s" % (name, ", ".join(taken)))
+            elif language == "cyrius" and "fn main()" in block:
+                k += 1
+                made[project][1]["%s-%d.cyr" % (os.path.splitext(name)[0].replace(os.sep, "-"), k)] = block
+    made["consumer-logging"] = (first + '\n[deps]\nstdlib = ["sakshi"]\n', made["consumer"][1])
+    for project, (manifest, programs) in made.items():
+        ours = r'^(\[deps\.vanaspati\]\n)git = .*\ntag = .*$'
+        manifest, places = re.subn(ours, lambda m: '%spath = "%s"' % (m.group(1), ROOT), manifest, flags=re.M)
+        if places != 1:
+            wrong.append("%s: no cyrius.cyml with the lines git and tag" % project)
+        if not programs:
+            wrong.append("%s: no whole program in the documents" % project)
         os.makedirs(os.path.join(folder, project, "src"))
-        for name, content in [("cyrius.cyml", text)] + [("src/" + name, block) for name, block in programs.items()]:
+        manifest += '\n[package]\nname = "consumer"\n%s\n' % pin
+        for name, content in [("cyrius.cyml", manifest)] + [("src/" + name, block) for name, block in programs.items()]:
             with open(os.path.join(folder, project, name), "w") as file:
                 file.write(content)
-    return len(programs)
+    return sum(len(programs) for project, (_, programs) in made.items() if project != "consumer-logging")
 
 
 def main():

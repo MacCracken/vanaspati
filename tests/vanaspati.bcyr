@@ -1,33 +1,15 @@
-# vanaspati.bcyr — the twins of 1.0.1's 100 criterion benches, under their names and at their arguments. The least time
-# of a bench's windows is the one to read on a busy host. scripts/bench-history.sh appends a run to bench-history.csv.
+# vanaspati.bcyr — the twins of 1.0.1's 100 criterion benches, under their names and at their arguments, and benches of
+# what 1.0.1 did not have. The least time of a bench's windows is the one to read on a busy host.
+# scripts/bench-history.sh appends a run to bench-history.csv.
 
 include "src/vanaspati.cyr"
+include "tests/measure.cyr"
 
-const WINDOWS = 7;
-const CALLS = 500;                # calls of one function in a window
-const YEARS = 4;                  # and of a whole year of days
+const YEARS = 4;                  # calls of a whole year of days in a window
 
-var sink = 0;
 var four: f64[4];
 var twenty: f64[20];
 var temps: f64[365];              # a year's days, from -2 to 22 degrees C
-
-fn measure(name, run, calls): i64 {
-    var b = bench_new(name);
-    var w = 0;
-    while (w < WINDOWS) {
-        var i = 0;
-        bench_batch_start(b);
-        while (i < calls) {
-            sink = sink ^ fncall0(run);
-            i = i + 1;
-        }
-        bench_batch_stop(b, calls);
-        w = w + 1;
-    }
-    bench_report(b);
-    return 0;
-}
 
 # The loop and the call alone, which every figure holds.
 fn run_floor(): i64 {
@@ -351,6 +333,12 @@ fn run_biomass_removal_grazing(): i64 {
     return load64(&x);
 }
 
+fn run_biomass_pool_remove_forage(): i64 {
+    var p: VanaspatiBiomassPool = vanaspati_biomass_pool_grass();
+    var x: VanaspatiOrgans = vanaspati_biomass_pool_remove_forage(&p, VANASPATI_HERBIVORY_TYPE_GRAZING, 0.01, 0.002);
+    return load64(&x);
+}
+
 fn run_compensatory_growth_factor(): i64 {
     var x: f64 = vanaspati_compensatory_growth_factor(0.3, 0.3);
     return load64(&x);
@@ -638,6 +626,7 @@ fn main(): i64 {
     measure("nitrogen_uptake", &run_nitrogen_uptake, CALLS);
     measure("nitrogen_stress_factor", &run_nitrogen_stress_factor, CALLS);
     measure("biomass_removal_grazing", &run_biomass_removal_grazing, CALLS);
+    measure("biomass_pool_remove_forage", &run_biomass_pool_remove_forage, CALLS);
     measure("compensatory_growth_factor", &run_compensatory_growth_factor, CALLS);
     measure("herbivory_mortality", &run_herbivory_mortality, CALLS);
     measure("establishment_probability", &run_establishment_probability, CALLS);

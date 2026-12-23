@@ -1,0 +1,594 @@
+# thermo.tcyr — the bridge to ushma: a soil as its material, the two places of its grid that hold a soil's properties,
+# and what the grid says at a depth.
+#
+# The numbers in the rows are worked out by exact arithmetic from the definitions in scripts/truth/thermo.py, and
+# rounded once.
+
+include "lib/hisab.cyr"
+include "lib/ushma.cyr"
+include "src/vanaspati.cyr"
+include "src/thermo.cyr"
+include "tests/checks.cyr"
+include "tests/golden_thermo_calls.cyr"
+include "tests/thermo_by_hand.cyr"
+include "tests/row_lines.cyr"
+
+# How many events an operation sends: none in a build without them.
+#ifdef VANASPATI_LOGGING
+const SENT = 1;
+#else
+const SENT = 0;
+#endif
+
+# The bytes of a UsMaterial and of a UsGrid1D.
+const MATERIAL_BYTES = 56;
+const GRID_BYTES = 128;
+
+# The table of tests/row_lines.cyr: an answer for a NaN, the infinities, the zeros and -1 in each argument's place. A
+# soil's field capacity and wilting point are not read, nor is any node but the two about the depth.
+fn guard_table(): i64 {
+    given("soil_material 2 1.0 150.0 460.0 280.0 140.0", "0 4 1.2159967963909717 1134.0671641791046 1608.0 0 0");
+    for (var p = 1; p < 4; p = p + 2) {                                    # the depth and the saturation
+        at(p, 0, "1 = = = = =");
+        at(p, 1, "99 = = = = =");
+        at(p, 2, "1.5 = = = = =");
+        at(p, 3, "2.5 = = = = =");
+        at(p, 4, "3.5 = = = = =");
+        at(p, 5, "4.5 = = = = =");
+        at(p, 6, "5.5 = = = = =");
+    }
+    at(2, 0, "1 0 = = = =");
+    at(2, 1, "99 4 = = = =");
+    at(2, 2, "1.5 2.1808848146444886 0.19823781867906137 = = =");
+    at(2, 3, "2.5 1627.6642335766423 819.8765432098766 = = =");
+    at(2, 4, "3.5 1918.0 1458.0 = = =");
+    at(2, 5, "4.5 0 = = = =");
+    at(2, 6, "5.5 0 = = = =");
+    given("soil_grid_kelvin 11 0.1 0.25 2 280.0 290.0 292.0", "291.0");
+    at(1, 0, "nan = = = = =");
+    at(2, 0, "nan = = 280.0 = nan");
+    at(5, 0, "nan = = 145.99999999999997 = 145.49999999999997");
+    at(6, 0, "nan = = 145.00000000000003 = 144.50000000000003");
+    given("soil_grid_celsius 11 0.1 0.25 2 280.0 290.0 292.0", "17.85");
+    at(1, 0, "nan = = = = =");
+    at(2, 0, "nan = = 6.85 = nan");
+    at(5, 0, "nan = = -127.15000000000003 = -127.65000000000003");
+    at(6, 0, "nan = = -128.14999999999995 = -128.64999999999995");
+    return 0;
+}
+
+# The five textures, the water at 0, at a tenth of saturation and at saturation, a saturation at 0 and at the whole
+# depth, and the ends of the enum, each with its neighbours.
+fn turns_material(): i64 {
+    row("soil_material 0 1.0 50.0 460.0 100.0 50.0", "0 4 0.2797743494813866 905.8231368186874 1508.0 0 0");
+    row("soil_material 1 1.0 180.0 450.0 180.0 80.0", "0 9 1.5503587246331731 1167.019019019019 1665.0 0 0");
+    row("soil_material 2 1.0 280.0 460.0 280.0 140.0", "0 4 1.7534265181709208 1362.4971231300344 1738.0 0 0");
+    row("soil_material 3 1.0 360.0 480.0 360.0 220.0", "0 8 1.6648151713903472 1522.7891156462586 1764.0 0 0");
+    row("soil_material 4 1.0 500.0 500.0 420.0 300.0", "0 4 1.6678129391511507 1753.3333333333333 1850.0 0 0");
+    turn_all("soil_material 2 1.0 ^0.0 460.0 280.0 140.0", "0 4 0.19823781867906137 819.8765432098766 1458.0 0 0", "=",
+      "=");
+    turn_all("soil_material 2 1.0 ^46.0 460.0 280.0 140.0", "0 4 0.19823781867906137 922.8909574468084 1504.0 0 0",
+      "0 4 0.19823781867906137 922.8909574468086 1504.0 0 0", "0 4 0.19823781867906148 922.8909574468086 1504.0 0 0");
+    turn_all("soil_material 2 1.0 ^460.0 460.0 280.0 140.0", "0 4 2.1808848146444886 1627.6642335766423 1918.0 0 0",
+      "=", "=");
+    turn_all("soil_material 2 1.0 150.0 ^0.0 280.0 140.0", "1 99 1.5 2.5 3.5 4.5 5.5", "=",
+      "0 4 6.84 819.8765432098766 2700.0 0 0");
+    turn_all("soil_material 2 1.0 150.0 ^1000.0 280.0 140.0",
+      "0 4 0.12011531230584853 4187.999999999993 150.0000000000003 0 0", "1 99 1.5 2.5 3.5 4.5 5.5", "=");
+    turn_all("soil_material 2 ^0.5 150.0 500.0 280.0 140.0", "1 99 1.5 2.5 3.5 4.5 5.5", "=",
+      "0 4 0.284488839197481 4187.999999999994 300.0000000000005 0 0");
+    turn_all("soil_material ^0 1.0 150.0 460.0 280.0 140.0", "1 99 1.5 2.5 3.5 4.5 5.5",
+      "0 4 1.3540764150637128 1109.9386133846895 1608.0 0 0", "0 9 1.3161367335245686 1116.8059701492537 1608.0 0 0");
+    turn_all("soil_material ^4 1.0 150.0 460.0 280.0 140.0", "0 8 1.1046524524098826 1151.7709529276694 1608.0 0 0",
+      "0 4 1.0294049128671972 1162.8358208955224 1608.0 0 0", "1 99 1.5 2.5 3.5 4.5 5.5");
+    # A depth of the least f64, whose thousandfold is one of 1000 times that, and one of the greatest.
+    turn_all("soil_material 2 5.0e-324 2.0e-321 ^4.94e-321 0.0 0.0",
+      "0 4 0.35681713859302555 4165.694546643774 407.7 0 0", "1 99 1.5 2.5 3.5 4.5 5.5", "=");
+    turn_all("soil_material 3 1.7976931348623157e308 1.0e308 ^1.7976931348623157e308 0.0 0.0",
+      "0 8 4.939130124235937 840.0921537561906 2697.8562684646267 0 0",
+      "0 8 4.939130124235936 840.0921537561906 2697.8562684646267 0 0", "1 99 1.5 2.5 3.5 4.5 5.5");
+    return 0;
+}
+
+# Where a number that is rounded twice, or a constant that is an f64, gives another f64: the specific heat by way of
+# the density, and the conductivity by way of 0.57. And exact numbers halfway between two f64s, which go to the even
+# one: twice the density, twice the specific heat and twice the conductivity.
+fn turns_rounding(): i64 {
+    row("soil_material 2 0.3 26.0 138.0 84.0 42.0", "0 4 0.7436526299873195 1008.8519637462235 1544.6666666666665 0 0");
+    row("soil_material 1 0.3 75.0 135.0 54.0 24.0", "0 9 1.8691687780640798 1288.9029779058599 1735.0 0 0");
+    row("soil_material 0 1.0 52.0 460.0 100.0 50.0", "0 4 0.31812718204005364 910.1703909421063 1510.0 0 0");
+    row("soil_material 2 1.0 150.0000000000001 460.0 280.0 140.0",
+      "0 4 1.2159967963909724 1134.0671641791048 1608.0 0 0");
+    row("soil_material 2 1.0 150.00000000000034 460.0 280.0 140.0",
+      "0 4 1.2159967963909737 1134.067164179105 1608.0000000000005 0 0");
+    row("soil_material 4 6.255740740740748 2.7249313916399842e-12 8.419931418757187e-12 0.0 0.0",
+      "0 4 3.958546008692158 851.6049382716055 2699.999999999997 0 0");
+    row("soil_material 2 0.7894039351851858 5.493383525845275e-13 8.304468224196171e-13 0.0 0.0",
+      "0 4 6.150702460349921 819.8765432098774 2699.9999999999977 0 0");
+    row("soil_material 4 0.08392452809528894 0.0 1.1562498514194886e-08 0.0 0.0",
+      "0 4 2.9993011802460936 851.604938271605 2699.999999628014 0 0");
+    row("soil_material 1 2.6855849048629636 2.7892639309357037e-09 4.462822289497126e-08 0.0 0.0",
+      "0 9 2.999301187047542 800.8395061741425 2699.999999956171 0 0");
+    return 0;
+}
+
+# The surface, a node, the last node and what is let pass it, with the f64s beside each. A NaN stands where nothing
+# should read, so that the answer says which nodes were read.
+fn turns_grid(): i64 {
+    turn("soil_grid_kelvin 5 0.25 ^0.0 0 280.0 290.0 300.0", "nan 290.0 =");
+    row("soil_grid_kelvin 5 0.25 -0.0 0 280.0 290.0 300.0", "290.0");
+    turn("soil_grid_kelvin 5 0.25 ^0.5 2 nan 290.0 300.0", "nan 290.0 =");
+    turn("soil_grid_kelvin 5 0.25 ^0.5 2 280.0 290.0 nan", "290.0 nan =");
+    row("soil_grid_kelvin 5 0.25 0.5 2 280.0 290.0 inf", "nan");
+    row("soil_grid_kelvin 5 0.25 0.5 1 280.0 nan 290.0", "290.0");
+    turn("soil_grid_kelvin 5 0.25 ^1.0 4 nan 290.0 300.0", "nan 290.0 =");
+    turn("soil_grid_kelvin 5 0.25 ^1.0000002384185791015625 3 nan 290.0 300.0", "300.0 = nan");
+    row("soil_grid_kelvin 5 0.25 1.25 3 280.0 290.0 300.0", "nan");
+    turn("soil_grid_kelvin ^2 1.0 1.0 0 280.0 290.0 300.0", "nan 300.0 =");
+    row("soil_grid_kelvin 1 1.0 0.0 0 280.0 290.0 300.0", "nan");
+    row("soil_grid_kelvin 0 1.0 0.0 0 280.0 290.0 300.0", "nan");
+    # 0.5 / 0.1 is 5 as an f64, and in truth a little less, since the f64 0.1 is above the decimal.
+    turn("soil_grid_kelvin 11 0.1 ^0.5 4 nan 290.0 300.0", "300.0 = nan");
+    turn("soil_grid_celsius 200000 0.00001 ^1.0 99999 nan 283.15 284.15", "10.999999999980695 10.999999999991797 nan");
+    turn("soil_grid_celsius 200000 0.000010000050000250002 ^2.0 199998 nan 283.15 284.15",
+      "10.999999999948733 10.999999999970937 10.999999999999977");
+    # The line crosses 273.15 K beside 0.2315 m, and a node has the f64 273.15.
+    turn("soil_grid_celsius 11 0.1 ^0.2315 2 280.0 270.0 280.0",
+      "-2.9282132274488504e-15 -1.5265566588595902e-16 2.6229018956769323e-15");
+    # Just below the surface, where what is left is 2^-107 of the terms.
+    turn("soil_grid_celsius 11 0.1 ^2.2737367544323208e-16 0 nan 273.15 283.15",
+      "-5.7192415628523356e-30 -7.888609052210118e-31 4.141519752410312e-30");
+    turn("soil_grid_celsius 3 1.0 1.0 1 280.0 ^273.15 280.0",
+      "-7.958078640513122e-14 -2.2737367544323207e-14 3.410605131648481e-14");
+    # By way of the rounded kelvins, 283.7 and 283.84999999999997, these are other f64s.
+    row("soil_grid_celsius 11 0.1 0.12 1 280.0 283.4 284.9", "10.549999999999978");
+    row("soil_grid_celsius 11 0.1 0.13 1 280.0 283.4 284.9", "10.699999999999978");
+    # Halfway between two f64s, and 0, exactly.
+    row("soil_grid_kelvin 3 0.25 0.125 0 280.0 290.0 290.00000000000006", "290.0");
+    row("soil_grid_kelvin 3 0.25 0.125 0 280.0 290.00000000000006 290.0000000000001", "290.0000000000001");
+    row("soil_grid_celsius 5 5.0 11.0 2 280.0 358.8700931867148 5.700203601448876", "15.086115269661637");
+    row("soil_grid_celsius 5 5.0 16.0 3 280.0 353.8991526936987 5.973792996052798", "11.164080754169504");
+    row("soil_grid_celsius 3 5.0 1.0 0 280.0 273.0 273.75", "0");
+    # Sizes that no soil has.
+    row("soil_grid_kelvin 3 1.0e-323 1.5e-323 1 280.0 290.0 292.0", "291.0");
+    row("soil_grid_kelvin 3 1.0e300 1.5e300 1 280.0 290.0 292.0", "291.0");
+    row("soil_grid_kelvin 3 1.0 0.5 0 280.0 1.7976931348623157e308 1.7976931348623157e308", "1.7976931348623157e308");
+    row("soil_grid_celsius 3 1.0 0.5 0 280.0 1.7976931348623157e308 -1.7976931348623157e308", "-273.15");
+    return 0;
+}
+
+# The bytes at `a` and at `b` are the same.
+fn same_bytes(a, b, n, what: cstring): i64 {
+    assert_eq(memeq(a, b, n), 1, what);
+    return 0;
+}
+
+# Makes `g` a grid of ushma: `nodes` nodes over `length` (m), all at 283.15 K but an end at 293.15 K when that is fixed,
+# and the kinds of end `left` and `right`. Returns whether it is there. Give it to grid_drop.
+fn ground(g: *UsGrid1D, nodes, length: f64, left, right): i64 {
+    var ends: UsBoundaryCondition[2];
+    var side = 0;
+    while (side < 2) {
+        var end: *UsBoundaryCondition = &ends + side * sizeof(UsBoundaryCondition);
+        var kind = if (side == 0) { left } else { right };
+        us_boundary_insulated(end);
+        if (kind == US_BOUNDARY_FIXED) { us_boundary_fixed(end, 293.15); }
+        if (kind == US_BOUNDARY_CONVECTIVE) { us_boundary_convective(end, 12.0, 293.15, 0.7); }
+        side = side + 1;
+    }
+    var t, v = us_grid1d_new_a(fl_allocator(), g, nodes, length, 0.0000005, 283.15, &ends,
+      &ends + sizeof(UsBoundaryCondition));
+    assert_eq(is_ok(t), 1, "ushma makes the grid");
+    return is_ok(t);
+}
+
+# A soil that is no soil: both functions refuse it, and `out`, the grid and its nodes keep every byte.
+fn refused(g: *UsGrid1D, soil: *VanaspatiSoilWater, what: cstring): i64 {
+    var m: UsMaterial;
+    var was: UsMaterial;
+    var grid: UsGrid1D;
+    memset(&was, 0xA5, MATERIAL_BYTES);
+    memcpy(&m, &was, MATERIAL_BYTES);
+    memcpy(&grid, g, GRID_BYTES);
+    assert_eq(vanaspati_soil_material(soil, &m), VANASPATI_ERR_INVALID_PARAMETER, what);
+    same_bytes(&m, &was, MATERIAL_BYTES, what);
+    assert_eq(vanaspati_soil_grid_update(g, soil), VANASPATI_ERR_INVALID_PARAMETER, what);
+    same_bytes(g, &grid, GRID_BYTES, what);
+    return 0;
+}
+
+# No textures; and no depths or saturations: two NaNs, the infinities, the zeros and -1.
+var NO_TEXTURE: i64[4] = { -1, 5, 0x4000000000000000, 1099511627776 };
+var NO_DEPTH: i64[7] = { 0x7FF8000000000000, 0xFFF8000000000001, 0x7FF0000000000000, 0xFFF0000000000000, 0,
+    0x8000000000000000, 0xBFF0000000000000 };
+
+# Every reason to refuse a soil, alone.
+fn test_refusals(): i64 {
+    assert_eq(sizeof(UsMaterial), MATERIAL_BYTES, "a material's bytes");
+    assert_eq(sizeof(UsGrid1D), GRID_BYTES, "a grid's bytes");
+    var g: UsGrid1D;
+    if (ground(&g, 9, 2.0, US_BOUNDARY_CONVECTIVE, US_BOUNDARY_CONVECTIVE) == 0) { return 0; }
+    var nodes: i64[9];
+    memcpy(&nodes, load64(g.nodes), 72);
+    var i = 0;
+    while (i < 4) {
+        var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+        s.soil_type = NO_TEXTURE[i];
+        refused(&g, &s, "a soil type that is none");
+        i = i + 1;
+    }
+    i = 0;
+    while (i < 7) {
+        var deep: VanaspatiSoilWater = vanaspati_soil_water_loam();
+        store64(&deep + offsetof(VanaspatiSoilWater, depth_m), NO_DEPTH[i]);
+        refused(&g, &deep, "a depth that is none");
+        var full: VanaspatiSoilWater = vanaspati_soil_water_loam();
+        store64(&full + offsetof(VanaspatiSoilWater, saturation_mm), NO_DEPTH[i]);
+        refused(&g, &full, "a saturation that is none");
+        i = i + 1;
+    }
+    i = 0;
+    while (i < 2) {
+        var wet: VanaspatiSoilWater = vanaspati_soil_water_loam();
+        store64(&wet + offsetof(VanaspatiSoilWater, water_content_mm), NO_DEPTH[i]);
+        refused(&g, &wet, "a content that is a NaN");
+        i = i + 1;
+    }
+    var pond: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    pond.saturation_mm = 1000.0;
+    refused(&g, &pond, "pores that are all of the depth");
+    pond.saturation_mm = 2000.0;
+    refused(&g, &pond, "pores that are more than the depth");
+    same_bytes(&nodes, load64(g.nodes), 72, "and the nodes are as they were");
+    grid_drop(&g);
+    return 0;
+}
+
+# The material of `kind`'s metre with `water` (mm), which is as a soil's is: named as the texture, with a density and a
+# heat between those of its parts, whatever the record held before.
+fn material_of(m: *UsMaterial, kind, water: f64): i64 {
+    var s: VanaspatiSoilWater = vanaspati_soil_water_new(kind, 1.0);
+    s.water_content_mm = water;
+    var other: UsMaterial;
+    memset(m, 0, MATERIAL_BYTES);
+    memset(&other, 0xFF, MATERIAL_BYTES);
+    var kept: VanaspatiSoilWater;
+    memcpy(&kept, &s, sizeof(VanaspatiSoilWater));
+    assert_eq(vanaspati_soil_material(&s, m), VANASPATI_ERR_NONE, "a soil");
+    assert_eq(vanaspati_soil_material(&s, &other), VANASPATI_ERR_NONE, "a soil");
+    same_bytes(m, &other, MATERIAL_BYTES, "every field is set");
+    same_bytes(&s, &kept, sizeof(VanaspatiSoilWater), "the soil is only read");
+    assert_streq(m.name, vanaspati_soil_type_name(kind), "its name");
+    assert_eq(m.name_len, strlen(vanaspati_soil_type_name(kind)), "its name's length");
+    less(1300.0, m.density, "a soil's density");
+    less(m.density, 2700.0, "is below a stone's");
+    less(790.0, m.specific_heat, "a soil's heat");
+    less(m.specific_heat, 4188.0, "is below water's");
+    return 0;
+}
+
+# Water makes each texture heavier, slower to warm and a better conductor, and sand conducts more than clay that is as
+# wet. ushma takes each for a material, with its name.
+fn test_materials(): i64 {
+    var kind = 0;
+    while (kind < 5) {
+        var s: VanaspatiSoilWater = vanaspati_soil_water_new(kind, 1.0);
+        var m: UsMaterial;
+        var before: UsMaterial;
+        material_of(&before, kind, 0.0);
+        var dry: f64 = before.conductivity;
+        var step = 1;
+        while (step <= 20) {
+            var water: f64 = s.saturation_mm * f64_from(step) / 20.0;
+            material_of(&m, kind, water);
+            if (step <= 2) { same(m.conductivity, dry, "a tenth of saturation or less conducts as none"); }
+            else { less(before.conductivity, m.conductivity, "wetter soil conducts more"); }
+            less(before.density, m.density, "and weighs more");
+            less(before.specific_heat, m.specific_heat, "and takes more heat");
+            memcpy(&before, &m, MATERIAL_BYTES);
+            step = step + 1;
+        }
+        less(5.0 * dry, m.conductivity, "full soil conducts many times what dry soil does");
+        var diffusivity: f64 = us_material_diffusivity(&m);
+        less(0.0000003, diffusivity, "a wet soil's diffusivity, m2/s");
+        less(diffusivity, 0.0000012, "is some tenths of a mm2/s");
+        var sb = str_builder_new();
+        us_material_to_json(sb, &m);
+        var back: UsMaterial;
+        var t, v = us_material_from_json(load64(sb), load64(sb + 8), &back);
+        assert_eq(is_ok(t), 1, "ushma writes and reads it");
+        assert_streq(back.name, vanaspati_soil_type_name(kind), "with its name");
+        same(back.conductivity, m.conductivity, "and its conductivity");
+        kind = kind + 1;
+    }
+    var sand: UsMaterial;
+    var clay: UsMaterial;
+    material_of(&sand, VANASPATI_SOIL_TYPE_SAND, 200.0);
+    material_of(&clay, VANASPATI_SOIL_TYPE_CLAY, 200.0);
+    less(1.4 * clay.conductivity, sand.conductivity, "sand conducts more than clay");
+    return 0;
+}
+
+# The update of a grid with every pair of ends, from the soil at `s`: the grid then has the material's diffusivity, and
+# each convective end its conductivity. Every other byte is as it was.
+fn updated(s: *VanaspatiSoilWater): i64 {
+    var m: UsMaterial;
+    assert_eq(vanaspati_soil_material(s, &m), VANASPATI_ERR_NONE, "a soil");
+    var alpha: f64 = us_material_diffusivity(&m);
+    var pair = 0;
+    while (pair < US_BOUNDARY_COUNT * US_BOUNDARY_COUNT) {
+        var g: UsGrid1D;
+        var left = pair / US_BOUNDARY_COUNT;
+        var right = pair % US_BOUNDARY_COUNT;
+        if (ground(&g, 5, 2.0, left, right) == 0) { return 0; }
+        us_grid1d_set_node(&g, 3, 279.0);
+        var want: UsGrid1D;
+        memcpy(&want, &g, GRID_BYTES);
+        var nodes: i64[5];
+        memcpy(&nodes, load64(g.nodes), 40);
+        want.alpha = alpha;
+        var end: *UsBoundaryCondition = us_grid1d_left(&want);
+        if (left == US_BOUNDARY_CONVECTIVE) { end.k = m.conductivity; }
+        end = us_grid1d_right(&want);
+        if (right == US_BOUNDARY_CONVECTIVE) { end.k = m.conductivity; }
+        assert_eq(vanaspati_soil_grid_update(&g, s), VANASPATI_ERR_NONE, "the grid takes the soil");
+        same_bytes(&g, &want, GRID_BYTES, "its diffusivity and its convective ends, and nothing else");
+        same_bytes(&nodes, load64(g.nodes), 40, "and not its nodes");
+        grid_drop(&g);
+        pair = pair + 1;
+    }
+    return 0;
+}
+
+fn test_update(): i64 {
+    var kind = 0;
+    while (kind < 5) {
+        var s: VanaspatiSoilWater = vanaspati_soil_water_new(kind, 0.8);
+        updated(&s);
+        s.water_content_mm = 0.0;
+        updated(&s);
+        s.water_content_mm = s.wilting_point_mm;
+        updated(&s);
+        s.water_content_mm = s.saturation_mm;
+        updated(&s);
+        kind = kind + 1;
+    }
+    # Loam with 150 mm: k / (rho c) in f64s, by hand.
+    var loam: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    loam.water_content_mm = 150.0;
+    var g: UsGrid1D;
+    if (ground(&g, 5, 2.0, US_BOUNDARY_CONVECTIVE, US_BOUNDARY_INSULATED) == 0) { return 0; }
+    assert_eq(vanaspati_soil_grid_update(&g, &loam), VANASPATI_ERR_NONE, "loam");
+    same(g.alpha, 1.2159967963909717 / (1608.0 * 1134.0671641791046), "its diffusivity");
+    var top: *UsBoundaryCondition = us_grid1d_left(&g);
+    var bottom: *UsBoundaryCondition = us_grid1d_right(&g);
+    same(top.k, 1.2159967963909717, "its conductivity at the surface");
+    same(bottom.k, 0.0, "and none where no heat passes");
+    grid_drop(&g);
+    return 0;
+}
+
+# How deep a grid goes (m).
+var LENGTHS: f64[6] = { 0.1, 0.7, 1.0, 2.0, 3.3, 10.0 };
+
+# A grid at one temperature has it at every depth, down to the length it was made with, of whatever number of nodes; and
+# past that and above the surface there is none.
+fn test_one_temperature(): i64 {
+    var nodes = 3;
+    var wrong = 0;
+    var asked = 0;
+    while (nodes <= 200000) {
+        var j = 0;
+        while (j < 6) {
+            var g: UsGrid1D;
+            var length: f64 = LENGTHS[j];
+            if (ground(&g, nodes, length, US_BOUNDARY_INSULATED, US_BOUNDARY_INSULATED) == 0) { return 0; }
+            us_grid1d_set_node(&g, nodes - 1, 281.25);
+            var kelvin: f64 = vanaspati_soil_grid_kelvin(&g, length);
+            var celsius: f64 = vanaspati_soil_grid_celsius(&g, length);
+            # The last cell's line falls by 1.9 K, and the length is within 2^-30 of the last node or past it.
+            wrong = wrong + (kelvin < 281.25 || kelvin > 281.2500001) + (celsius < 8.1 || celsius > 8.1000001);
+            us_grid1d_set_node(&g, nodes - 1, 283.15);
+            var part = 0;
+            while (part <= 64) {
+                var depth: f64 = length * f64_from(part) / 64.0;
+                kelvin = vanaspati_soil_grid_kelvin(&g, depth);
+                celsius = vanaspati_soil_grid_celsius(&g, depth);
+                var warm: f64 = 283.15;
+                wrong = wrong + (load64(&kelvin) != load64(&warm)) + (celsius < 9.99999999999997 || celsius > 10.0);
+                asked = asked + 2;
+                part = part + 1;
+            }
+            nan(vanaspati_soil_grid_kelvin(&g, length * 1.001 + g.dx), "past the end");
+            nan(vanaspati_soil_grid_celsius(&g, length * 1.001 + g.dx), "past the end");
+            nan(vanaspati_soil_grid_kelvin(&g, 0.0 - g.dx), "above the surface");
+            nan(vanaspati_soil_grid_celsius(&g, 0.0 - g.dx), "above the surface");
+            grid_drop(&g);
+            j = j + 1;
+        }
+        nodes = if (nodes < 60) { nodes + 1 } else { nodes * 5 / 2 };
+    }
+    assert_eq(wrong, 0, "one temperature at every depth");
+    less(40000.0, f64_from(asked), "asked at many");
+    return 0;
+}
+
+# NaNs that are not the library's own, one of them signalling.
+var OTHER_NANS: i64[3] = { 0x7FF0000000000001, 0xFFF8000000000000, 0xFFFFFFFFFFFFFFFF };
+
+# A NaN of either sign or kind, in a node or as the depth, comes out as the library's one, on every target: ushma's own
+# is 0.0 / 0.0, whose sign is the processor's.
+fn test_nans(): i64 {
+    var g: UsGrid1D;
+    if (ground(&g, 3, 2.0, US_BOUNDARY_INSULATED, US_BOUNDARY_INSULATED) == 0) { return 0; }
+    var zero: f64 = 0.0;
+    var made: f64 = zero / zero;
+    var i = 0;
+    while (i < 4) {
+        var x: f64 = 0.0;
+        store64(&x, if (i < 3) { OTHER_NANS[i] } else { load64(&made) });
+        nan(vanaspati_soil_grid_kelvin(&g, x), "a depth");
+        nan(vanaspati_soil_grid_celsius(&g, x), "a depth");
+        us_grid1d_set_node(&g, 1, x);
+        nan(vanaspati_soil_grid_kelvin(&g, 0.5), "a node below");
+        nan(vanaspati_soil_grid_celsius(&g, 0.5), "a node below");
+        nan(vanaspati_soil_grid_kelvin(&g, 1.5), "a node above");
+        nan(vanaspati_soil_grid_celsius(&g, 1.5), "a node above");
+        same(vanaspati_soil_grid_kelvin(&g, 2.0), 283.15, "and a node that is not asked for");
+        us_grid1d_set_node(&g, 1, 283.15);
+        i = i + 1;
+    }
+    grid_drop(&g);
+    return 0;
+}
+
+# A node at the f64 273.15, which is below the decimal, is frozen for the core's functions of degrees C and not for the
+# one of kelvins; the next f64 is frozen for none.
+fn test_freezing(): i64 {
+    var g: UsGrid1D;
+    if (ground(&g, 3, 2.0, US_BOUNDARY_INSULATED, US_BOUNDARY_INSULATED) == 0) { return 0; }
+    us_grid1d_set_node(&g, 1, 273.15);
+    var celsius: f64 = vanaspati_soil_grid_celsius(&g, 1.0);
+    same(vanaspati_temperature_decomposition_factor(celsius), 0.0, "nothing decays");
+    same(vanaspati_mineralization_rate(1.0, celsius, 0.5), 0.0, "nothing is freed");
+    same(vanaspati_chilling_contribution(celsius), 0.0, "no chilling");
+    less(vanaspati_maintenance_respiration(1.0, 0.01, celsius), 0.0003, "little is breathed");
+    less(0.0, vanaspati_soil_temperature_to_growth_factor(vanaspati_soil_grid_kelvin(&g, 1.0)), "but roots grow");
+    us_grid1d_set_node(&g, 1, 273.15000000000003);
+    celsius = vanaspati_soil_grid_celsius(&g, 1.0);
+    less(0.17, vanaspati_temperature_decomposition_factor(celsius), "decay goes on");
+    same(vanaspati_chilling_contribution(celsius), 1.0, "it chills");
+    less(0.0005, vanaspati_maintenance_respiration(1.0, 0.01, celsius), "breath goes on");
+    grid_drop(&g);
+    return 0;
+}
+
+# A month under air of 20 degrees C, step by step in ushma: the warmth comes from the surface, the left end, and goes
+# deeper in moist soil than in dry.
+fn test_a_month(): i64 {
+    var deep: f64[2];
+    var i = 0;
+    while (i < 2) {
+        var s: VanaspatiSoilWater = vanaspati_soil_water_new(VANASPATI_SOIL_TYPE_SANDY_LOAM, 2.0);
+        if (i == 0) { s.water_content_mm = 0.0; }
+        var g: UsGrid1D;
+        if (ground(&g, 41, 2.0, US_BOUNDARY_CONVECTIVE, US_BOUNDARY_INSULATED) == 0) { return 0; }
+        assert_eq(vanaspati_soil_grid_update(&g, &s), VANASPATI_ERR_NONE, "the soil's own properties");
+        var hour = 0;
+        var good = 0;
+        while (hour < 720) {
+            var t, v = us_grid1d_step_crank_nicolson(&g, 3600.0);
+            good = good + is_ok(t);
+            hour = hour + 1;
+        }
+        assert_eq(good, 720, "ushma takes every step");
+        var above: f64 = 20.0;
+        var cm = 0;
+        while (cm <= 200) {
+            var here: f64 = vanaspati_soil_grid_celsius(&g, f64_from(cm) / 100.0);
+            less(here, above, "it is colder further down");
+            above = here;
+            cm = cm + 7;
+        }
+        less(10.0, above, "and nowhere colder than at first");
+        deep[i] = vanaspati_soil_grid_celsius(&g, 1.0);
+        grid_drop(&g);
+        i = i + 1;
+    }
+    less(deep[0] + 1.0, deep[1], "a metre down it is warmer where the soil is moist");
+    return 0;
+}
+
+# sakshi's hook: counts the bridge's events, and keeps the last one's level and text.
+const EVENT_BYTES = 512;
+var events = 0;
+var event_level = 0;
+var event_len = 0;
+var event_text: i64[64];
+fn on_event(ts, level, category, msg, n, fields): i64 {
+    if (n < 19 || memeq(msg, "vanaspati: thermo: ", 19) == 0) { return 0; }
+    events = events + 1;
+    event_level = level;
+    event_len = if (n < EVENT_BYTES) { n } else { EVENT_BYTES };
+    memcpy(&event_text, msg, event_len);
+    return 0;
+}
+
+# As many events as `times` operations send were seen, at the level TRACE, and the last one was `text`.
+fn sent(times, text: cstring): i64 {
+    assert_eq(events, times * SENT, text);
+    var right = SENT == 0;
+    if (events > 0) {
+        right = event_level == SK_TRACE && event_len == strlen(text) && memeq(&event_text, text, event_len) == 1;
+        if (right == false) {
+            print(&event_text, event_len);
+            println("");
+        }
+    }
+    assert(right, text);
+    events = 0;
+    return 0;
+}
+
+# One event for each operation, and none for a refusal.
+fn test_events(): i64 {
+    sakshi_set_emit_hook(&on_event);
+    sakshi_set_level(SK_TRACE);
+    var s: VanaspatiSoilWater = vanaspati_soil_water_loam();
+    s.water_content_mm = 150.0;
+    var g: UsGrid1D;
+    var m: UsMaterial;
+    if (ground(&g, 3, 2.0, US_BOUNDARY_CONVECTIVE, US_BOUNDARY_INSULATED) == 0) { return 0; }
+    var code = vanaspati_soil_material(&s, &m);
+    sent(1, "vanaspati: thermo: soil_material soil_type=Loam depth_m=1 water_content_mm=150 saturation_mm=460"
+      + " conductivity=1.2159967963909717 specific_heat=1134.0671641791046 density=1608");
+    code = code | vanaspati_soil_grid_update(&g, &s);
+    sent(1, "vanaspati: thermo: soil_grid_update soil_type=Loam depth_m=1 water_content_mm=150 saturation_mm=460"
+      + " conductivity=1.2159967963909717 alpha=0.000000666818454025034");
+    s.soil_type = VANASPATI_SOIL_TYPE_CLAY;
+    code = code | vanaspati_soil_material(&s, &m);
+    sent(1, "vanaspati: thermo: soil_material soil_type=Clay depth_m=1 water_content_mm=150 saturation_mm=460"
+      + " conductivity=1.0294049128671972 specific_heat=1162.8358208955224 density=1608");
+    code = code | vanaspati_soil_grid_update(&g, &s);
+    sent(1, "vanaspati: thermo: soil_grid_update soil_type=Clay depth_m=1 water_content_mm=150 saturation_mm=460"
+      + " conductivity=1.0294049128671972 alpha=0.0000005505310148821274");
+    assert_eq(code, VANASPATI_ERR_NONE, "loam and clay");
+    us_grid1d_set_node(&g, 0, 285.15);
+    less(283.15, vanaspati_soil_grid_kelvin(&g, 0.5), "a warmer surface");
+    sent(1, "vanaspati: thermo: soil_grid_kelvin depth_m=0.5 kelvin=284.15");
+    less(10.0, vanaspati_soil_grid_celsius(&g, 0.5), "a warmer surface");
+    sent(1, "vanaspati: thermo: soil_grid_celsius depth_m=0.5 celsius=10.999999999999977");
+    s.soil_type = 5;
+    code = vanaspati_soil_material(&s, &m) + vanaspati_soil_grid_update(&g, &s);
+    assert_eq(code, 2 * VANASPATI_ERR_INVALID_PARAMETER, "no soil");
+    assert_eq(events, 0, "a refusal is no event");
+    sakshi_set_level(SK_ERROR);
+    sakshi_clear_emit_hook();
+    grid_drop(&g);
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    var live = fl_live_count();
+    row_init();
+    test_group("thermo");
+    turns_material();
+    turns_rounding();
+    turns_grid();
+    test_guards();
+    test_refusals();
+    test_materials();
+    test_update();
+    test_one_temperature();
+    test_nans();
+    test_freezing();
+    test_a_month();
+    test_events();
+    assert_eq(fl_live_count(), live, "every grid was given back");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

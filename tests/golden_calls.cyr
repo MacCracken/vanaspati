@@ -884,6 +884,14 @@ fn _golden_total_biomass_removed(w, out): i64 {
     return 1;
 }
 
+fn _golden_biomass_pool_remove_forage(w, out): i64 {
+    var r: VanaspatiOrgans = vanaspati_biomass_pool_remove_forage(w + 0, load64(w + 32), _golden_f(w, 5),
+      _golden_f(w, 6));
+    memcpy(out, &r, 32);
+    _golden_state(out + 32, w + 0, 4);
+    return 8;
+}
+
 fn _golden_compensatory_growth_factor(w, out): i64 {
     var r: f64 = vanaspati_compensatory_growth_factor(_golden_f(w, 0), _golden_f(w, 1));
     _golden_put(out, 0, r);
@@ -1333,56 +1341,57 @@ fn golden_call(id, w, out): i64 {
         138 => { return _golden_organ_vulnerability(w, out); }
         139 => { return _golden_biomass_removal(w, out); }
         140 => { return _golden_total_biomass_removed(w, out); }
-        141 => { return _golden_compensatory_growth_factor(w, out); }
-        142 => { return _golden_herbivory_mortality(w, out); }
-        143 => { return _golden_bark_protection(w, out); }
-        144 => { return _golden_resprout_vigor(w, out); }
-        145 => { return _golden_serotinous_release(w, out); }
-        146 => { return _golden_post_fire_establishment(w, out); }
-        147 => { return _golden_fire_return_interval_years(w, out); }
-        148 => { return _golden_nutrient_enhancement(w, out); }
-        149 => { return _golden_carbon_cost_fraction(w, out); }
-        150 => { return _golden_colonization_rate(w, out); }
-        151 => { return _golden_enhanced_n_uptake(w, out); }
-        152 => { return _golden_net_benefit_ratio(w, out); }
-        153 => { return _golden_hyphal_reach_m(w, out); }
-        154 => { return _golden_production_rate(w, out); }
-        155 => { return _golden_soil_concentration(w, out); }
-        156 => { return _golden_growth_inhibition(w, out); }
-        157 => { return _golden_germination_inhibition(w, out); }
-        158 => { return _golden_daily_input(w, out); }
-        159 => { return _golden_spread_distance_m(w, out); }
-        160 => { return _golden_base_ramet_rate(w, out); }
-        161 => { return _golden_ramet_cost_fraction(w, out); }
-        162 => { return _golden_resource_limited_ramets(w, out); }
-        163 => { return _golden_clonal_area_m2(w, out); }
-        164 => { return _golden_parent_cost_kg(w, out); }
-        165 => { return _golden_competition_growth(w, out); }
-        166 => { return _golden_shannon_diversity(w, out); }
-        167 => { return _golden_net_primary_productivity(w, out); }
-        168 => { return _golden_solar_to_par(w, out); }
-        169 => { return _golden_atmosphere_to_photosynthesis_inputs(w, out); }
-        170 => { return _golden_rainfall_to_water_supply(w, out); }
-        171 => { return _golden_frost_risk_to_mortality(w, out); }
-        172 => { return _golden_frost_to_dormancy(w, out); }
-        173 => { return _golden_wind_to_dispersal_speed(w, out); }
-        174 => { return _golden_growing_conditions_to_growth_multiplier(w, out); }
-        175 => { return _golden_soil_water_to_photosynthesis_stress(w, out); }
-        176 => { return _golden_soil_water_to_growth_stress(w, out); }
-        177 => { return _golden_nitrogen_to_growth_stress(w, out); }
-        178 => { return _golden_soil_temperature_to_root_activity(w, out); }
-        179 => { return _golden_soil_temperature_to_growth_factor(w, out); }
-        180 => { return _golden_evapotranspiration_cooling(w, out); }
-        181 => { return _golden_wet_bulb_to_heat_stress(w, out); }
-        182 => { return _golden_wind_to_boundary_conductance(w, out); }
-        183 => { return _golden_humidity_to_vpd(w, out); }
-        184 => { return _golden_light_to_successional_advantage(w, out); }
-        185 => { return _golden_fire_weather_risk(w, out); }
-        186 => { return _golden_mycorrhiza_enhanced_uptake(w, out); }
-        187 => { return _golden_allelopathy_growth_factor(w, out); }
-        188 => { return _golden_herbivore_to_biomass_loss(w, out); }
-        189 => { return _golden_canopy_to_habitat_score(w, out); }
-        190 => { return _golden_seed_production_to_food(w, out); }
+        141 => { return _golden_biomass_pool_remove_forage(w, out); }
+        142 => { return _golden_compensatory_growth_factor(w, out); }
+        143 => { return _golden_herbivory_mortality(w, out); }
+        144 => { return _golden_bark_protection(w, out); }
+        145 => { return _golden_resprout_vigor(w, out); }
+        146 => { return _golden_serotinous_release(w, out); }
+        147 => { return _golden_post_fire_establishment(w, out); }
+        148 => { return _golden_fire_return_interval_years(w, out); }
+        149 => { return _golden_nutrient_enhancement(w, out); }
+        150 => { return _golden_carbon_cost_fraction(w, out); }
+        151 => { return _golden_colonization_rate(w, out); }
+        152 => { return _golden_enhanced_n_uptake(w, out); }
+        153 => { return _golden_net_benefit_ratio(w, out); }
+        154 => { return _golden_hyphal_reach_m(w, out); }
+        155 => { return _golden_production_rate(w, out); }
+        156 => { return _golden_soil_concentration(w, out); }
+        157 => { return _golden_growth_inhibition(w, out); }
+        158 => { return _golden_germination_inhibition(w, out); }
+        159 => { return _golden_daily_input(w, out); }
+        160 => { return _golden_spread_distance_m(w, out); }
+        161 => { return _golden_base_ramet_rate(w, out); }
+        162 => { return _golden_ramet_cost_fraction(w, out); }
+        163 => { return _golden_resource_limited_ramets(w, out); }
+        164 => { return _golden_clonal_area_m2(w, out); }
+        165 => { return _golden_parent_cost_kg(w, out); }
+        166 => { return _golden_competition_growth(w, out); }
+        167 => { return _golden_shannon_diversity(w, out); }
+        168 => { return _golden_net_primary_productivity(w, out); }
+        169 => { return _golden_solar_to_par(w, out); }
+        170 => { return _golden_atmosphere_to_photosynthesis_inputs(w, out); }
+        171 => { return _golden_rainfall_to_water_supply(w, out); }
+        172 => { return _golden_frost_risk_to_mortality(w, out); }
+        173 => { return _golden_frost_to_dormancy(w, out); }
+        174 => { return _golden_wind_to_dispersal_speed(w, out); }
+        175 => { return _golden_growing_conditions_to_growth_multiplier(w, out); }
+        176 => { return _golden_soil_water_to_photosynthesis_stress(w, out); }
+        177 => { return _golden_soil_water_to_growth_stress(w, out); }
+        178 => { return _golden_nitrogen_to_growth_stress(w, out); }
+        179 => { return _golden_soil_temperature_to_root_activity(w, out); }
+        180 => { return _golden_soil_temperature_to_growth_factor(w, out); }
+        181 => { return _golden_evapotranspiration_cooling(w, out); }
+        182 => { return _golden_wet_bulb_to_heat_stress(w, out); }
+        183 => { return _golden_wind_to_boundary_conductance(w, out); }
+        184 => { return _golden_humidity_to_vpd(w, out); }
+        185 => { return _golden_light_to_successional_advantage(w, out); }
+        186 => { return _golden_fire_weather_risk(w, out); }
+        187 => { return _golden_mycorrhiza_enhanced_uptake(w, out); }
+        188 => { return _golden_allelopathy_growth_factor(w, out); }
+        189 => { return _golden_herbivore_to_biomass_loss(w, out); }
+        190 => { return _golden_canopy_to_habitat_score(w, out); }
+        191 => { return _golden_seed_production_to_food(w, out); }
         _ => { return 0; }
     }
     return 0;
@@ -1533,56 +1542,57 @@ fn golden_name(id): cstring {
         138 => { return "organ_vulnerability"; }
         139 => { return "biomass_removal"; }
         140 => { return "total_biomass_removed"; }
-        141 => { return "compensatory_growth_factor"; }
-        142 => { return "herbivory_mortality"; }
-        143 => { return "bark_protection"; }
-        144 => { return "resprout_vigor"; }
-        145 => { return "serotinous_release"; }
-        146 => { return "post_fire_establishment"; }
-        147 => { return "fire_return_interval_years"; }
-        148 => { return "nutrient_enhancement"; }
-        149 => { return "carbon_cost_fraction"; }
-        150 => { return "colonization_rate"; }
-        151 => { return "enhanced_n_uptake"; }
-        152 => { return "net_benefit_ratio"; }
-        153 => { return "hyphal_reach_m"; }
-        154 => { return "production_rate"; }
-        155 => { return "soil_concentration"; }
-        156 => { return "growth_inhibition"; }
-        157 => { return "germination_inhibition"; }
-        158 => { return "daily_input"; }
-        159 => { return "spread_distance_m"; }
-        160 => { return "base_ramet_rate"; }
-        161 => { return "ramet_cost_fraction"; }
-        162 => { return "resource_limited_ramets"; }
-        163 => { return "clonal_area_m2"; }
-        164 => { return "parent_cost_kg"; }
-        165 => { return "competition_growth"; }
-        166 => { return "shannon_diversity"; }
-        167 => { return "net_primary_productivity"; }
-        168 => { return "solar_to_par"; }
-        169 => { return "atmosphere_to_photosynthesis_inputs"; }
-        170 => { return "rainfall_to_water_supply"; }
-        171 => { return "frost_risk_to_mortality"; }
-        172 => { return "frost_to_dormancy"; }
-        173 => { return "wind_to_dispersal_speed"; }
-        174 => { return "growing_conditions_to_growth_multiplier"; }
-        175 => { return "soil_water_to_photosynthesis_stress"; }
-        176 => { return "soil_water_to_growth_stress"; }
-        177 => { return "nitrogen_to_growth_stress"; }
-        178 => { return "soil_temperature_to_root_activity"; }
-        179 => { return "soil_temperature_to_growth_factor"; }
-        180 => { return "evapotranspiration_cooling"; }
-        181 => { return "wet_bulb_to_heat_stress"; }
-        182 => { return "wind_to_boundary_conductance"; }
-        183 => { return "humidity_to_vpd"; }
-        184 => { return "light_to_successional_advantage"; }
-        185 => { return "fire_weather_risk"; }
-        186 => { return "mycorrhiza_enhanced_uptake"; }
-        187 => { return "allelopathy_growth_factor"; }
-        188 => { return "herbivore_to_biomass_loss"; }
-        189 => { return "canopy_to_habitat_score"; }
-        190 => { return "seed_production_to_food"; }
+        141 => { return "biomass_pool_remove_forage"; }
+        142 => { return "compensatory_growth_factor"; }
+        143 => { return "herbivory_mortality"; }
+        144 => { return "bark_protection"; }
+        145 => { return "resprout_vigor"; }
+        146 => { return "serotinous_release"; }
+        147 => { return "post_fire_establishment"; }
+        148 => { return "fire_return_interval_years"; }
+        149 => { return "nutrient_enhancement"; }
+        150 => { return "carbon_cost_fraction"; }
+        151 => { return "colonization_rate"; }
+        152 => { return "enhanced_n_uptake"; }
+        153 => { return "net_benefit_ratio"; }
+        154 => { return "hyphal_reach_m"; }
+        155 => { return "production_rate"; }
+        156 => { return "soil_concentration"; }
+        157 => { return "growth_inhibition"; }
+        158 => { return "germination_inhibition"; }
+        159 => { return "daily_input"; }
+        160 => { return "spread_distance_m"; }
+        161 => { return "base_ramet_rate"; }
+        162 => { return "ramet_cost_fraction"; }
+        163 => { return "resource_limited_ramets"; }
+        164 => { return "clonal_area_m2"; }
+        165 => { return "parent_cost_kg"; }
+        166 => { return "competition_growth"; }
+        167 => { return "shannon_diversity"; }
+        168 => { return "net_primary_productivity"; }
+        169 => { return "solar_to_par"; }
+        170 => { return "atmosphere_to_photosynthesis_inputs"; }
+        171 => { return "rainfall_to_water_supply"; }
+        172 => { return "frost_risk_to_mortality"; }
+        173 => { return "frost_to_dormancy"; }
+        174 => { return "wind_to_dispersal_speed"; }
+        175 => { return "growing_conditions_to_growth_multiplier"; }
+        176 => { return "soil_water_to_photosynthesis_stress"; }
+        177 => { return "soil_water_to_growth_stress"; }
+        178 => { return "nitrogen_to_growth_stress"; }
+        179 => { return "soil_temperature_to_root_activity"; }
+        180 => { return "soil_temperature_to_growth_factor"; }
+        181 => { return "evapotranspiration_cooling"; }
+        182 => { return "wet_bulb_to_heat_stress"; }
+        183 => { return "wind_to_boundary_conductance"; }
+        184 => { return "humidity_to_vpd"; }
+        185 => { return "light_to_successional_advantage"; }
+        186 => { return "fire_weather_risk"; }
+        187 => { return "mycorrhiza_enhanced_uptake"; }
+        188 => { return "allelopathy_growth_factor"; }
+        189 => { return "herbivore_to_biomass_loss"; }
+        190 => { return "canopy_to_habitat_score"; }
+        191 => { return "seed_production_to_food"; }
         _ => { return ""; }
     }
     return "";
@@ -1591,5 +1601,5 @@ fn golden_name(id): cstring {
 #must_use
 #pure
 fn golden_count(): i64 {
-    return 191;
+    return 192;
 }

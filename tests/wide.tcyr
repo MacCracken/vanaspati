@@ -8,7 +8,7 @@
 include "src/vanaspati.cyr"
 
 const WIDE_ROWS = "tests/golden/wide.bin";
-const WIDE_OPS = 8;
+const WIDE_OPS = 10;
 const UNTOUCHED = 0x5A5A5A5A5A5A5A5A;
 
 # An operation's name in wide.py's OPS.
@@ -23,6 +23,8 @@ fn op_name(op): cstring {
         5 => { return "num"; }
         6 => { return "expm1"; }
         7 => { return "ln2"; }
+        8 => { return "over"; }
+        9 => { return "root"; }
         _ => { return "no operation"; }
     }
     return "";
@@ -51,6 +53,8 @@ fn work(op, r, n, a, b, p, q): i64 {
         }
         6 => { return _vanaspati_wide_expm1(r, n, a); }
         7 => { return _vanaspati_wide_ln2(r, n); }
+        8 => { return _vanaspati_wide_over(r, n, a, b); }
+        9 => { return _vanaspati_wide_root(r, n, a); }
         _ => { return 1; }
     }
     return 1;
@@ -83,7 +87,7 @@ fn same_in_place(op, n, r, a, b, p, q): bool {
     memcpy(&c, a, 8 * (n + 2));
     work(op, &c, n, &c, b, p, q);
     if (same(n + 2, &c, r) == false) { return false; }
-    if (op > 2) { return true; }
+    if (op > 2 && op != 8) { return true; }                                   # b is no operand
     memcpy(&c, b, 8 * (n + 2));
     work(op, &c, n, a, &c, p, q);
     return same(n + 2, &c, r);

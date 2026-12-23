@@ -1,0 +1,78 @@
+# bundles.cyr — the partners' bundles, the core's and every bridge's in one program, as a consumer of them all has them.
+#
+# scripts/gates.sh builds it with no warning allowed, with logging and without, on three targets, and compares what it
+# prints. That shows what `cyrius distlib` cannot: that no name a bridge uses is missing, and none is there twice.
+
+include "lib/hisab.cyr"
+include "lib/badal.cyr"
+include "lib/ushma.cyr"
+include "lib/pravash.cyr"
+include "dist/vanaspati.cyr"
+include "dist/vanaspati-weather.cyr"
+include "dist/vanaspati-thermo.cyr"
+include "dist/vanaspati-fluids.cyr"
+
+# Prints a number's bits and what it is.
+fn show(x: f64, what: cstring): i64 {
+    print_num(load64(&x));
+    print(" ", 1);
+    println(what);
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    #ifdef VANASPATI_LOGGING
+    vanaspati_log_init();
+    #endif
+    var err: BadalError;
+    var state: BadalAtmosphericState;
+    if (badal_atmospheric_state_new(&state, 290.05, 100123.0, 73.5, 100.0, &err) != 0) { return 1; }
+    var air: VanaspatiAir = vanaspati_air_from_state(&state);
+    show(air.temp_celsius, "degrees C");
+    show(air.vpd_kpa, "kPa of deficit");
+    show(vanaspati_daily_net_radiation(&state, 22.07, 41.09, 0.23), "MJ/m2 of net radiation in the day");
+
+    # A loam of a metre, with the air's warmth above it and a day of ushma's steps.
+    var loam: VanaspatiSoilWater = vanaspati_soil_water_new(VANASPATI_SOIL_TYPE_LOAM, 1.0);
+    var matter: UsMaterial;
+    if (vanaspati_soil_material(&loam, &matter) != VANASPATI_ERR_NONE) { return 1; }
+    show(matter.conductivity, "W/(m K)");
+    var top: UsBoundaryCondition;
+    var bottom: UsBoundaryCondition;
+    us_boundary_convective(&top, 15.0, state.temperature_k, matter.conductivity);
+    us_boundary_insulated(&bottom);
+    var ground: UsGrid1D;
+    var made, why = us_grid1d_new(&ground, 41, 2.0, us_material_diffusivity(&matter), 283.15, &top, &bottom);
+    if (made == Err || vanaspati_soil_grid_update(&ground, &loam) != VANASPATI_ERR_NONE) { return 1; }
+    var hour = 0;
+    while (hour < 24) {
+        var stepped, trouble = us_grid1d_step_crank_nicolson(&ground, 3600.0);
+        if (stepped == Err) { return 1; }
+        hour = hour + 1;
+    }
+    show(vanaspati_soil_grid_celsius(&ground, 0.1), "degrees C a hand's breadth down");
+    show(vanaspati_soil_grid_kelvin(&ground, 0.1), "K there");
+
+    # Water that stands on nine soils, of which the one in the middle takes it, and a step of pravash's.
+    var pond: PvShallowWater;
+    var filled, wrong = PvShallowWater_new(3, 3, 1.0, 0.05, &pond);
+    if (filled == Err) { return 1; }
+    var soils = alloc(9 * sizeof(VanaspatiSoilWater));
+    var i = 0;
+    while (i < 9) {
+        memcpy(soils + i * sizeof(VanaspatiSoilWater), &loam, sizeof(VanaspatiSoilWater));
+        i = i + 1;
+    }
+    if (vanaspati_soak_ground(&pond, soils, 9, 600.0) != VANASPATI_ERR_NONE) { return 1; }
+    show(pond.depth_at(1, 1), "m of water left in the middle");
+    var moved, halted = pond.step(0.001);
+    if (moved == Err) { return 1; }
+    show(pond.depth_at(1, 1), "m after a step");
+    PvShallowWater_drop(&pond);
+    println("the bundles: all here");
+    return 0;
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

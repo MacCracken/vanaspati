@@ -45,7 +45,8 @@ garjan    → foliage rustling, branch creaking
 - **Mycorrhiza** — ectomycorrhizal/arbuscular/ericoid types, nutrient enhancement, colonization, hyphal networks
 - **Allelopathy** — allelochemical production, soil accumulation/decay, dose-response growth/germination inhibition
 - **Ecosystem** — Lotka-Volterra competition, Shannon-Wiener diversity, net primary productivity
-- **Bridge** — 20+ adapter functions connecting badal (weather), ushma (thermodynamics), pravash (fluid), jantu (creatures)
+- **Bridge** — 20+ adapter functions that take and give plain numbers for badal (weather), ushma (thermodynamics), pravash (fluid), jantu (creatures)
+- **Weather, thermo, fluids** — optional bundles that stand on badal, ushma and pravash themselves: air and net radiation from a state of badal's, a soil's heat properties and temperature with ushma's grid, water that soaks from pravash's ground into the soil ([guide](docs/guides/bridges.md))
 
 ## Quick Start
 
@@ -57,7 +58,7 @@ dce = true
 
 [deps.vanaspati]
 git = "https://github.com/MacCracken/vanaspati.git"
-tag = "2.0.1"
+tag = "2.1.0"
 modules = ["dist/vanaspati.cyr"]
 ```
 
@@ -92,11 +93,11 @@ sys_exit_group(r);
 
 A longer tour is [docs/examples/basic.cyr](docs/examples/basic.cyr).
 
-Log events are compiled in with `-D VANASPATI_LOGGING`; `vanaspati_log_init()` then reads their level from `VANASPATI_LOG`. They need the standard library's `sakshi`. The operations that sent an event in 1.0.1 send one. Constructors and presets send none, nor do look-ups and totals that had none there; a call that a guard answers, for a value that is no variant or an amount of 0, may send none either.
+Log events are compiled in with `-D VANASPATI_LOGGING`; `vanaspati_log_init()` then reads their level from `VANASPATI_LOG`. They need the standard library's `sakshi`. The operations that sent an event in 1.0.1 send one. Constructors and presets send none, nor do look-ups and totals that had none there; a call that a guard answers, for a value that is no variant or an amount of 0, may send none either. A line that sakshi writes, on stderr or in a file, holds 256 bytes with its time and level, so an event of more than about 225 can lose its last numbers there; a hook set with `sakshi_set_emit_hook` gets it whole.
 
 ## Dependencies
 
-The Cyrius standard library, and nothing else.
+The Cyrius standard library, and nothing else. The three optional bundles, `dist/vanaspati-weather.cyr`, `-thermo.cyr` and `-fluids.cyr`, need the library they stand on; [the guide](docs/guides/bridges.md) has a manifest for each.
 
 ## Consumers
 
@@ -115,7 +116,7 @@ cyrius test tests/water.tcyr          # one suite
 bash scripts/bench-history.sh "why"   # the benches, added to bench-history.csv
 ```
 
-The gates need Python 3 with the system's MPFR (`libmpfr6`), `qemu-aarch64` and `wine`. See [CONTRIBUTING.md](CONTRIBUTING.md).
+The gates need Python 3.11 or later with the system's MPFR (`libmpfr6`), `qemu-aarch64` and `wine`, and the first time a network, for the partners' tags. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Accuracy
 

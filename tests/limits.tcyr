@@ -64,6 +64,11 @@ fn no_variant(k): i64 {
     var eaten: VanaspatiOrgans = vanaspati_biomass_removal(1.0, 1.0, 1.0, 1.0, k, 0.5);
     nan(eaten.leaf, "biomass_removal: leaf");
     nan(eaten.root, "biomass_removal: root");
+    pool = vanaspati_biomass_pool_grass();
+    eaten = vanaspati_biomass_pool_remove_forage(&pool, k, 0.01, 0.0);
+    nan(eaten.leaf, "biomass_pool_remove_forage: leaf");
+    nan(eaten.root, "biomass_pool_remove_forage: root");
+    same(pool.leaf_kg, 0.02, "biomass_pool_remove_forage: the pool");
     var part: VanaspatiOrgans = vanaspati_organ_vulnerability(k);
     nan(part.stem, "organ_vulnerability: stem");
     var soil: VanaspatiSoilWater = vanaspati_soil_water_new(k, 1.0);

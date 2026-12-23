@@ -1,0 +1,73 @@
+# herd.cyr — a herd on a hectare of grass for a season: it eats what it wants while the grass is long, and moves on when
+# what it can reach is down to what it spares. From the repository's root:
+#
+#     cyrius build docs/examples/herd.cyr build/herd && ./build/herd
+#
+# It prints herd.expected on every target, a text that scripts/truth/example.py works out from the exact model. A
+# creature library such as jantu gives the two numbers that this makes up.
+
+include "dist/vanaspati.cyr"        # in a project that depends on vanaspati: lib/vanaspati.cyr
+include "lib/fmt.cyr"
+
+fn say(s: cstring): i64 {
+    return print(s, strlen(s));
+}
+
+# Prints x with `places` decimals, then `after`.
+fn show(x: f64, places, after: cstring): i64 {
+    fmt_float(load64(&x), places);
+    return say(after);
+}
+
+fn main() {
+    alloc_init();
+    # Dry mass on the hectare (kg): leaves, stems, roots and seed heads.
+    var grass: VanaspatiBiomassPool;
+    grass.leaf_kg = 1200.0;
+    grass.stem_kg = 600.0;
+    grass.root_kg = 3000.0;
+    grass.reproductive_kg = 100.0;
+    var wanted: f64 = 10.0 * 25.0;                                 # ten cattle, 25 kg of dry matter each a day
+    var spared: f64 = 400.0;                                       # of what they can reach, they leave this
+    var before: f64 = vanaspati_biomass_pool_total_kg(&grass);
+    var eaten: f64 = 0.0;
+    var grown: f64 = 0.0;
+
+    say("day   eaten kg   leaf kg   stem kg   seed kg\n");
+    var day = 1;
+    while (day <= 60) {
+        # New leaves: 6% a day of what stands, less as the hectare fills up.
+        var leaves: f64 = vanaspati_competition_growth(grass.leaf_kg, 0.06, 2500.0, 0.0, 0.0);
+        grass.leaf_kg = grass.leaf_kg + leaves;
+        grown = grown + leaves;
+
+        var bite: VanaspatiOrgans = vanaspati_biomass_pool_remove_forage(&grass, VANASPATI_HERBIVORY_TYPE_GRAZING,
+          wanted, spared);
+        var today: f64 = bite.leaf + bite.stem + bite.root + bite.reproductive;
+        eaten = eaten + today;
+        if (day <= 5 || day % 10 == 0) {
+            print_num(day);
+            say("   ");
+            show(today, 1, "   ");
+            show(grass.leaf_kg, 1, "   ");
+            show(grass.stem_kg, 1, "   ");
+            show(grass.reproductive_kg, 1, "\n");
+        }
+        day = day + 1;
+    }
+
+    var after: f64 = vanaspati_biomass_pool_total_kg(&grass);
+    say("Grown ");
+    show(grown, 1, " kg, eaten ");
+    show(eaten, 1, " kg, changed by ");
+    show(after - before, 1, " kg\n");
+    if (f64_abs(before + grown - eaten - after) > 0.000001) {
+        say("The balance does not close\n");
+        return 1;
+    }
+    say("The balance closes, and the roots are whole\n");
+    return grass.root_kg != 3000.0;
+}
+
+var r = main();
+sys_exit_group(r);

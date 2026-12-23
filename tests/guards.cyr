@@ -1,5 +1,5 @@
 # guards.cyr — what every function with a truth row makes of an argument that is a NaN, an infinity, a zero of either
-# sign, or -1. tests/edges.tcyr reads the table and says how a line is written.
+# sign, or -1. tests/edges.tcyr reads the table, and tests/row_lines.cyr says how a line is written.
 #
 # `given` has a function with ordinary arguments, and its answers. `at` has an argument and an answer, both counted from
 # 0 in words, and what that answer is when the argument is NaN, infinity, -infinity, 0, -0.0 and -1. What no line speaks
@@ -604,6 +604,74 @@ fn guards_herbivory(): i64 {
     at(2, 0, "nan = = 5.1 = =");
     at(3, 0, "nan inf -inf 5.0 = 4.95");
     at(5, 0, "nan 10.2 0 = = =");
+    given("biomass_pool_remove_forage 10.0 20.0 5.0 10.0 0 5.5 2.0", "4.0 1.0 0 0.5 6.0 19.0 @2 9.5");
+    at(0, 0, "nan = = 0 = =");
+    at(0, 1, "nan = = 0.6666666666666666 = =");
+    at(0, 2, "nan = = 0 = =");
+    at(0, 3, "nan = = 0.3333333333333333 = =");
+    at(0, 4, "nan inf -inf 0 = -1.0");
+    at(0, 5, "20.0 = = 19.333333333333332 = =");
+    at(0, 7, "10.0 = = 9.666666666666666 = =");
+    at(1, 0, "nan = = 4.888888888888889 = =");
+    at(1, 1, "nan = = 0 = =");
+    at(1, 2, "nan = = 0 = =");
+    at(1, 3, "nan = = 0.6111111111111112 = =");
+    at(1, 4, "10.0 = = 5.111111111111111 = =");
+    at(1, 5, "nan inf -inf 0 = -1.0");
+    at(1, 7, "10.0 = = 9.38888888888889 = =");
+    at(3, 0, "nan = = 4.4 = =");
+    at(3, 1, "nan = = 1.1 = =");
+    at(3, 2, "nan = = 0 = =");
+    at(3, 3, "nan = = 0 = =");
+    at(3, 4, "10.0 = = 5.6 = =");
+    at(3, 5, "20.0 = = 18.9 = =");
+    at(3, 7, "nan inf -inf 0 = -1.0");
+    at(5, 0, "nan 6.545454545454546 0 = = =");
+    at(5, 1, "nan 1.6363636363636365 0 = = =");
+    at(5, 2, "nan 0 = = = =");
+    at(5, 3, "nan 0.8181818181818182 0 = = =");
+    at(5, 4, "10.0 3.4545454545454546 10.0 = = =");
+    at(5, 5, "20.0 18.363636363636363 20.0 = = =");
+    at(5, 7, "10.0 9.181818181818182 10.0 = = =");
+    at(6, 0, "nan 0 4.0 = = =");
+    at(6, 1, "nan 0 1.0 = = =");
+    at(6, 2, "nan 0 = = = =");
+    at(6, 3, "nan 0 0.5 = = =");
+    at(6, 4, "10.0 = 6.0 = = =");
+    at(6, 5, "20.0 = 19.0 = = =");
+    at(6, 7, "10.0 = 9.5 = = =");
+    given("biomass_pool_remove_forage 10.0 20.0 5.0 2.0 2 0.5 1.0", "0 0 0 0.5 @0 @1 @2 1.5");
+    at(3, 0, "nan = = 0 = =");
+    at(3, 1, "nan = = 0 = =");
+    at(3, 2, "nan = = 0 = =");
+    at(3, 3, "nan = = 0 = =");
+    at(3, 7, "nan inf -inf 0 = -1.0");
+    at(5, 0, "nan 0 = = = =");
+    at(5, 1, "nan 0 = = = =");
+    at(5, 2, "nan 0 = = = =");
+    at(5, 3, "nan 1.0 0 = = =");
+    at(5, 7, "2.0 1.0 2.0 = = =");
+    at(6, 0, "nan 0 = = = =");
+    at(6, 1, "nan 0 = = = =");
+    at(6, 2, "nan 0 = = = =");
+    at(6, 3, "nan 0 0.5 = = =");
+    at(6, 7, "2.0 = 1.5 = = =");
+    given("biomass_pool_remove_forage 10.0 20.0 5.0 10.0 3 2.0 1.0", "0 0 2.0 0 @0 @1 3.0 @3");
+    at(2, 0, "nan = = 0 = =");
+    at(2, 1, "nan = = 0 = =");
+    at(2, 2, "nan = = 0 = =");
+    at(2, 3, "nan = = 0 = =");
+    at(2, 6, "nan inf -inf 0 = -1.0");
+    at(5, 0, "nan 0 = = = =");
+    at(5, 1, "nan 0 = = = =");
+    at(5, 2, "nan 4.0 0 = = =");
+    at(5, 3, "nan 0 = = = =");
+    at(5, 6, "5.0 1.0 5.0 = = =");
+    at(6, 0, "nan 0 = = = =");
+    at(6, 1, "nan 0 = = = =");
+    at(6, 2, "nan 0 2.0 = = =");
+    at(6, 3, "nan 0 = = = =");
+    at(6, 6, "5.0 = 3.0 = = =");
     given("compensatory_growth_factor 0.25 0.4", "1.2");
     at(0, 0, "0 0.6 1.0 = = =");
     at(1, 0, "0 1.25 1.0 = = =");

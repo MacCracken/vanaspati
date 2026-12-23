@@ -4,16 +4,16 @@
 
 **Vanaspati** (वनस्पति — Sanskrit: lord of the forest, plant/tree) — botany and plant behavior engine for growth, photosynthesis, seasonal cycles, and ecosystems
 
-- **Type**: Cyrius library, consumed as `dist/vanaspati.cyr`; a port of the Rust crate 1.0.1
+- **Type**: Cyrius library, consumed as `dist/vanaspati.cyr`, with a bundle for each optional bridge; a port of the Rust crate 1.0.1
 - **License**: GPL-3.0
 - **Toolchain**: Cyrius 6.7.24, pinned in `cyrius.cyml`
-- **Version**: 2.0.1
+- **Version**: 2.1.0
 
 ## Consumers
 
 kiran (game engine), joshua (ecosystem simulation), garjan (sound synthesis), jantu (creature AI)
 
-**Depends on**: the Cyrius standard library alone
+**Depends on**: the Cyrius standard library alone. The bridges, `[lib.<name>]` in `cyrius.cyml`, stand on badal, ushma and pravash, each at a tag (`docs/adr/004-bridges.md`)
 
 **Modules**: the list is `[lib] modules` in `cyrius.cyml`; `docs/architecture/overview.md` says what each holds
 
@@ -24,7 +24,7 @@ kiran (game engine), joshua (ecosystem simulation), garjan (sound synthesis), ja
 - **Results are identical on every target.** Slower is acceptable.
 - Models documented as simplified stay as they are; better ones go on the roadmap. Every conflict goes to the maintainer with both values, and into `docs/development/conflicts.md`.
 - Formulas are worked in `VanaspatiNum` (`src/num.cyr`) and rounded once: integers over an integer, dividing last; `_vanaspati_sum` for three or more terms of mixed sign.
-- A new function needs its definition in `scripts/truth/model.py`, written from the source and not from the code; then `python3 scripts/truth/gen.py`.
+- A new function needs its definition in `scripts/truth/model.py`, written from the source and not from the code; then `python3 scripts/truth/gen.py`. A bridge's is in `scripts/truth/<bridge>.py`.
 - `rust-old/` is frozen: read it as text, never build it for a check.
 
 ## Development Process
@@ -91,7 +91,7 @@ kiran (game engine), joshua (ecosystem simulation), garjan (sound synthesis), ja
 - Do not exit or abort in library code
 - Do not skip benchmarks before claiming performance improvements
 - Do not commit `build/` or `tests/golden/`; `lib/`, `cyrius.lock` and `dist/` are committed
-- Do not edit `lib/` or `dist/` by hand: `cyrius deps` and `cyrius distlib` write them
+- Do not edit `lib/` or `dist/` by hand: `cyrius deps --features bridges` and `cyrius distlib --all` write them. `--all` exits 1, since a bridge does not compile alone; `cyrius distlib --check` must exit 0. Never `distlib` with `--features`
 
 ## Documentation Structure
 

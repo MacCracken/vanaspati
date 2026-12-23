@@ -4,6 +4,10 @@
     python3 scripts/truth/gen.py                  write tests/golden/rows.bin and tests/golden_calls.cyr
     python3 scripts/truth/gen.py --check          write the rows, and fail unless the calls and the rows' digest are current
     python3 scripts/truth/gen.py --rows 4000 --seed 7 --out build/sweep.bin        a longer run, for once
+    python3 scripts/truth/gen.py --set weather    one set alone
+
+A set is the core, whose files are those above, or a bridge, [lib.<x>] in cyrius.cyml: tests/golden/<x>.bin,
+tests/golden_<x>_calls.cyr and <x>_digest.txt here, from the definitions in <x>.py. So the core's suite needs no partner.
 
 A row is i64 words: the function, how many words of arguments and of answers, the arguments (an f64 as its bits; an
 array as its length and its elements), and for each answer the f64s next below and above the exact value and the nearest,
@@ -11,11 +15,13 @@ or an integer three times. Each answer is worked at two precisions, which must a
 """
 import argparse
 import hashlib
+import importlib
 import multiprocessing
 import os
 import re
 import struct
 import sys
+import tomllib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -25,11 +31,14 @@ import model  # noqa: E402
 import mp  # noqa: E402
 
 ROWS = 240
-CALLS = os.path.join(ROOT, "tests", "golden_calls.cyr")
-DIGEST = os.path.join(HERE, "digest.txt")
+with open(os.path.join(ROOT, "cyrius.cyml"), "rb") as file:
+    MANIFEST = tomllib.load(file)
+BRIDGES = [x for x, table in MANIFEST["lib"].items() if isinstance(table, dict)]
+for bridge in BRIDGES:
+    importlib.import_module(bridge)                                  # its definitions join model.FNS
 # The public functions that have no truth rows, by name: a new function is either defined in model.py or put here. They
-# are the enums' names, the JSON of enums and records, and what the last list holds: buffers and errors, presets, and
-# the drawing records. tests/*.tcyr cover them.
+# are the enums' names, the JSON of enums and records, and what the last list holds: buffers and errors, presets, the
+# drawing records, and what only puts another function's numbers in a grid. tests/*.tcyr cover them.
 ENUMS = """
 growth_stage photosynthesis_pathway season soil_type root_type pollination_method dispersal_method allocation_strategy
 mortality_cause litter_type som_pool respiration_component leaf_habit successional_stage pft_type stomatal_behavior
@@ -52,20 +61,43 @@ root_visualization_init root_visualization_drop root_visualization_clone root_vi
 root_visualization_from_root_system
 ecosystem_map_init ecosystem_map_drop ecosystem_map_clone ecosystem_map_eq ecosystem_map_uniform
 seasonal_color_at_day seasonal_color_eq
+soil_grid_update
 """.split()
 
 
-def sources():
-    listed = re.search(r"modules = \[(.*?)\]", open(os.path.join(ROOT, "cyrius.cyml")).read(), re.S).group(1)
-    return {m: open(os.path.join(ROOT, m)).read() for m in re.findall(r'"(src/\w+\.cyr)"', listed)}
+def read(*path):
+    with open(os.path.join(ROOT, *path)) as file:
+        return file.read()
 
 
-def signatures():
+def files(which):
+    """A set's calls, rows and digest."""
+    if not which:
+        return "tests/golden_calls.cyr", "tests/golden/rows.bin", "scripts/truth/digest.txt"
+    return "tests/golden_%s_calls.cyr" % which, "tests/golden/%s.bin" % which, "scripts/truth/%s_digest.txt" % which
+
+
+def records(text, prefix=""):
+    """struct: how many words, for each whose fields are a word each."""
+    found = {}
+    for name, body in re.findall(r"^struct (%s\w+) \{(.*?)\}" % prefix, text, re.M | re.S):
+        fields = [f.partition(":")[2].strip() for f in re.sub(r"#.*", "", body).split(";") if f.strip()]
+        if prefix or all(f in ("f64", "i64", "") for f in fields):
+            found[name] = len(fields)
+    return found
+
+
+def signatures(which=""):
     """name: (parameters, what it returns, whether it writes to a struct it is given), and struct: how many words."""
     fns, structs, named = {}, {}, []
-    for text in sources().values():
-        for name, body in re.findall(r"^struct Vanaspati(\w+) \{(.*?)\}", text, re.M | re.S):
-            structs[name] = len([f for f in re.sub(r"#.*", "", body).split(";") if f.strip()])
+    core = [read(m) for m in MANIFEST["lib"]["modules"]]
+    for text in core:
+        structs.update(records(text, "Vanaspati"))
+    if which:
+        for partner in MANIFEST["features"][which]:
+            structs.update(records(read("lib", partner + ".cyr")))
+    for text in [read(m) for m in MANIFEST["lib"][which]["modules"]] if which else core:
+        structs.update(records(text, "Vanaspati"))
         for m in re.finditer(r"^fn vanaspati_(\w+)\(([^)]*)\)(?:: ([^{]+))? \{(.*?)^\}", text, re.M | re.S):
             params = [tuple((p.strip() + ":").split(":")[:2]) for p in m[2].replace("\n", " ").split(",") if p.strip()]
             params = [(n.strip(), t.strip()) for n, t in params]
@@ -80,8 +112,9 @@ def signatures():
     return fns, structs
 
 
-def calls(fns, structs, names):
-    out = ["# golden_calls.cyr — generated by scripts/truth/gen.py from the signatures in src/; not edited by hand.",
+def calls(fns, structs, names, which=""):
+    out = ["# %s — generated by scripts/truth/gen.py from the signatures in src/; not edited by hand."
+           % os.path.basename(files(which)[0]),
            "# Each puts a truth row's arguments, the words at `w`, to one function and writes its answers, words, at `out`.",
            "", "#must_use", "fn _golden_f(w, i): f64 {", "    var x: f64 = 0.0;", "    store64(&x, load64(w + 8 * i));",
            "    return x;", "}", "", "fn _golden_put(out, i, x: f64): i64 {", "    store64(out + 8 * i, load64(&x));",
@@ -90,7 +123,13 @@ def calls(fns, structs, names):
            "fn _golden_state(out, w, n): i64 {", "    var i = 0;", "    while (i < n) {", "        var x = load64(w + 8 * i);",
            "        if (x == 0x8000000000000000) { x = 0; }", "        store64(out + 8 * i, x);", "        i = i + 1;", "    }",
            "    return 0;", "}", ""]
+    if which and any(n in model.BY_HAND for n in names):
+        out[2:2] = ["# %s has the calls whose arguments are no plain words." % by_hand(which)]
     for i, name in enumerate(names):
+        if name in model.BY_HAND:
+            if "\nfn _golden_%s(w, out): i64 {\n" % name not in read(by_hand(which)):
+                raise SystemExit("%s: no fn _golden_%s(w, out): i64" % (by_hand(which), name))
+            continue
         params, ret, changes = fns[name]
         body, args, at, states, shift, k = [], [], 0, [], "", 0
         while k < len(params):
@@ -99,10 +138,10 @@ def calls(fns, structs, names):
             if t == "f64":
                 args.append("_golden_f(w, %s)" % where)
                 at += 1
-            elif t.startswith("*Vanaspati"):
+            elif t.startswith("*"):
                 args.append("w + 8 * (%s)" % where if shift else "w + %d" % (8 * at))
-                states.append((at, structs[t[10:]]))
-                at += structs[t[10:]]
+                states.append((at, structs[t[1:]]))
+                at += structs[t[1:]]
             elif k + 1 < len(params) and params[k + 1][0] == "n":
                 args += ["w + %d" % (8 * at + 8), "load64(w + %d)" % (8 * at)]
                 body.append("    var n = load64(w + %d);" % (8 * at))
@@ -118,7 +157,7 @@ def calls(fns, structs, names):
             body.append("    var %s = %s;" % (", ".join("r%d" % j for j in range(count)), call))
             body += ["    _golden_put(out, %d, r%d);" % (j, j) for j in range(count)]
         elif ret.startswith("Vanaspati"):
-            count = structs[ret[9:]]
+            count = structs[ret]
             body += ["    var r: %s = %s;" % (ret, call), "    memcpy(out, &r, %d);" % (8 * count)]
         elif ret == "f64":
             count = 1
@@ -144,6 +183,10 @@ def calls(fns, structs, names):
     out += ['        _ => { return ""; }', "    }", '    return "";', "}", "", "#must_use", "#pure", "fn golden_count(): i64 {",
             "    return %d;" % len(names), "}", ""]
     return "\n".join(out)
+
+
+def by_hand(which):
+    return "tests/%s_by_hand.cyr" % which
 
 
 def answer(name, row):
@@ -183,30 +226,46 @@ def main():
     ap.add_argument("--seed", default="")
     ap.add_argument("--out")
     ap.add_argument("--only", help="a regular expression on the functions' names")
+    ap.add_argument("--set", help="core, or a bridge's name")
     o = ap.parse_args()
-    fns, structs = signatures()
-    missing = [n for n in fns if n not in model.FNS and n not in OTHER]
-    extra = [n for n in [*model.FNS, *OTHER] if n not in fns]
-    twice = [n for n in OTHER if n in model.FNS or OTHER.count(n) > 1]
+    if o.set not in (None, "core", *BRIDGES):
+        raise SystemExit("no set %s: core, %s" % (o.set, ", ".join(BRIDGES)))
+    read_of = {which: signatures(which) for which in ("", *BRIDGES)}
+    every = [n for fns, _ in read_of.values() for n in fns]
+    missing = [n for n in every if n not in model.FNS and n not in OTHER]
+    extra = [n for n in [*model.FNS, *OTHER] if n not in every]
+    twice = [n for n in OTHER if n in model.FNS or OTHER.count(n) > 1] + [n for n in every if every.count(n) > 1]
     if missing or extra or twice:
         raise SystemExit("no truth for %s; no function for %s; listed twice %s" % (missing, extra, twice))
+    for which, (fns, structs) in read_of.items():
+        if o.set in (None, which or "core"):
+            one(o, which, fns, structs)
+
+
+def one(o, which, fns, structs):
+    """Writes a set's rows, and its calls and digest, or holds those to what is there."""
     names = [n for n in fns if n in model.FNS]
     jobs = [(i, n, o.rows if model.FNS[n][1] else 1, o.seed) for i, n in enumerate(names) if not o.only or re.search(o.only, n)]
     with multiprocessing.Pool(max(1, (os.cpu_count() or 2) // 2)) as pool:
         data = b"".join(pool.map(work, jobs, chunksize=1))
-    text = calls(fns, structs, names)
+    text = calls(fns, structs, names, which)
     digest = "%s  %d functions, %d rows each\n" % (hashlib.sha256(data).hexdigest(), len(names), o.rows)
-    path = o.out or os.path.join(ROOT, "tests", "golden", "rows.bin")
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    open(path, "wb").write(data)
+    calls_at, path, digest_at = files(which)
+    if o.out:
+        path = "_".join([os.path.splitext(o.out)[0]] + ([which] if which else [])) + os.path.splitext(o.out)[1]
+    path = os.path.join(ROOT, path)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as file:
+        file.write(data)
     if o.check:
-        if open(CALLS).read() != text or open(DIGEST).read() != digest:
-            raise SystemExit("tests/golden_calls.cyr or scripts/truth/digest.txt is not current: run scripts/truth/gen.py")
-        print("truth rows: current, " + digest.split("  ")[1], end="")
+        if read(calls_at) != text or read(digest_at) != digest:
+            raise SystemExit("%s or %s is not current: run scripts/truth/gen.py" % (calls_at, digest_at))
+        print("truth rows of %s: current, %s" % (which or "the core", digest.split("  ")[1]), end="")
         return
     if not o.out:
-        open(CALLS, "w").write(text)
-        open(DIGEST, "w").write(digest)
+        for name, content in ((calls_at, text), (digest_at, digest)):
+            with open(os.path.join(ROOT, name), "w") as file:
+                file.write(content)
     print("truth rows: wrote %s, %d bytes, %s" % (os.path.relpath(path, ROOT), len(data), digest.split("  ")[1]), end="")
 
 

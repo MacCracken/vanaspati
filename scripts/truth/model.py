@@ -14,6 +14,7 @@ import random
 from mp import R, acos, cos, exp, expm1, log, log1p, pi, sin, sqrt
 
 FNS = {}
+BY_HAND = set()  # functions of a bridge whose call tests/<bridge>_by_hand.cyr has: a row's words are no plain arguments
 
 
 def fn(*domains, name=None, near=None):
@@ -1347,6 +1348,49 @@ def less_than_nothing(g):
 def total_biomass_removed(leaf, stem, root, fruit, kind, intensity):
     a, b, c, d = eaten((leaf, stem, root, fruit), kind, intensity)
     return a + b + c + d
+
+
+def beside_what_is_there(g):
+    """Animals that want as much as they can reach, or as much as is not spared; and a stand of which they leave all but
+    a trace, or no more than one."""
+    kind, how = g.randint(0, 3), g.randint(0, 6)
+    if how < 2 or g.random() < 0.4:                                  # one organ's share is an f64 far above the others
+        kind = g.randint(0, 1) if how < 2 else kind
+        n = float(g.randint(1, 1 << g.choice((3, 40)))) * 2.0 ** g.choice((0, -3, g.randint(-900, 900)))
+        pool = [n * g.choice((0.0, 2.0 ** -g.randint(40, 130), 2.0 ** -g.randint(40, 1100), -1.0)) for _ in range(4)]
+        pool[g.choice([i for i, v in enumerate(REACH[kind]) if R(v) > R(0)])] = 10 * n
+    else:
+        pool = [g.choice((0.02, 0.01, g.uniform(0, 60), trace(g), 0.0)) for _ in range(4)]
+    there = sum(some(R(m)) * R(v) for m, v in zip(pool, REACH[kind]))
+    wanted = g.choice((math.inf, there.near(), 2 * there.near(), 1.7976931348623157e308))
+    spared = g.choice((0.0, -1.0, trace(g), 5e-324))
+    if how < 2:                                                      # a trace is left to eat, or none
+        spared = there.near()
+    elif how == 2:
+        spared = nudge(g, there)
+    elif how == 3:                                                   # all there is, or all but a trace
+        wanted, spared = g.choice((nudge(g, there), math.inf)), trace(g)
+    elif how < 6:                                                    # what is wanted ends where what is spared begins
+        spared = there.near() * g.choice((0.5, 0.25, g.random(), 1 - 2.0 ** -g.randint(2, 50)))
+        wanted = nudge(g, there - R(spared))
+    else:                                                            # a trace is wanted
+        wanted = trace(g) * g.choice((1.0, there.near()))
+    return [*pool, kind, wanted, spared]
+
+
+@fn(*ORGANS, I(0, 3), F(0, 100, 0.01), F(0, 20, 0.002), near=beside_what_is_there)
+def biomass_pool_remove_forage(leaf, stem, root, fruit, kind, wanted, spared):
+    """What is eaten comes from each organ by its part of what is in reach, until no more is in reach than is spared."""
+    pool, tenths = [leaf, stem, root, fruit], [round(10 * float(v)) for v in REACH[kind]]
+    if wanted.isnan() or spared.isnan() or any(v and (m - m).isnan() for m, v in zip(pool, tenths)):
+        return [R(0) / R(0)] * 4 + pool
+    reach = [some(m) * v if v else R(0) for m, v in zip(pool, tenths)]                      # tenths of a kg, and exact
+    there = sum(reach)
+    eats = least(10 * some(wanted), there - 10 * some(spared))
+    if eats <= R(0):
+        return [R(0)] * 4 + pool
+    lost = [r * eats / there / 10 for r in reach]
+    return lost + [m - x for m, x in zip(pool, lost)]
 
 
 @fn(FRAC, F(0, 0.5, 0.3))

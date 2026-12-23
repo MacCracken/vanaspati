@@ -20,7 +20,7 @@ its constants differ from the sources it cites, so agreeing with it would carry 
 - JSON is what serde_json wrote for the types of 1.0.1, so saved data still reads. A number that was NaN or infinite
   is the exception: it was written as `null`, which 1.0.1 does not read either.
 - No dependency but the Cyrius standard library. 1.0.1 used hisab for one linear interpolation, which is written out
-  here.
+  here. That holds for the library itself; since 2.1.0 optional bridges stand on others ([ADR 004](004-bridges.md)).
 - `soorat-compat` is no longer a feature: the drawing records are always there, and on x86_64 Linux `dce = true` drops
   what a program does not call. `logging` is the define `VANASPATI_LOGGING`.
 

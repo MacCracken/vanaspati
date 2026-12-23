@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""What docs/examples/basic.cyr has to print, from the exact model.
+"""What docs/examples/basic.cyr and herd.cyr have to print, from the exact model.
 
-    python3 scripts/truth/example.py            write docs/examples/basic.expected
-    python3 scripts/truth/example.py --check    fail unless the file is that text
+    python3 scripts/truth/example.py            write docs/examples/basic.expected and herd.expected
+    python3 scripts/truth/example.py --check    fail unless the files are those texts
 """
 import os
 import sys
@@ -12,8 +12,8 @@ import mp
 import model as m
 from mp import R
 
-TEXT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "docs", "examples",
-                    "basic.expected")
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+EXAMPLES = os.path.join(ROOT, "docs", "examples")
 mp.PREC[0] = 600
 F = float
 
@@ -31,7 +31,7 @@ def f(*numbers):
     return [R(F(x)) if isinstance(x, float) else x for x in numbers]
 
 
-def text():
+def basic():
     oak = f(25.0, 0.005, 0.1)
     names = ("Spring", "Summer", "Autumn", "Winter")
     height = R(m.growth_model_height_at_day(*oak, R(365.0)).near())  # an f64 when it is passed on
@@ -71,12 +71,35 @@ def bamboo():
     return f(20.0, 0.05, 0.1)
 
 
+def herd():
+    """Sixty days of ten cattle on a hectare. What the program keeps from one line to the next is an f64."""
+    leaf, stem, root, seed = 1200.0, 600.0, 3000.0, 100.0
+    before = (R(leaf) + R(stem) + R(root) + R(seed)).near()
+    grown = eaten = 0.0
+    out = ["day   eaten kg   leaf kg   stem kg   seed kg"]
+    for day in range(1, 61):
+        leaves = m.competition_growth(*f(leaf, 0.06, 2500.0, 0.0, 0.0)).near()
+        leaf += leaves
+        grown += leaves
+        parts = [x.near() for x in m.biomass_pool_remove_forage(*f(leaf, stem, root, seed), 0, *f(250.0, 400.0))]
+        today = ((parts[0] + parts[1]) + parts[2]) + parts[3]
+        leaf, stem, root, seed = parts[4:]
+        eaten += today
+        if day <= 5 or day % 10 == 0:
+            out.append("   ".join([str(day)] + [show(x, 1) for x in (today, leaf, stem, seed)]))
+    after = (R(leaf) + R(stem) + R(root) + R(seed)).near()
+    if abs(before + grown - eaten - after) > 1e-6 or root != 3000.0:
+        raise SystemExit("herd: the balance does not close")
+    out += ["Grown %s kg, eaten %s kg, changed by %s kg" % (show(grown, 1), show(eaten, 1), show(after - before, 1)),
+            "The balance closes, and the roots are whole"]
+    return "\n".join(out) + "\n"
+
+
 if __name__ == "__main__":
-    want = text()
-    if "--check" in sys.argv[1:]:
-        if open(TEXT).read() != want:
-            raise SystemExit("docs/examples/basic.expected is not current: run scripts/truth/example.py")
-        print("the example's text: current")
-    else:
-        open(TEXT, "w").write(want)
-        print("the example's text: written")
+    for name, want in (("basic", basic()), ("herd", herd())):
+        path = os.path.join(EXAMPLES, name + ".expected")
+        if "--check" not in sys.argv[1:]:
+            open(path, "w").write(want)
+        elif open(path).read() != want:
+            raise SystemExit("docs/examples/%s.expected is not current: run scripts/truth/example.py" % name)
+    print("the examples' texts: " + ("current" if "--check" in sys.argv[1:] else "written"))
