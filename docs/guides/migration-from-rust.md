@@ -17,7 +17,7 @@ dce = true
 
 [deps.vanaspati]
 git = "https://github.com/MacCracken/vanaspati.git"
-tag = "2.2.0"
+tag = "2.2.1"
 modules = ["dist/vanaspati.cyr"]
 ```
 
@@ -252,3 +252,18 @@ Four functions came beside old ones that stay as they are. Take the new one wher
 - `vanaspati_daily_som_budget(&soil, litter, temp, moisture)`: the day of `vanaspati_daily_som_turnover`, with what the
   slow and the passive pool give back. Call one of the two for a day, since each moves the pools.
 - `vanaspati_event_to_growth_stage_perennial(event)`, for plants that live for years.
+
+## From 2.2.0 to 2.2.1
+
+Nothing changes for a program that is there. Whoever wants to know how tall an oak is at an age, or lets one grow over
+years by the calendar, takes the height curve in place of the logistic model:
+
+```cyrius
+    var oak: VanaspatiHeightCurve = vanaspati_height_curve_oak();
+    var at_50: f64 = vanaspati_height_curve_height_at_day(&oak, 18262.5);          # 18.1 m, after 50 years
+    var later: f64 = vanaspati_height_curve_height_after(&oak, 3.0, 365.25);       # a tree of 3 m, a year on
+```
+
+`vanaspati_growth_model_oak` is for days that count by their warmth, light and season, all three. A program that has the
+season alone divides `vanaspati_growth_modifier_at` by its mean over the year, 0.5, and gives the sum as `days` to
+`vanaspati_height_curve_height_after`.

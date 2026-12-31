@@ -181,6 +181,8 @@ fn test_records(): i64 {
       "{\"leaf_kg\":0.1,\"stem_kg\":25.0,\"root_kg\":1e+300,\"reproductive_kg\":-3.25}");
     record(&vanaspati_growth_model_to_json, &vanaspati_growth_model_from_json, "growth_model", 3,
       "{\"max_height\":0.1,\"growth_rate\":25.0,\"initial_height\":1e+300}");
+    record(&vanaspati_height_curve_to_json, &vanaspati_height_curve_from_json, "height_curve", 3,
+      "{\"max_height\":0.1,\"growth_rate\":25.0,\"shape\":1e+300}");
     record(&vanaspati_nitrogen_fluxes_to_json, &vanaspati_nitrogen_fluxes_from_json, "nitrogen_fluxes", 3,
       "{\"mineralization\":0.1,\"plant_uptake\":25.0,\"leaching\":1e+300}");
     record(&vanaspati_pft_params_to_json, &vanaspati_pft_params_from_json, "pft_params", 22,

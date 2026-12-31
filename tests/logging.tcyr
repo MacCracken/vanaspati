@@ -212,6 +212,11 @@ fn test_plants(): i64 {
     row("growth: height_at_day max_height=25 initial_height=0.1 growth_rate=0.005 day=900 height=#",
       vanaspati_growth_model_height_at_day(&oak, 900.0));
     row("growth: daily_growth current_height=12 rate=#", vanaspati_growth_model_daily_growth(&oak, 12.0));
+    var curve: VanaspatiHeightCurve = vanaspati_height_curve_oak();
+    row("growth: curve_height_at_day max_height=28.4 growth_rate=0.0000665 shape=1.28 day=900 height=#",
+      vanaspati_height_curve_height_at_day(&curve, 900.0));
+    row("growth: curve_height_after max_height=28.4 growth_rate=0.0000665 shape=1.28 current_height=12 days=30"
+      + " height=#", vanaspati_height_curve_height_after(&curve, 12.0, 30.0));
     row("growth: water_stress_growth_factor relative_water_content=0.4 factor=#",
       vanaspati_water_stress_growth_factor(0.4));
 

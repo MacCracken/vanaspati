@@ -1,5 +1,6 @@
 # presets.tcyr — every preset but the soil columns, which have truth rows, and every plant functional type, against the
-# numbers documented: 1.0.1's, but the dandelion's, which are Cummins et al.'s (2018).
+# numbers documented: 1.0.1's, but the dandelion's, which are Cummins et al.'s (2018), and the height curves', whose
+# sources src/growth.cyr names.
 
 include "src/vanaspati.cyr"
 
@@ -23,6 +24,12 @@ fn test_presets(): i64 {
     var grass_growth: VanaspatiGrowthModel = vanaspati_growth_model_grass();
     is(&vanaspati_growth_model_to_json, &grass_growth, "growth_model_grass",
       "{\"max_height\":0.5,\"growth_rate\":0.1,\"initial_height\":0.01}");
+    var oak_curve: VanaspatiHeightCurve = vanaspati_height_curve_oak();
+    is(&vanaspati_height_curve_to_json, &oak_curve, "height_curve_oak",
+      "{\"max_height\":28.4,\"growth_rate\":0.0000665,\"shape\":1.28}");
+    var bamboo_curve: VanaspatiHeightCurve = vanaspati_height_curve_bamboo();
+    is(&vanaspati_height_curve_to_json, &bamboo_curve, "height_curve_bamboo",
+      "{\"max_height\":15.66,\"growth_rate\":0.0987,\"shape\":6.882312456985547}");
     var oak_root: VanaspatiRootSystem = vanaspati_root_system_oak();
     is(&vanaspati_root_system_to_json, &oak_root, "root_system_oak",
       "{\"root_type\":\"Taproot\",\"max_depth_m\":5.0,\"spread_radius_m\":15.0,"

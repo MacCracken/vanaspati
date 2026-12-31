@@ -45,14 +45,15 @@ mortality_cause litter_type som_pool respiration_component leaf_habit succession
 phenological_event herbivory_type fire_strategy mycorrhizal_type allelopathic_potency vegetative_method
 """.split()
 RECORDS = """
-growth_model soil_water water_fluxes root_system seed_profile biomass_pool soil_carbon som_fluxes som_budget
+growth_model height_curve soil_water water_fluxes root_system seed_profile biomass_pool soil_carbon som_fluxes som_budget
 pft_params soil_nitrogen nitrogen_fluxes growth_visualization root_visualization ecosystem_map seasonal_color
 """.split()
 OTHER = [e + end for e in ENUMS for end in ("_name", "_to_json", "_from_json")]
 OTHER += [r + end for r in RECORDS for end in ("_to_json", "_from_json")]
 OTHER += """
 buf_init buf_drop log_init error_init error_drop error_set error_name error_display
-growth_model_oak growth_model_bamboo growth_model_grass root_system_oak root_system_grass root_system_mangrove
+growth_model_oak growth_model_bamboo growth_model_grass height_curve_oak height_curve_bamboo
+root_system_oak root_system_grass root_system_mangrove
 seed_profile_dandelion seed_profile_maple seed_profile_acorn seed_profile_coconut
 biomass_pool_oak biomass_pool_bamboo biomass_pool_grass pft_params_from_type
 growth_visualization_init growth_visualization_drop growth_visualization_clone growth_visualization_eq

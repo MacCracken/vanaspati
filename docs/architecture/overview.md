@@ -5,7 +5,7 @@
 ```text
 vanaspati/
 ├── Core plant physiology
-│   ├── growth.cyr         — logistic growth model, stage enum, presets, water stress factor
+│   ├── growth.cyr         — logistic growth model, height by age, stage enum, presets, water stress factor
 │   ├── photosynthesis.cyr — C3/C4/CAM pathways, light response, canopy competition, water stress
 │   ├── stomata.cyr        — Ball-Berry conductance, VPD, transpiration, drought/VPD factors
 │   ├── root.cyr           — root types, depth/spread, water uptake, zone fraction, stabilization
@@ -70,7 +70,8 @@ calls functions, and owns the records it passes.
 
 ```text
 Consumer (kiran, joshua, jantu)
-    ├─ Growth: vanaspati_growth_model_daily_growth(&oak, height)
+    ├─ Growth: vanaspati_growth_model_daily_growth(&oak, height) x vanaspati_growing_conditions_to_growth_multiplier(..),
+    │  or vanaspati_height_curve_height_after(&curve, height, days)
     ├─ Photosynthesis: vanaspati_photosynthesis_rate(pmax, alpha, par) x vanaspati_water_stress_factor(rwc)
     ├─ Water: vanaspati_daily_water_balance(&soil, rain, transpiration, evaporation)
     ├─ Nitrogen: vanaspati_daily_nitrogen_balance(&soil_n, temp, rwc, demand, roots, drain, water)

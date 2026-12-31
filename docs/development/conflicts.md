@@ -26,6 +26,7 @@ The decisions are explained in [ADR 003](../adr/003-accuracy-wins.md), and the e
 | [7](#7-documented-simplifications-kept) | Documented simplifications |
 | [8](#8-the-bridges-own-choices) | What the bridges of 2.1.0 choose for themselves |
 | [9](#9-at-odds-with-itself-changed-in-220) | Where the library was at odds with itself, changed in 2.2.0 |
+| [10](#10-height-by-age-added-in-221) | The heights of an oak and of a bamboo by their age, added in 2.2.1 |
 
 ## 1. A cited source says otherwise: changed in 2.0.0
 
@@ -250,7 +251,7 @@ no source. The better models are on [the roadmap](roadmap.md).
 | The other values of the plant types, the biomass and litter pools, the shares of allocation | round values | others, for other types | Smith et al. (2014), Tables B1 and B2, for LPJ-GUESS. The approach is the same, the numbers are not from there |
 | The ceiling of the leaf area index: conifers, tropical plants, the rest | 10, 8 and 7 | greatest found, outliers left out: 15.0, 8.0 and, for temperate deciduous forest, 8.8 | Scurlock, Asner & Gower (2001), ORNL/TM-2001/268, Table 6. The library's are round ceilings, not records |
 | A season's hours of daylight | 12.5, 15, 11.5 and 9 h | means at 45° N: 14.07, 14.10, 9.85 and 9.86 h | By the library's own formula. The kept ones are about what 45° N has as each season begins: 11.95, 15.43, 11.92 and 8.58 h |
-| Growth of an oak, and of a bamboo | 0.005 and 0.05 a day | about 0.00045 a day over the calendar; about 0.26 for a culm | Worked from the oak curves of Forestry Commission Booklet 16 (1966), Graph 13, and from Yen (2016), Botanical Studies 57:10. The oak's is the rate of a day of full growth, which the day's growing conditions multiply; alone it is half grown in 3 years. The trees of the plant types have similar rates, so the presets alone cannot change |
+| Growth of an oak, and of a bamboo: `growth_model_oak` and `growth_model_bamboo` | 0.005 and 0.05 a day | about 0.00045 a day over the calendar; about 0.26 for a culm | Worked from the oak curves of Forestry Commission Booklet 16 (1966), Graph 13, and from Yen (2016), Botanical Studies 57:10. The oak's is the rate of a day of full growth, which the day's growing conditions multiply; alone it is half grown in 3 years. The trees of the plant types have similar rates, so the presets alone cannot change. Since 2.2.1 the measured heights are beside them, in section 10 |
 | Quantum yields of C3, C4 and CAM | 0.05, 0.06 and 0.04 | 0.052 ± 0.003, 0.057 ± 0.006 and 0.033 ± 0.017 | A survey in the Journal of Experimental Botany, most likely Skillman's (2008), with six measurements of CAM. The kept ones are inside its spread. They are for a photon absorbed, and a leaf absorbs about 0.84 of those that fall on it |
 | Light-saturated rates of C3, C4 and CAM | 20, 40 and 10 µmol CO₂/m²/s | means of 13.25 for C3 grasses, 19.78 for C4 grasses and 9.34 for deciduous trees | Kattge et al. (2011), Global Change Biology 17:2905–2935, Table 5. The library's are a productive crop's. The table has no CAM |
 | Width of the bell that temperature draws for C3, C4 and CAM: w in e^(−(T − To)² / w) | 200, 150 and 250 °C² | 324, the square of 18 °C | June, Evans & Farquhar (2004), for electron transport, which is one part of photosynthesis |
@@ -330,3 +331,30 @@ The old ones are as they were, since each says what it does.
 | How far the wind takes a maple key from 20 m up at 5 m/s | `dispersal_distance`: 49.88155787422199 m, falling at the 2.0 m/s of its mass | `seed_profile_dispersal_distance`: 111.11111111111111 m, at its own 0.9 m/s |
 | What the slow and the passive pool give back to the active one | `daily_som_turnover`: in the pools, and not in its record | `daily_som_budget`: `slow_to_active` and `passive_to_active` too |
 | A tree at bud break and at leaf-out | `event_to_growth_stage`: germination and seedling, as in a first year | `event_to_growth_stage_perennial`: vegetative growth |
+
+## 10. Height by age: added in 2.2.1
+
+kiran found an oak grown in ten years. It had taken `growth_model_oak`, whose 0.005 is the rate of a day of full growth,
+and multiplied it by the season alone, which leaves half of a year, and not by the day's warmth and light too. With all
+three, in a made-up year of 2 to 18 °C and 25 to 205 W/m² at 51° N, the tree is half grown in 29 years. So the preset
+is as it was. What no preset had was an oak's height at an age, and the logistic curve cannot give it: from 0.1 m to
+25 m, at the best rate for it, 0.00043 a day, it is up to 6.3 m off the table below. Chapman's and Richards' curve, A (1 −
+e^(−k t))^p, goes through it.
+
+| Age (years) | Yield table (m) | `height_curve_oak` (m) | `growth_model_oak` by the days alone (m) |
+|---|---|---|---|
+| 10 | none | 3.9857 | 25.0 |
+| 20 | 8.4 | 8.3637 | 25.0 |
+| 50 | 18.1 | 18.0935 | 25.0 |
+| 100 | 25.2 | 25.2366 | 25.0 |
+| 150 | 27.4 | 27.4524 | 25.0 |
+
+- **Oak**: Hamilton & Christie (1971), *Forest Management Tables (Metric)*, Forestry Commission Booklet 34, Table 70, p.
+  179, top height of Yield Class 6 at 27 ages from 20 to 150 years. Read in the scan that Forest Research keeps, by eye.
+  28.4 m, 0.0000665 a day and 1.28 were fitted to it here, and are nowhere more than 0.07 m off. The age counts from
+  planting, and the top height is that of the thickest trees of a stand. Below 20 years the booklet has a curve in
+  Graph 13, p. 22, which begins at 10, and no numbers.
+- **Bamboo**: Yen (2016), Botanical Studies 57:10, Table 2, class V: A 15.66 m, k 0.0987 a day and m 0.8547, for A (1 −
+  e^(−k t))^(1 / (1 − m)), fitted by its author to six culms with an error of 0.2050 m. It is one culm's height, not a
+  grove's from its seed on.
+- **Grass**: `growth_model_grass` is half grown in 39 days of full growth. No source was read, and it stays.

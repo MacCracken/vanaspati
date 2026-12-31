@@ -234,6 +234,41 @@ def growth_model_daily_growth(k, r, h0, h):
     return R(0) if k <= R(0) else r * h * (k - h) / k
 
 
+CURVE = F(0.1, 40, 28.4, 15.66), F(0, 0.2, 0.0000665, 0.0987), F(0, 10, 1.0, 1.28, 10000 / 1453)
+
+
+def richards(a, k, p, h, t):
+    """A (1 - (1 - (h / A)^(1 / p)) e^-kt)^p, for a plant that begins at h."""
+    if a <= R(0) or p <= R(0):
+        return R(0)
+    if h <= R(0):
+        h = R(0)
+    if k <= R(0) or t <= R(0):
+        return h
+    had = log(h / a) / p                                                # ln of (h / A)^(1 / p)
+    if had - k * t > R(10) ** 6:                                        # then the 1 - e^-kt beside it is nothing
+        return a * exp(p * (had - k * t))
+    return a * exp(p * log(gone(k * t) + exp(had - k * t)))
+
+
+def nearly_grown(g):
+    """A plant next to its greatest height, on either side, or one that has all its growth behind it or ahead."""
+    a, p = g.choice((28.4, g.uniform(0.1, 40))), g.choice((1.28, g.uniform(0.2, 8), 2.0 ** g.randint(-20, 40)))
+    h = g.choice((step(a, g.choice((0, 1, -1, 2))), a * (1 + g.choice((1, -1)) * 2.0 ** -g.randint(1, 50)), trace(g),
+                  a * 2.0 ** g.randint(1, 900)))
+    return [a, 0.01, p, h, g.choice((2.0 ** g.randint(-60, 12), g.uniform(0, 400)))]
+
+
+@fn(*CURVE, F(0, 60000, 365.0, 3652.5))
+def height_curve_height_at_day(a, k, p, t):
+    return richards(a, k, p, R(0), t)
+
+
+@fn(*CURVE, F(0, 45, 28.4, 15.66), F(0, 60000, 1.0, 365.0), near=nearly_grown)
+def height_curve_height_after(a, k, p, h, t):
+    return richards(a, k, p, h, t)
+
+
 @fn(F(0, 1, 0.56))
 def water_stress_growth_factor(rwc):
     """Sadras & Milroy 1996: tissue expansion gives way below 0.56 of the available water."""

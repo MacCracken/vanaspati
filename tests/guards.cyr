@@ -23,6 +23,17 @@ fn guards_growth(): i64 {
     at(0, 0, "nan 2.5 0 = = =");
     at(1, 0, "nan inf -inf 0 = -3.75");
     at(3, 0, "nan -inf = 0 = -0.525");
+    given("height_curve_height_at_day 28.4 0.0000665 1.28 3652.5", "3.9856586631313538");
+    at(0, 0, "nan inf 0 = = =");
+    at(1, 0, "nan 28.4 0 = = =");
+    at(2, 0, "nan = 0 = = =");
+    at(3, 0, "nan 28.4 0 = = =");
+    given("height_curve_height_after 28.4 0.0000665 1.28 10.0 3652.5", "13.603158309562405");
+    at(0, 0, "nan inf 0 = = =");
+    at(1, 0, "nan 28.4 10.0 = = =");
+    at(2, 0, "nan = 0 = = =");
+    at(3, 0, "nan inf 3.9856586631313538 = = =");
+    at(4, 0, "nan 28.4 10.0 = = =");
     given("water_stress_growth_factor 0.28", "0.5");
     at(0, 0, "nan 1.0 0 = = =");
     return 0;

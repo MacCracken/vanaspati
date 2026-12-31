@@ -21,7 +21,7 @@ garjan    → foliage rustling, branch creaking
 
 ## Features
 
-- **Growth** — logistic growth curves with stage progression (seed through senescence), factory presets (oak, bamboo, grass), water & nitrogen stress factors
+- **Growth** — logistic growth curves with stage progression (seed through senescence), factory presets (oak, bamboo, grass), height by age for an oak from forestry's yield tables and for a culm of bamboo, water & nitrogen stress factors
 - **Photosynthesis** — C3/C4/CAM pathways, light response curves, temperature factors, Beer-Lambert canopy light competition, water stress
 - **Water** — soil water storage (5 soil types), precipitation/infiltration/runoff, drainage, transpiration, evaporation, daily water balance
 - **Nitrogen** — soil N pools (available + organic), mineralization, plant uptake, leaching, nitrogen stress on growth
@@ -58,7 +58,7 @@ dce = true
 
 [deps.vanaspati]
 git = "https://github.com/MacCracken/vanaspati.git"
-tag = "2.2.0"
+tag = "2.2.1"
 modules = ["dist/vanaspati.cyr"]
 ```
 

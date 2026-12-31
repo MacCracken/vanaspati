@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.2.1] - 2026-12-31
+
+An oak's height by its age, from forestry's yield tables. No name, signature or value of 2.2.0 has changed. kiran had
+filed that `growth_model_oak` is grown in ten years. That is what its rate, for days of full growth, comes to when the
+season alone multiplies it, and there was nothing to take instead. [The conflict
+register](docs/development/conflicts.md#10-height-by-age-added-in-221) has the numbers and the sources.
+
+### Added
+- **growth**: `VanaspatiHeightCurve`, Chapman's and Richards' curve A (1 − e^(−k t))^p, with its JSON
+- **growth**: `height_curve_oak` — 28.4 m, 0.0000665 a day and 1.28, within 0.07 m of the top heights of oak from 20 to 150
+  years in the Forestry Commission's Booklet 34 (1971), Table 70, Yield Class 6: 8.4 m after 20 years, 18.1 after 50 and
+  25.2 after 100
+- **growth**: `height_curve_bamboo` — a culm of moso bamboo, 13.7 m tall on day 40 (Yen 2016, Table 2)
+- **growth**: `height_curve_height_at_day` — the height on a day since the plant began
+- **growth**: `height_curve_height_after` — how tall a plant of some height is so many days later. Steps of any length come
+  to the same height
+- An event for each of the two, truth rows, edges, fuzzing and benches
+
+### Changed
+- **docs**: `growth_model_oak` says what its rate wants: the whole of `growing_conditions_to_growth_multiplier`, with which
+  the tree is half grown in 29 years of a made-up English climate, and not the season alone, with which it takes 6
+
 ## [2.2.0] - 2026-12-23
 
 Where the library was at odds with itself: units that did not meet, a field that nothing used, a jump where nothing

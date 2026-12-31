@@ -92,6 +92,8 @@ The length of the day comes first, since a day's photosynthesis follows the sun'
 
 ## 2.6.x — growth and upkeep
 
+- [ ] Height by age for more trees than the oak: Forestry Commission Booklet 34 (1971) has tables for beech, for sycamore,
+  ash and birch together, and for conifers
 - [ ] A tree's biomass from its diameter by a published law: Jenkins et al. (2003), Tables 4 and 6. The signs in the
   tables are to be checked in the paper by eye
 

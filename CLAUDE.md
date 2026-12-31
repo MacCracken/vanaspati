@@ -7,7 +7,7 @@
 - **Type**: Cyrius library, consumed as `dist/vanaspati.cyr`, with a bundle for each optional bridge; a port of the Rust crate 1.0.1
 - **License**: GPL-3.0
 - **Toolchain**: Cyrius 6.7.24, pinned in `cyrius.cyml`
-- **Version**: 2.2.0
+- **Version**: 2.2.1
 
 ## Consumers
 
